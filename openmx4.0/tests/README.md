@@ -124,3 +124,22 @@ energy report includes the corresponding cross terms in the lattice
 velocities. Both Nosé–Hoover variants include the thermostat contribution
 in the reported Hamiltonian. Compare the individual terms when examining
 differences with earlier builds.
+
+### Trajectory and restart velocities
+
+For the silicon Parrinello–Rahman case above, set `MD.maxIter` to 1 and
+add an `MD.Init.Velocity` block. Give odd-numbered atoms the velocity
+(100, −200, 350) m/s and even-numbered atoms its negative. Use one row
+per atom with the index first. Check the first frame of the `.md` file
+against these initial values. Columns 8–10 include only five decimal
+places in m/s. Compare the remaining numeric fields as numbers so that
+the sign of a printed zero cannot cause a false failure.
+
+Copy the regenerated input ending in `#` to a fresh case, retain the
+completed step number and set `MD.maxIter` to 2. For this test disable
+the electronic restart to isolate the state in the regenerated input.
+Compare the velocities of the resumed frame with the new
+`MD.Init.Velocity` block, allowing for rounding in the trajectory.
+This checks transfer of ionic velocities only. Validating a full restart
+also requires the electronic state, lattice velocities, barostat and
+thermostat state, as applicable.
