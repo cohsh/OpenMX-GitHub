@@ -1,2609 +1,382 @@
 /*
+  DosMain system.Dos.val system.Dos.vec
 
-  Usage:   thisprogram   Cgra.Dos.val Cgra.Dos.vec 
-
-  output: Cgra.DOS.Tetrahedron
-          Cgra.PDOS.Tetrahedron
-
+  Generate total, atom and orbital spectra on a common energy grid.
+  The integrated columns follow the original work by Sawada.
 */
 
- 
+#include <limits.h>
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 #include "Inputtools.h"
-
-#define BINARYWRITE  
+#include "dos_integral.h"
 
 #define eV2Hartree 27.2113845
 #define PI 3.1415926535897932384626
-#define fp_bsize         1048576     /* buffer size for setvbuf */
- 
-#define YOUSO10  500
-
-typedef struct DCOMPLEX{double r,i;} dcomplex;  
+#define YOUSO10 500
 
 double ***EigenE;
 double ****PDOS;
 int **Msize1;
- 
+
+
 void *malloc_multidimarray(char *type, int N, int *size);
 void OrderE0(double *e, int n);
 void OrderE(double *e,double *a, int n);
 void ATM_Dos(double *et, double *e, double *dos);
 void ATM_Spectrum(double *et,double *at, double *e, double *spectrum);
-char *Delete_path_extension(char *s0, char *r0);
-void Dos_Gaussian( char *basename, int Dos_N, double Dos_Gaussian, 
-		   int knum_i,int knum_j, int knum_k,
-		   int SpinP_switch, double *****EIGEN, double *******ev,
-                   int neg,
-		   double Dos_emin, double Dos_emax, 
-		   int iemin, int iemax,
-                   int *WhatSpecies, int *Spe_Total_CNO, int atomnum );
-void DosDC_Gaussian( char *basename, int atomnum, 
-                     int Dos_N, double Dos_Gaussian, 
-		     int SpinP_switch,
-  		     double Dos_emin, double Dos_emax, 
-		     int iemin, int iemax,
-                     int *WhatSpecies, int *Spe_Total_CNO );
-void Dos_NEGF( char *basename,
-               char *extension,
-               int Dos_N,
-	       int SpinP_switch, double *****EIGEN, double *******ev,
-               int neg,
-	       double Dos_emin, double Dos_emax, 
-	       int iemin, int iemax,
-	       int *WhatSpecies, int *Spe_Total_CNO, int atomnum );
-void Dos_Tetrahedron( char *basename, int Dos_N, 
-		      int knum_i,int knum_j, int knum_k,
-		      int SpinP_switch, double *****EIGEN, double *******ev,
-                      int neg, 
-		      double Dos_emin, double Dos_emax, 
-		      int iemin, int iemax,
-                      int *WhatSpecies, int *Spe_Total_CNO, int atomnum );
-void Spectra_Gaussian( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-		       double Dos_Gaussian, 
-		       int knum_i, int knum_j, int knum_k,
-		       int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		       double Dos_emin, double Dos_emax,
-		       int iemin, int iemax,
-		       int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		       int MaxL, int **Spe_Num_CBasis, int **Spe_Num_Relation);
-void SpectraDC_Gaussian( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-  		         double Dos_Gaussian, 
-		         int knum_i,int knum_j, int knum_k,
-		         int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		         double Dos_emin, double Dos_emax,
-		         int iemin, int iemax,
-		         int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		         int MaxL,int **Spe_Num_CBasis, int **Spe_Num_Relation);
-void Spectra_Tetrahedron( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-			  int knum_i,int knum_j, int knum_k,
-			  int SpinP_switch, double *****EIGEN, double *******ev, int neg, 
-			  double Dos_emin, double Dos_emax, 
-			  int iemin, int iemax,
-			  int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-                          int MaxL,int **Spe_Num_CBasis, int **Spe_Num_Relation);
-void Spectra_NEGF( int pdos_n, int *pdos_atoms, char *basename, char *extension, int Dos_N, 
-		   int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		   double Dos_emin, double Dos_emax,
-		   int iemin, int iemax,
-		   int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		   int MaxL, int **Spe_Num_CBasis, int **Spe_Num_Relation);
 void  Spe_Num_CBasis2Relation(
 			      int SpeciesNum,int MaxL,int *Spe_Total_CNO,int **Spe_Num_CBasis,
 			      int **Spe_Num_Relation);
 void input_file_eg(char *file_eg,
 		   int *mode, int *NonCol,
-                   int *n, double *emin, double *emax, int *iemin,int *iemax, 
+                   int *n, double *emin, double *emax, int *iemin,int *iemax,
 		   int *SpinP_switch, int Kgrid[3], int *atomnum, int **WhatSpecies,
 		   int *SpeciesNum, int **Spe_Total_CNO, int * Max_tnoA, int *MaxL,
-		   int ***Spe_Num_CBasis, int ***Spe_Num_Relation, double *ChemP, 
+		   int ***Spe_Num_CBasis, int ***Spe_Num_Relation, double *ChemP,
                    double **Angle0_Spin, double **Angle1_Spin,
 		   double ******ko);
-void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA, 
-		    int Kgrid[3], int SpinP_switch, int iemin, int iemax, 
-                    int atomnum,  int *WhatSpecies, int *Spe_Total_CNO, 
+void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA,
+		    int Kgrid[3], int SpinP_switch, int iemin, int iemax,
+                    int atomnum,  int *WhatSpecies, int *Spe_Total_CNO,
 		    double ********ev, double ChemP);
-void input_main( int mode, int Kgrid[3], int atomnum, 
-		 int *method, int *todo, 
-		 double *gaussian, 
+void input_main( int mode, int Kgrid[3], int atomnum,
+		 int *method, int *todo,
+		 double *gaussian,
 		 int *pdos_n, int **pdos_atoms);
 
+enum { TETRAHEDRON = 1, GAUSSIAN = 2, SAMPLED = 4 };
 
+typedef struct {
+  int mode, method, last_spin, kgrid[3], atoms, levels;
+  int *species, *orbitals, max_l, **basis, **relation;
+  double *****eigen, *******weight;
+  double lower, upper, width;
+  int samples;
+  double *energy;
+} Spectrum;
+
+static void fail(const char *message)
+{
+  fprintf(stderr, "DosMain: %s\n", message);
+  exit(EXIT_FAILURE);
+}
+
+static double *allocate_samples(int columns, int samples)
+{
+  if (columns<1 || samples<1 || (size_t)columns>SIZE_MAX/sizeof(double)/samples)
+    fail("invalid spectrum size");
+  double *values = calloc((size_t)columns*samples, sizeof(*values));
+  if (!values) fail("cannot allocate spectrum");
+  return values;
+}
+
+static void prepare_mesh(Spectrum *s)
+{
+  double count;
+  if (s->method==SAMPLED) count = s->levels;
+  else if (s->method==TETRAHEDRON) count = (s->upper-s->lower)/(0.001/eV2Hartree);
+  else {
+    if (!isfinite(s->width) || s->width<=0.0) fail("expected a positive Gaussian width");
+    count = (s->upper-s->lower)/s->width*5.0;
+  }
+  if (!isfinite(count) || count<2.0 || count>INT_MAX)
+    fail("the energy mesh must contain at least two representable samples");
+  s->samples = (int)count;
+  s->energy = allocate_samples(1, s->samples);
+  for (int i=0; i<s->samples; i++){
+    double e = s->method==SAMPLED ? s->eigen[0][0][0][0][i]
+                 : s->lower+(s->upper-s->lower)*(double)i/(s->samples-1);
+    if (!isfinite(e) || (i && e<=s->energy[i-1]))
+      fail("expected a finite increasing energy mesh");
+    s->energy[i] = e;
+  }
+}
+
+/* All grids are uniform. For stored spectra, recover the spacing from
+   the endpoints to reduce the effect of rounding in the text input. */
+static void write_spectrum(const Spectrum *s, const char *path, double *density[2])
+{
+  int n = s->samples;
+  double step = (s->energy[n-1]-s->energy[0])/(n-1)*eV2Hartree;
+  double *area = allocate_samples(s->last_spin+1, n);
+  for (int spin=0; spin<=s->last_spin; spin++){
+    if (!OpenMX_DOS_Integral(n, step, density[spin], area+(size_t)spin*n))
+      fail("invalid integrated spectrum");
+  }
+
+  FILE *fp = fopen(path, "w");
+  if (!fp){
+    perror(path);
+    exit(EXIT_FAILURE);
+  }
+  int ok = 1;
+  for (int i=0; i<n && ok; i++){
+    double energy = s->energy[i]*eV2Hartree;
+    /* DosMain mirrors the down-spin density for plotting. Both
+       integrals use the physical sign. Scalar data include both spins. */
+    if (s->last_spin==1)
+      ok = fprintf(fp, "%lf %lf %lf %lf %lf\n", energy, density[0][i], -density[1][i],
+                   area[i], area[(size_t)n+i])>=0;
+    else
+      ok = fprintf(fp, "%lf %lf %lf\n", energy, 2.0*density[0][i], 2.0*area[i])>=0;
+  }
+  if (ferror(fp)) ok = 0;
+  if (fclose(fp)) ok = 0;
+  free(area);
+  if (!ok){
+    fprintf(stderr, "Cannot write spectrum to %s.\n", path);
+    exit(EXIT_FAILURE);
+  }
+  printf("make %s\n", path);
+}
+
+static int orbitals(const Spectrum *s, int atom)
+{
+  return atom<0 ? 1 : s->orbitals[s->species[atom]];
+}
+
+/* The unprojected spectrum uses the sum of all orbital weights at a
+   given state, including for noncollinear input. */
+static double total_weight(const Spectrum *s, double ***weights, int level)
+{
+  double sum = 0.0;
+  for (int a=0; a<s->atoms; a++){
+    for (int i=0; i<orbitals(s, a); i++) sum += weights[a][i][level];
+  }
+  return sum;
+}
+
+/* Accumulate a Gaussian in the original finite window. The total DOS
+   is normalized after the sum. Projection weights include this factor
+   before accumulation, as in the original Gaussian calculation. */
+static void add_peak(const Spectrum *s, double *dest, double energy,
+                     double weight, int projected)
+{
+  const double span = s->upper-s->lower;
+  double x = (energy-s->lower)/span*(s->samples-1);
+  double radius = s->width*3.0/span*(s->samples-1)+3.0;
+  if (!isfinite(x) || !isfinite(radius)) fail("invalid Gaussian sample");
+  double center = trunc(x);
+  double first = fmax(0.0, center-trunc(radius));
+  double last = fmin(s->samples-1, center+trunc(radius));
+  if (first>last) return;
+
+  double norm = s->width*sqrt(PI);
+  if (projected) norm *= eV2Hartree;
+  for (int i=(int)first; i<=(int)last; i++){
+    double offset = (energy-s->energy[i])/s->width;
+    double kernel = exp(-offset*offset);
+    dest[i] += projected && s->mode==5 ? weight*(kernel/norm) : weight*kernel/norm;
+  }
+}
+
+static void local_gaussian(const Spectrum *s, int spin, int atom, double *dos)
+{
+  /* The divide-and-conquer solver supplies a separate spectrum for each atom. */
+  for (int a=atom<0 ? 0 : atom; a<(atom<0 ? s->atoms : atom+1); a++){
+    for (int level=0; level<Msize1[spin][a]; level++){
+      double e = EigenE[spin][a][level];
+      double *v = PDOS[spin][a][level];
+      if (atom<0){
+        double sum = 0.0;
+        for (int i=0; i<orbitals(s, a); i++) sum += v[i];
+        add_peak(s, dos, e, sum, 0);
+      }
+      else {
+        for (int i=0; i<orbitals(s, a); i++)
+          add_peak(s, dos+(size_t)i*s->samples, e, v[i], 1);
+      }
+    }
+  }
+}
+
+static void add_tetrahedron(const Spectrum *s, double *dest, double *e,
+                            double *projection, double weight)
+{
+  if (projection) OrderE(e, projection, 4);
+  else OrderE0(e, 4);
+  double first = (e[0]-s->lower)/(s->upper-s->lower)*(s->samples-1)-1.0;
+  double last = (e[3]-s->lower)/(s->upper-s->lower)*(s->samples-1)+1.0;
+  if (!isfinite(first) || !isfinite(last)) fail("invalid tetrahedron energy");
+  first = fmax(0.0, trunc(first));
+  last = fmin(s->samples-1, trunc(last));
+  if (first>last) return;
+  for (int i=(int)first; i<=(int)last; i++){
+    double result = 0.0;
+    if (projection) ATM_Spectrum(e, projection, &s->energy[i], &result);
+    else ATM_Dos(e, &s->energy[i], &result);
+    dest[i] += weight*result;
+  }
+}
+
+static void tetrahedron_cell(const Spectrum *s, int spin, int atom, double *dos,
+                             int i, int j, int k, int level)
+{
+  static const int vertex[6][4] = {
+    {0,1,2,5}, {1,2,3,5}, {2,3,5,7}, {0,2,4,5}, {2,4,5,6}, {2,5,6,7}
+  };
+  const int *nk = s->kgrid;
+  double energy[8], ***weights[8];
+  for (int v=0; v<8; v++){
+    int x = (i+v/4)%nk[0], y = (j+v/2%2)%nk[1], z = (k+v%2)%nk[2];
+    energy[v] = s->eigen[spin][x][y][z][level];
+    weights[v] = s->weight[spin][x][y][z];
+  }
+  /* Preserve the total DOS weight at the cell origin. Projected
+     spectra use the four interpolated vertex weights instead. */
+  double total = atom<0 ? total_weight(s, weights[0], level) : 1.0;
+  for (int p=0; p<orbitals(s, atom); p++){
+    for (int t=0; t<6; t++){
+      double e[4], a[4];
+      for (int c=0; c<4; c++){
+        int v = vertex[t][c];
+        e[c] = energy[v];
+        if (atom>=0) a[c] = weights[v][atom][p][level];
+      }
+      add_tetrahedron(s, dos+(size_t)p*s->samples, e, atom<0 ? NULL : a, total);
+    }
+  }
+}
+
+/* Tetrahedra are accumulated band by band. Gaussian broadening processes
+   all levels of each k point before moving to the next point. */
+static void mesh_density(const Spectrum *s, int spin, int atom, double *dos)
+{
+  const int *nk = s->kgrid;
+  const double scale = 1.0/((double)nk[0]*nk[1]*nk[2]);
+  const int passes = s->method==TETRAHEDRON ? s->levels : 1;
+  for (int pass=0; pass<passes; pass++){
+    for (int i=0; i<nk[0]; i++){
+      for (int j=0; j<nk[1]; j++){
+        for (int k=0; k<nk[2]; k++){
+          if (s->method==TETRAHEDRON){
+            tetrahedron_cell(s, spin, atom, dos, i, j, k, pass);
+            continue;
+          }
+          double ***v = s->weight[spin][i][j][k];
+          for (int level=0; level<s->levels; level++){
+            double e = s->eigen[spin][i][j][k][level];
+            if (atom<0) add_peak(s, dos, e, total_weight(s, v, level), 0);
+            else {
+              for (int p=0; p<orbitals(s, atom); p++)
+                add_peak(s, dos+(size_t)p*s->samples, e, scale*v[atom][p][level], 1);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/* Use one compact spectrum for a requested atom, indexed by orbital.
+   The global atom number is used only to read the source weights. */
+static void build_density(const Spectrum *s, int spin, int atom, double *dos)
+{
+  if (s->method==SAMPLED){
+    double ***v = s->weight[spin][0][0][0];
+    for (int p=0; p<orbitals(s, atom); p++){
+      for (int i=0; i<s->samples; i++){
+        double w = atom<0 ? total_weight(s, v, i) : v[atom][p][i];
+        dos[(size_t)p*s->samples+i] = w/eV2Hartree;
+      }
+    }
+    return;
+  }
+
+  if (s->mode==5) local_gaussian(s, spin, atom, dos);
+  else mesh_density(s, spin, atom, dos);
+
+  if (s->method==GAUSSIAN && atom>=0) return;
+  double norm = eV2Hartree;
+  if (s->mode!=5) norm = eV2Hartree*s->kgrid[0]*s->kgrid[1]*s->kgrid[2];
+  if (s->method==TETRAHEDRON) norm *= 6.0;
+  double factor = 1.0/norm;
+  for (size_t i=0; i<(size_t)orbitals(s, atom)*s->samples; i++) dos[i] *= factor;
+}
+
+static void write_projection(const Spectrum *s, const char *name, int atom, int selected,
+                             double *dos[2], double *sum[2])
+{
+  const int *relation = s->relation[s->species[atom]];
+  for (int spin=0; spin<=s->last_spin; spin++){
+    for (int i=0; i<s->samples; i++) sum[spin][i] = 0.0;
+    for (int p=0; p<orbitals(s, atom); p++){
+      if (selected && relation[p]!=selected) continue;
+      const double *src = dos[spin]+(size_t)p*s->samples;
+      for (int i=0; i<s->samples; i++) sum[spin][i] += src[i];
+    }
+  }
+  write_spectrum(s, name, sum);
+}
+
+static void output(const Spectrum *s, const char *base, int atom)
+{
+  static const char angular[] = "spdfg";
+  const char *method = s->method==TETRAHEDRON ? "Tetrahedron" : s->mode==6 ? "NEGF" : "Gaussian";
+  char path[YOUSO10+64];
+  double *dos[2], *sum[2];
+  for (int spin=0; spin<=s->last_spin; spin++){
+    dos[spin] = allocate_samples(orbitals(s, atom), s->samples);
+    build_density(s, spin, atom, dos[spin]);
+  }
+  if (atom<0){
+    snprintf(path, sizeof(path), "%s%sDOS.%s", base, *base ? "." : "", method);
+    write_spectrum(s, path, dos);
+  }
+  else {
+    for (int spin=0; spin<=s->last_spin; spin++) sum[spin] = allocate_samples(1, s->samples);
+    int species = s->species[atom];
+    for (int l=0; l<=s->max_l; l++){
+      if (s->basis[species][l]<=0) continue;
+      if (l>=(int)sizeof(angular)-1) fail("unsupported orbital label");
+      for (int m=1; m<=2*l+1; m++){
+        snprintf(path, sizeof(path), "%s.PDOS.%s.atom%d.%c%d", base, method, atom+1, angular[l], m);
+        write_projection(s, path, atom, 100*l+m, dos, sum);
+      }
+    }
+    snprintf(path, sizeof(path), "%s.PDOS.%s.atom%d", base, method, atom+1);
+    write_projection(s, path, atom, 0, dos, sum);
+    for (int spin=0; spin<=s->last_spin; spin++) free(sum[spin]);
+  }
+  for (int spin=0; spin<=s->last_spin; spin++) free(dos[spin]);
+}
 
 int main(int argc, char **argv)
 {
+  Spectrum s = {0};
+  int n, noncol, first=0, last=0, nspecies, max_orbitals;
+  int todo, count=0, *atoms=NULL;
+  double mu, *theta=NULL, *phi=NULL;
+  char base[YOUSO10];
+  if (argc!=3) fail("usage: DosMain system.Dos.val system.Dos.vec");
+  const char *name = strrchr(argv[1], '/');
+  name = name ? name+1 : argv[1];
+  size_t length = strcspn(name, ".");
+  if (length>=sizeof(base)) fail("output name too long");
+  memcpy(base, name, length);
+  base[length] = '\0';
 
-  char *file_eg, *file_ev;
- 
-  int mode,NonCol;
-  int n;
-  double emax,emin;
-  int iemax,iemin;
-  int SpinP_switch;
-  int Kgrid[3];
-  int atomnum,SpeciesNum;
-  double ChemP;
-  int *WhatSpecies, *Spe_Total_CNO,MaxL;
-
-  double *Angle0_Spin,*Angle1_Spin;
-  double *****ko;
-  double *******ev; 
-  int   **Spe_Num_CBasis; 
-  int **Spe_Num_Relation; 
-
-  double gaussian; 
-  int Dos_N;
-  int Max_tnoA;
-
-  char basename[YOUSO10];
-
-  /**************************************************
-                read data from file_eg
-  ***************************************************/
-
-  file_eg=argv[1];
-  file_ev=argv[2];
-
-  input_file_eg(file_eg,
-		&mode, &NonCol, &n, &emin, &emax, &iemin,&iemax,
-		&SpinP_switch,  Kgrid, &atomnum, &WhatSpecies,
-		&SpeciesNum, &Spe_Total_CNO, &Max_tnoA, &MaxL,
-		&Spe_Num_CBasis, &Spe_Num_Relation, &ChemP,
-                &Angle0_Spin, &Angle1_Spin,
-		&ko); 
-
-
-  input_file_ev( file_ev, mode, NonCol, Max_tnoA,
-		 Kgrid,  SpinP_switch,  iemin,  iemax,
-		 atomnum,  WhatSpecies,  Spe_Total_CNO,
-		 &ev, ChemP);
-
-  Delete_path_extension(file_eg,basename);
-
-  {
-    int todo,method;
-    int pdos_n, *pdos_atoms;
- 
-    input_main(  mode, Kgrid,  atomnum,
-		 &method, &todo,
-		 &gaussian,
-		 &pdos_n, &pdos_atoms); 
-
-    /* set a suitable Dos_N */
-
-    if (method==1){
-
-      double de = 0.001/eV2Hartree;
-      Dos_N = (emax-emin)/de;
-    }
-    else if (method==4){
-      Dos_N = iemax - iemin + 1;
-    }
-    else{
-      Dos_N = (emax-emin)/gaussian*5;
-    }
-
-
-    /* Total DOS */
-    if (todo==1) {
-
-      switch (method) {
-      case 1:
-	Dos_Tetrahedron(  basename,Dos_N,
-			  Kgrid[0],Kgrid[1],Kgrid[2], 
-			  SpinP_switch, ko, ev, iemax-iemin+1, 
-			  emin, emax, 
-			  iemin,  iemax, WhatSpecies, Spe_Total_CNO, atomnum );
-	break;
-      case 2: 
-
-        /* DC */
-        if (mode==5){
-
-	DosDC_Gaussian(  basename, atomnum, Dos_N, gaussian,
-		         SpinP_switch, emin, emax,
-		         iemin, iemax, WhatSpecies, Spe_Total_CNO );
-	}
-	else{
-
-	Dos_Gaussian(  basename, Dos_N,  gaussian,  
-		       Kgrid[0],Kgrid[1],Kgrid[2],
-		       SpinP_switch, ko, ev, iemax-iemin+1,
-		       emin, emax,
-		       iemin,  iemax, WhatSpecies, Spe_Total_CNO, atomnum );
-
-	}
-
-	break;
-#if 0
-      case 3:
-	Dos_Histgram(  basename,Dos_N,
-		       Kgrid[0],Kgrid[1],Kgrid[2],
-		       SpinP_switch, ko, iemax-iemin+1,
-		       emin, emax,
-		       iemin,  iemax );
-	break;
-#endif
-
-      case 4: 
-
-        if (mode==6){
-
-	Dos_NEGF( basename, "NEGF", Dos_N,
-		  SpinP_switch, ko, ev, iemax-iemin+1,
-		  emin, emax,
-		  iemin,  iemax, WhatSpecies, Spe_Total_CNO, atomnum );
-	}
-
-        else if (mode==7){
-
-	Dos_NEGF( basename, "Gaussian", Dos_N,
-		  SpinP_switch, ko, ev, iemax-iemin+1,
-		  emin, emax,
-		  iemin,  iemax, WhatSpecies, Spe_Total_CNO, atomnum );
-	}
-
-	break;
-      }
-    }
-
-    /* Projected DOS */
-
-    else if (todo==2) {
-
-      switch(method) {
-      case 1:
-	Spectra_Tetrahedron( pdos_n, pdos_atoms, basename,Dos_N,
-			     Kgrid[0],Kgrid[1],Kgrid[2],
-			     SpinP_switch, ko,ev, iemax-iemin+1,
-			     emin, emax,
-			     iemin,  iemax,
-			     atomnum, WhatSpecies, Spe_Total_CNO, 
-			     MaxL,Spe_Num_CBasis, Spe_Num_Relation );
-	break;
-      case 2:
-
-        /* DC */
-        if (mode==5){
-
-	SpectraDC_Gaussian( pdos_n, pdos_atoms, basename,Dos_N, gaussian, 
-			    Kgrid[0],Kgrid[1],Kgrid[2],
-			    SpinP_switch, ko,ev, iemax-iemin+1,
-			    emin, emax,
-			    iemin,  iemax,
-			    atomnum, WhatSpecies, Spe_Total_CNO,
-			    MaxL,Spe_Num_CBasis, Spe_Num_Relation );
-	}
-        else {
-
-	Spectra_Gaussian( pdos_n, pdos_atoms, basename,Dos_N, gaussian, 
-			  Kgrid[0],Kgrid[1],Kgrid[2],
-			  SpinP_switch, ko,ev, iemax-iemin+1,
-			  emin, emax,
-			  iemin,  iemax,
-			  atomnum, WhatSpecies, Spe_Total_CNO,
-			  MaxL,Spe_Num_CBasis, Spe_Num_Relation );
-        }
-
-	break;
-
-      case 4: 
-
-        if (mode==6){
-
-	Spectra_NEGF( pdos_n, pdos_atoms, basename, "NEGF", Dos_N,
-		      SpinP_switch, ko,ev, iemax-iemin+1,
-		      emin, emax,
-		      iemin,  iemax,
-		      atomnum, WhatSpecies, Spe_Total_CNO,
-		      MaxL,Spe_Num_CBasis, Spe_Num_Relation );
-	}
-
-        else if (mode==7){
-
-	Spectra_NEGF( pdos_n, pdos_atoms, basename, "Gaussian", Dos_N,
-		      SpinP_switch, ko,ev, iemax-iemin+1,
-		      emin, emax,
-		      iemin,  iemax,
-		      atomnum, WhatSpecies, Spe_Total_CNO,
-		      MaxL,Spe_Num_CBasis, Spe_Num_Relation );
-	}
-
-	break;
-
-      }
-    }
+  input_file_eg(argv[1], &s.mode, &noncol, &n, &s.lower, &s.upper, &first, &last,
+                &s.last_spin, s.kgrid, &s.atoms, &s.species, &nspecies, &s.orbitals,
+                &max_orbitals, &s.max_l, &s.basis, &s.relation, &mu, &theta, &phi, &s.eigen);
+  s.levels = last-first+1;
+  input_file_ev(argv[2], s.mode, noncol, max_orbitals, s.kgrid, s.last_spin, first, last,
+                s.atoms, s.species, s.orbitals, &s.weight, mu);
+  input_main(s.mode, s.kgrid, s.atoms, &s.method, &todo, &s.width, &count, &atoms);
+  prepare_mesh(&s);
+  if (todo==1) output(&s, base, -1);
+  else {
+    for (int i=0; i<count; i++) output(&s, base, atoms[i]-1);
   }
 
-  exit(0);
+  free(s.energy);
+  free(atoms);
+  return EXIT_SUCCESS;
 }
-
-
-
-
-
-/* 
-   input s0
-   output r0
-   if input='../test.Dos.val' output='test'
-*/
-
-char *Delete_path_extension(char *s0, char *r0)
-{
-  char *c;
-  /* char s[YOUSO10]; */
-
-  /* find '/' */
-  c=rindex(s0,'/');
-  if (c)  {
-    strcpy(r0,c+1);
-  }
-  else {
-    strcpy(r0,s0);
-  }
-  printf("<%s>\n",r0);
-
-  if (strlen(r0)==0 ) { return  NULL; }
-  
-  c =index(r0,'.');
-  if (c) {
-    *c='\0';
-  }
-  printf("<%s>\n",r0);
-  return r0;
-
-}
-
-
-void Dos_Histgram( char *basename, int Dos_N,
-		   int knum_i,int knum_j, int knum_k,
-		   int SpinP_switch, double *****EIGEN, int neg,
-		   double Dos_emin, double Dos_emax, 
-		   int iemin, int iemax )
-{
-  int ie,spin,i,j,k,ieg,iecenter;
-  double *DosE, **Dos;
-  double eg,x,factor;
-  int N_Dos , i_Dos[10];
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  printf("<Dos_Histgram> start\n");
-
-  if (strlen(basename)==0) {
-    strcpy(file_Dos,"DOS.Histgram");
-  }
-  else {
-    sprintf(file_Dos,"%s.DOS.Histgram",basename);
-  }
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-
-#ifdef xt3
-    setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-
-  printf("<Dos_Histgram> make %s\n",file_Dos);
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-  N_Dos=2; i_Dos[0]=SpinP_switch+1; i_Dos[1]=Dos_N;
-  Dos=(double**)malloc_multidimarray("double",N_Dos,i_Dos);
-
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie]=0.0;
-    }
-  }
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (i=0; i<=(knum_i-1); i++){
-      for (j=0; j<=(knum_j-1); j++){
-	for (k=0; k<=(knum_k-1); k++){
-	  for (ieg=0;ieg<neg; ieg++) {
-
-	    eg = EIGEN[spin][i][j][k][ieg] ;
-	    x = (eg-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1);
-	    iecenter = (int)x ;
-
-	    if (iecenter>=0 && iecenter <Dos_N )
-	      Dos[spin][iecenter] = Dos[spin][iecenter] + 1.0;
-	  } /* ieg */
-	} /* k */
-      } /* j */
-    } /* i */
-  } /* spin */
-
-  /* normalize */
-  factor =  eV2Hartree * knum_i * knum_j * knum_k * (Dos_emax-Dos_emin)/(Dos_N-1); 
-  factor = 1.0/factor;
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie] = Dos[spin][ie] * factor;
-    }
-  }
-
-  if (SpinP_switch==1) {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf\n",(DosE[ie])*eV2Hartree, Dos[0][ie], -Dos[1][ie]);
-    }
-  }
-  else {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf\n",(DosE[ie])*eV2Hartree, Dos[0][ie]*2.0);
-    }
-  }
-
-  if (fp_Dos) fclose(fp_Dos);
-
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    free(Dos[i]);
-  }
-  free(Dos);
-
-}
-
-
-void Dos_Gaussian( char *basename, int Dos_N, double Dos_Gaussian, 
-		   int knum_i,int knum_j, int knum_k,
-		   int SpinP_switch, double *****EIGEN, double *******ev,
-                   int neg,
-		   double Dos_emin, double Dos_emax, 
-		   int iemin, int iemax,
-                   int *WhatSpecies, int *Spe_Total_CNO, int atomnum )
-{
-
-  /*****************************************************************
-                            Method = Gaussian 
-  *****************************************************************/
-  /*     exp( -(x/a)^2 ) 
-	 a= Dos_Gaussian 
-	 x=-3a : 3a is counted */
-  double pi2;
-  int iewidth,ie;
-
-  int spin,i,j,k,ieg,iecenter;
-  int wanA,GA_AN,tnoA,i1;
-  double eg,x,xa,factor,wval;
-
-  double *DosE, **Dos;
-  int N_Dos,i_Dos[10];
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N];
-
-  printf("<Dos_Gaussian> start\n");
-
-  if (strlen(basename)==0) {
-    strcpy(file_Dos,"DOS.Gaussian");
-  }
-  else {
-    sprintf(file_Dos,"%s.DOS.Gaussian",basename);
-  }
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-  
-  printf("<Dos_Gaussian> make %s\n",file_Dos);
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-  N_Dos=2; i_Dos[0]=SpinP_switch+1; i_Dos[1]=Dos_N;
-  Dos=(double**)malloc_multidimarray("double",N_Dos,i_Dos);
-
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie]=0.0;
-    }
-  }
-
-  pi2 = sqrt(PI);
-  iewidth = Dos_Gaussian*3.0/(Dos_emax-Dos_emin)*(Dos_N-1)+3;
-  printf("Gaussian width=%d\n",iewidth); 
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (i=0; i<=(knum_i-1); i++){
-      for (j=0; j<=(knum_j-1); j++){
-	for (k=0; k<=(knum_k-1); k++){
-	  for (ieg=0;ieg<neg; ieg++) {
-
-
-            /* generalization for spin non-collinear */
-            wval = 0.0;
-   	    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-  	      wanA = WhatSpecies[GA_AN];
-	      tnoA = Spe_Total_CNO[wanA];
-  	      for (i1=0; i1<tnoA; i1++){
-                wval += ev[spin][i][j][k][GA_AN][i1][ieg];
-	      }
-	    }
-
-	    eg = EIGEN[spin][i][j][k][ieg] ;
-	    x = (eg-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1);
-	    iecenter = (int)x ; 
-
-	    iemin = iecenter - iewidth;
-	    iemax = iecenter + iewidth;
-
-	    if (iemin<0) iemin=0;
-	    if (iemax>=Dos_N) iemax=Dos_N-1;
-	    if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax <Dos_N ) {
-
-	      for (ie=iemin;ie<=iemax;ie++) {
-		xa = (eg-DosE[ie])/Dos_Gaussian; 
-
-		/*
-            printf("Dos_N=%3d iemin=%3d iemax=%3d Dos_Gaussian=%15.12f %15.12f\n",
-                    Dos_N,iemin,iemax,Dos_Gaussian,wval*exp( -xa*xa)/(Dos_Gaussian*pi2));
-		*/
-
-		Dos[spin][ie] += wval*exp(- xa*xa)/(Dos_Gaussian*pi2);
-	      }
-	    } 
-	  } /* ieg */
-	} /* k */
-      } /* j */
-    } /* i */
-  } /* spin */
-
-  /* normalize */
-  factor = 1.0/(double)( eV2Hartree * knum_i * knum_j * knum_k );
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie] = Dos[spin][ie] * factor;
-    }
-
-  /* sawada */
-  
-  h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-  sw = 2;
-  
-  if (sw == 1) {
-
-    /* Trapezoidal rule */
-
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      for (ie=1;ie<q;ie++) {
-        s1 += Dos[spin][ie];
-      }   
-      ssum[spin][q] = (0.5*(Dos[spin][0]+Dos[spin][q])+s1)*h;
-    }
-  } else {
-
-    /* Simpson's rule */
-
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      s2 = 0.0;
-      for (ie=1;ie<q;ie+=2) {
-        s1 += Dos[spin][ie];
-      }
-      for (ie=2;ie<q;ie+=2) {
-        s2 += Dos[spin][ie];
-      }
-      ssum[spin][q] = (Dos[spin][0]+4.0*s1+2.0*s2+Dos[spin][q])*h/3.0;
-    }
-  }
-  
-  }
-
-  if (SpinP_switch==1) {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie], -Dos[1][ie], ssum[0][ie], ssum[1][ie]);
-    }
-  }
-
-  else {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie]*2.0, ssum[0][ie]*2.0);
-    }
-  }
-
-  if (fp_Dos) fclose(fp_Dos);
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-
-
-
-void DosDC_Gaussian( char *basename, int atomnum, 
-                     int Dos_N, double Dos_Gaussian, 
-		     int SpinP_switch,
-  		     double Dos_emin, double Dos_emax, 
-		     int iemin, int iemax,
-                     int *WhatSpecies, int *Spe_Total_CNO )
-{
-
-  /*****************************************************************
-                          Method = Gaussian 
-  *****************************************************************/
-  /********************************
-          exp( -(x/a)^2 ) 
-	  a= Dos_Gaussian 
- 	  x=-3a : 3a is counted 
-  ********************************/
-
-  double pi2;
-  int iewidth,ie;
-  int GA_AN,wanA,tnoA;
-
-  int spin,i,j,k,ieg,iecenter;
-  double eg,x,xa,factor,sum;
-
-  double *DosE, **Dos;
-  int N_Dos,i_Dos[10];
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-   
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N];
-
-  printf("<Dos_Gaussian> start\n");
-
-  if (strlen(basename)==0) {
-    strcpy(file_Dos,"DOS.Gaussian");
-  }
-  else {
-    sprintf(file_Dos,"%s.DOS.Gaussian",basename);
-  }
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-
-#ifdef xt3
-    setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-  
-  printf("<Dos_Gaussian> make %s\n",file_Dos);
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-  N_Dos=2; i_Dos[0]=SpinP_switch+1; i_Dos[1]=Dos_N;
-  Dos=(double**)malloc_multidimarray("double",N_Dos,i_Dos);
-
-
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie]=0.0;
-    }
-  }
-
-  pi2=sqrt(PI);
-  iewidth = Dos_Gaussian*3.0/(Dos_emax-Dos_emin)*(Dos_N-1)+3;
-  printf("Gaussian width=%d\n",iewidth); 
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-
-    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-
-      for (ieg=0; ieg<Msize1[spin][GA_AN]; ieg++) {
-
-        eg = EigenE[spin][GA_AN][ieg];
-        x = (eg-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1);
-        iecenter = (int)x ; 
-        iemin = iecenter - iewidth;
-        iemax = iecenter + iewidth ;
-
-        if (iemin<0) iemin=0;
-        if (iemax>=Dos_N) iemax=Dos_N-1;
-
-        if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax <Dos_N ) {
-          sum = 0.0;
-          for (i=0; i<tnoA; i++) sum += PDOS[spin][GA_AN][ieg][i];
-          for (ie=iemin; ie<=iemax; ie++) {
-            xa = (eg-DosE[ie])/Dos_Gaussian; 
-            Dos[spin][ie] += sum*exp(- xa*xa)/(Dos_Gaussian*pi2);
-	  }
-        } 
-
-      }   /* ieg */
-    }     /* GA_AN */
-  }       /* spin */
- 
-  /* normalize */
-  factor = 1.0/eV2Hartree;
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie] = Dos[spin][ie] * factor;
-    }
-
-  /* sawada */
-
-  h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-  sw = 2;
-
-  if (sw == 1) {
-
-    /* Trapezoidal rule */
-
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      for (ie=1;ie<q;ie++) {
-        s1 += Dos[spin][ie];
-      }
-      ssum[spin][q] = (0.5*(Dos[spin][0]+Dos[spin][q])+s1)*h;
-    }
-  } else {
-
-    /* Simpson's rule */
-
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      s2 = 0.0;
-      for (ie=1;ie<q;ie+=2) {
-        s1 += Dos[spin][ie];
-      }
-      for (ie=2;ie<q;ie+=2) {
-        s2 += Dos[spin][ie];
-      }
-      ssum[spin][q] = (Dos[spin][0]+4.0*s1+2.0*s2+Dos[spin][q])*h/3.0;
-    }
-  }
-  
-  }
-
-  if (SpinP_switch==1) {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie], -Dos[1][ie], ssum[0][ie], ssum[1][ie]);
-    }
-  }
-  else {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie]*2.0, ssum[0][ie]*2.0);
-    }
-  }
-
-  if (fp_Dos) fclose(fp_Dos);
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-
-
-
-
-
-
-void Dos_NEGF( char *basename,
-               char *extension,
-               int Dos_N,
-	       int SpinP_switch, double *****EIGEN, double *******ev,
-               int neg,
-	       double Dos_emin, double Dos_emax, 
-	       int iemin, int iemax,
-	       int *WhatSpecies, int *Spe_Total_CNO, int atomnum )
-{
-  /*****************************************************************
-                            Method = NEGF
-  *****************************************************************/
-
-  double pi2;
-  int iewidth,ie;
-
-  int spin,i,j,k,ieg,iecenter;
-  int wanA,GA_AN,tnoA,i1;
-  double eg,x,xa,factor,wval;
-
-  double *DosE, **Dos;
-  int N_Dos,i_Dos[10];
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-
-  int q,sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N];
-
-  printf("<Dos_%s> start\n",extension);
-
-  if (strlen(basename)==0) {
-    sprintf(file_Dos,"DOS.%s",extension);
-  }
-  else {
-    sprintf(file_Dos,"%s.DOS.%s",basename,extension);
-  }
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-  
-  printf("<Dos_%s> make %s\n",extension,file_Dos);
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-  N_Dos=2; i_Dos[0]=SpinP_switch+1; i_Dos[1]=Dos_N;
-  Dos=(double**)malloc_multidimarray("double",N_Dos,i_Dos);
-
-  /* note: Dos_N == neg */ 
-
-  /* initialize */
-
-  for (ie=0; ie<Dos_N; ie++) {
-    DosE[ie] = EIGEN[0][0][0][0][ie];
-  }
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (ie=0; ie<Dos_N; ie++){
-      Dos[spin][ie] = 0.0;
-    }
-  }
-
-  for (spin=0; spin<=SpinP_switch; spin++) {
-    for (ieg=0; ieg<neg; ieg++) {
-
-      i = 0;
-      j = 0;
-      k = 0; 
-
-      wval = 0.0;
-
-      for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	for (i1=0; i1<tnoA; i1++){
-	  wval += ev[spin][i][j][k][GA_AN][i1][ieg];
-	}
-      }
-
-      Dos[spin][ieg] = wval/eV2Hartree;
-
-    } /* ieg */
-
-  /* sawada */
-   
-  h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-  sw = 2; 
-   
-  if (sw == 1) {
- 
-    /* Trapezoidal rule */
- 
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      for (ie=1;ie<q;ie++) {
-        s1 += Dos[spin][ie];
-      }   
-      ssum[spin][q] = (0.5*(Dos[spin][0]+Dos[spin][q])+s1)*h;
-    } 
-  } else {
- 
-    /* Simpson's rule */
- 
-    for (q=0;q<Dos_N;q++) {
-      s1 = 0.0;
-      s2 = 0.0;
-      for (ie=1;ie<q;ie+=2) {
-        s1 += Dos[spin][ie];
-      } 
-      for (ie=2;ie<q;ie+=2) {
-        s2 += Dos[spin][ie];
-      } 
-      ssum[spin][q] = (Dos[spin][0]+4.0*s1+2.0*s2+Dos[spin][q])*h/3.0;
-    } 
-  } 
-    
-  } /* spin */
- 
-  /* save */
-
-  if (SpinP_switch==1) {
-    for (ie=0; ie<Dos_N; ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie], -Dos[1][ie], ssum[0][ie], ssum[1][ie]);
-    }
-  }
-  else {
-    for (ie=0; ie<Dos_N; ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie]*2.0, ssum[0][ie]*2.0);
-    }
-  }
-
-  if (fp_Dos) fclose(fp_Dos);
-
-  /* free arrays */
- 
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-
-
-
-
-
-
-void Dos_Tetrahedron( char *basename, int Dos_N, 
-		      int knum_i,int knum_j, int knum_k,
-		      int SpinP_switch, double *****EIGEN, double *******ev,
-                      int neg, 
-		      double Dos_emin, double Dos_emax, 
-		      int iemin, int iemax,
-                      int *WhatSpecies, int *Spe_Total_CNO, int atomnum )
-{
-  int spin,ieg,i,j,k,ie,i1,tnoA,wanA,GA_AN;
-  int i_in,j_in,k_in,ic,itetra; 
-  double x,result,factor,wval; 
-  double cell_e[8], tetra_e[4];
-  static int tetra_id[6][4]= { {0,1,2,5}, {1,2,3,5}, {2,3,5,7},
-			       {0,2,4,5}, {2,4,5,6}, {2,5,6,7} };
-
-  double *DosE, **Dos;
-  int N_Dos,i_Dos[10];
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N];
-
-  printf("<Dos_Tetrahedron> start\n");
-
-  if (strlen(basename)==0) {
-    strcpy(file_Dos,"DOS.Tetrahedron");
-  }
-  else {
-    sprintf(file_Dos,"%s.DOS.Tetrahedron",basename);
-  }
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-
-#ifdef xt3
-    setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-
-  printf("<Dos_Tetrahedron> make %s\n",file_Dos);
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-  N_Dos=2; i_Dos[0]=SpinP_switch+1; i_Dos[1]=Dos_N;
-  Dos=(double**)malloc_multidimarray("double",N_Dos,i_Dos);
-   
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie]=0.0;
-    }
-  }
-
-  /********************************************************************
-                           Method = tetrahedron 
-  *******************************************************************/
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ieg=0;ieg<neg; ieg++) {
-      for (i=0; i<=(knum_i-1); i++){
-	for (j=0; j<=(knum_j-1); j++){
-	  for (k=0; k<=(knum_k-1); k++){
-
-            /* generalization for spin non-collinear */
-            wval = 0.0;
-   	    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-  	      wanA = WhatSpecies[GA_AN];
-	      tnoA = Spe_Total_CNO[wanA];
-  	      for (i1=0; i1<tnoA; i1++){
-                wval += ev[spin][i][j][k][GA_AN][i1][ieg];
-	      }
-	    }
-
-	    for (i_in=0;i_in<2;i_in++) {
-	      for (j_in=0;j_in<2;j_in++) {
-		for (k_in=0;k_in<2;k_in++) {
-		  cell_e[i_in*4+j_in*2+k_in] = 
-		    EIGEN[spin][ (i+i_in)%knum_i ][ (j+j_in)%knum_j ][ (k+k_in)%knum_k ][ieg] ;
-		}
-	      }
-	    }
-
-	    for (itetra=0;itetra<6;itetra++) {
-	      for (ic=0;ic<4;ic++) {
-		tetra_e[ic]=cell_e[ tetra_id[itetra][ic] ];
-	      }
-	      OrderE0(tetra_e,4);
-	      x = (tetra_e[0]-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1)-1.0;
-	      iemin=(int)x;
-	      x = (tetra_e[3]-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1)+1.0;
-	      iemax=(int)x;
-	      if (iemin<0) { iemin=0; }
-	      if (iemax>=Dos_N) {iemax=Dos_N-1; }
-	      if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax<Dos_N ) {
-		for (ie=iemin;ie<=iemax;ie++) {
-		  ATM_Dos( tetra_e, &DosE[ie], &result);
-		  Dos[spin][ie] += wval*result;
-		}
-	      }
-
-	    } /* itetra */
-	  } /* k */
-	} /* j */
-      } /* i */
-    } /* ieg */
-  } /* spin */
-
-  /* normalize */
-  factor = 1.0/(double)( eV2Hartree * knum_i * knum_j * knum_k * 6 );
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ie=0;ie<Dos_N;ie++) {
-      Dos[spin][ie] = Dos[spin][ie] * factor;
-    }
-
-    /* sawada */
-   
-    h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-    sw = 2; 
-   
-    if (sw == 1) {
- 
-      /* Trapezoidal rule */
- 
-      for (q=0;q<Dos_N;q++) {
-	s1 = 0.0;
-	for (ie=1;ie<q;ie++) {
-	  s1 += Dos[spin][ie];
-	}   
-	ssum[spin][q] = (0.5*(Dos[spin][0]+Dos[spin][q])+s1)*h;
-      } 
-    } else {
- 
-      /* Simpson's rule */
- 
-      for (q=0;q<Dos_N;q++) {
-	s1 = 0.0;
-	s2 = 0.0;
-	for (ie=1;ie<q;ie+=2) {
-	  s1 += Dos[spin][ie];
-	} 
-	for (ie=2;ie<q;ie+=2) {
-	  s2 += Dos[spin][ie];
-	} 
-	ssum[spin][q] = (Dos[spin][0]+4.0*s1+2.0*s2+Dos[spin][q])*h/3.0;
-      } 
-    } 
-  }
-
-  if (SpinP_switch==1) {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie], -Dos[1][ie], ssum[0][ie], ssum[1][ie]);
-    }
-  } 
-  else {
-    for (ie=0;ie<Dos_N;ie++) {
-      fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, Dos[0][ie]*2.0, ssum[0][ie]*2.0);
-    }
-  }
-
-  if (fp_Dos) fclose(fp_Dos);
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-   
-
-
-
-void Spectra_Gaussian( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-		       double Dos_Gaussian, 
-		       int knum_i, int knum_j, int knum_k,
-		       int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		       double Dos_emin, double Dos_emax,
-		       int iemin, int iemax,
-		       int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		       int MaxL, int **Spe_Num_CBasis, int **Spe_Num_Relation)
-{
-
-  /*****************************************************************
-                           Method = Gaussian 
-  *****************************************************************/
-  /*     exp( -(x/a)^2 ) 
-         a= Dos_Gaussian 
-         x=-3a : 3a is counted */
-
-  int Max_tnoA;
-  int i,spin,j,k;
-  int wanA, GA_AN,tnoA,i1,ieg;
-  double eg,x,rval,xa;
-  double *DosE, ****Dos;
-  int N_Dos, i_Dos[10];
-  double pi2,factor;
-  int  iewidth,ie,iecenter;
-  int iatom,L,M,LM;
-  static char *Lname[5]={"s","p","d","f","g"};
-  double dossum[2],MulP[5],dE;
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-  static char *extension="PDOS.Gaussian";
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N], Doss[2][Dos_N];
-
-  printf("<Spectra_Gaussian> start\n");
-
-  pi2=sqrt(PI);
-  iewidth = Dos_Gaussian*3.0/(Dos_emax-Dos_emin)*(Dos_N-1)+3;
-
-
-  Max_tnoA=0;
-  for (i=0;i<atomnum;i++) {
-    wanA=WhatSpecies[i];
-    if (Max_tnoA<Spe_Total_CNO[wanA]) Max_tnoA=Spe_Total_CNO[wanA];
-  }
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-
-  N_Dos=4; i_Dos[0]=SpinP_switch+1; 
-  i_Dos[1] = atomnum; i_Dos[2]= Max_tnoA;
-  i_Dos[3]=Dos_N;
-  Dos=(double****)malloc_multidimarray("double",N_Dos,i_Dos);
-
-
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      for (i1=0; i1<=(tnoA-1); i1++){
-
-        for (ie=0;ie<Dos_N;ie++) {
-          Dos[spin][GA_AN][i1][ie]=0.0;
-        }
-      }
-    }
-  }
-
-  /********************************************************************
-                           Method = gaussian
-  *******************************************************************/
-
-  factor = 1.0/(double)(knum_i * knum_j * knum_k); /* normalization factor */
-
-  for (spin=0; spin<=SpinP_switch; spin++) {
-    for (i=0; i<=(knum_i-1); i++){
-      for (j=0; j<=(knum_j-1); j++){
-	for (k=0; k<=(knum_k-1); k++){
-	  for (ieg=0;ieg<neg; ieg++) {
-
-	    eg = EIGEN[spin][i][j][k][ieg];
-
-	    x = (eg-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1);
-	    iecenter = (int)x ;
-	    iemin = iecenter - iewidth;
-	    iemax = iecenter + iewidth ;
-	    if (iemin<0) iemin=0;
-	    if (iemax>=Dos_N) iemax=Dos_N-1;
-         
-	    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-	      wanA = WhatSpecies[GA_AN];
-	      tnoA = Spe_Total_CNO[wanA];
-	      for (i1=0; i1<=(tnoA-1); i1++){
- 
-		rval = ev[spin][i][j][k][GA_AN][i1][ieg];
-
-		if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax <Dos_N ) {
-		  for (ie=iemin; ie<=iemax; ie++) {
-		    xa = (eg-DosE[ie])/Dos_Gaussian; 
-
-		    Dos[spin][GA_AN][i1][ie] += factor*rval* exp(-xa*xa)/(Dos_Gaussian*pi2*eV2Hartree);
-		  }
-		} /* if */
-	      } /* i1 */
-	    } /* GA_AN */
-	  } /* ieg */
-	} /* k */
-      } /* j */
-    } /* i */
-  } /* spin */
-
-  /* orbital projection */
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    for (L=0;L<=MaxL; L++) {
-      if (Spe_Num_CBasis[wanA][L]>0) {
-        for (M=0;M<2*L+1;M++) {
-          LM=100*L+M+1;
-	  sprintf(file_Dos,"%s.%s.atom%d.%s%d",basename,extension,pdos_atoms[iatom],Lname[L],M+1);
-	  if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-            setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-	    printf("cannot open %s\n",file_Dos);
-	  }
-	  else {
-	    printf("make %s\n",file_Dos);
-
-            /* sawada */ 
- 
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2; 
-     
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
-
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) { 
-              /* Trapezoidal rule */ 
-                for (q=0;q<Dos_N;q++) { 
-                  s1 = 0.0; 
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      } 
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                } 
-              } else { 
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }  
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }  
-                    }
-                    s2 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                } 
-              }             
-            }
-
-	    for (ie=0;ie<Dos_N;ie++) {
-	      for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	      for (i1=0;i1< tnoA; i1++) {
-		if (LM== Spe_Num_Relation[wanA][i1]) {
-		  for (spin=0;spin<=SpinP_switch;spin++) {
-		    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-                  }
-		}
-	      }
-             
-	      if (SpinP_switch==1) {
-		fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-                        dossum[0],-dossum[1], ssum[0][ie], ssum[1][ie]);
-	      }
-	      else {
-		fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	      }
-
-	    }
-	  }
-	  if (fp_Dos) fclose(fp_Dos);
-	} /* M */
-      }
-    } /* L */
-  } /* iatom */
-
-  /* atom projection */
-  for (iatom=0; iatom<pdos_n; iatom++) {
-
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    sprintf(file_Dos,"%s.%s.atom%d",basename,extension,pdos_atoms[iatom]);
-
-    if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-      setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-      printf("cannot open %s\n",file_Dos);
-    }
-    else {
-      printf("make %s\n",file_Dos);
-
-      /*
-      for (spin=0; spin<=SpinP_switch; spin++){
-        MulP[spin] = 0.0;
-      }
-      */
-
-      /* sawada */
-  
-      h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-      sw = 2;
-     
-      for (spin=0;spin<=SpinP_switch;spin++) {
-        for (ie=1;ie<Dos_N;ie++) {
-          Doss[spin][ie] = 0.0;
-        } 
-      } 
- 
-      for (spin=0;spin<=SpinP_switch;spin++) {
-        if (sw == 1) {
-        /* Trapezoidal rule */
-          for (q=0;q<Dos_N;q++) {
-            s1 = 0.0;
-            for (ie=1;ie<q;ie++) {
-              Doss[spin][ie] = 0.0;
-              for (i1=0;i1< tnoA; i1++) {
-                Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-              }
-              s1 += Doss[spin][ie];
-            }
-            ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-          } 
-        } else {
-        /* Simpson's rule */
-          for (q=0;q<Dos_N;q++) {
-            s1 = 0.0;
-            s2 = 0.0;
-            for (ie=1;ie<q;ie+=2) {
-              Doss[spin][ie] = 0.0;
-              for (i1=0;i1< tnoA; i1++) {
-                Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-              }
-              s1 += Doss[spin][ie];
-            }
-            for (ie=2;ie<q;ie+=2) {
-              Doss[spin][ie] = 0.0;
-              for (i1=0;i1< tnoA; i1++) {
-                Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-              }
-              s2 += Doss[spin][ie];
-            }
-            ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-          } 
-        }   
-      }
-
-
-      for (ie=0;ie<Dos_N;ie++) {
-	for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	for (i1=0;i1< tnoA; i1++) {
-	  for (spin=0;spin<=SpinP_switch;spin++)
-	    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-	}
-
-        /* integration */
-	/*
-        if (DosE[ie]<=0.00){
-          dE = DosE[1] - DosE[0];
-          for (spin=0; spin<=SpinP_switch; spin++){
-            MulP[spin] += dossum[spin]*dE;
-          }
-	}
-	*/
-
-	if (SpinP_switch==1) {
-	  fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-		  dossum[0],-dossum[1], ssum[0][ie], ssum[1][ie]);
-	}
-	else {
-	  fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	}
-
-      } /* ie */
-    } /* fp_Dos */
-    if (fp_Dos) fclose(fp_Dos);
-
-
-    /*
-    for (spin=0; spin<=SpinP_switch; spin++){
-      printf("spin=%2d MulP=%15.12f\n",spin,MulP[spin]*eV2Hartree);
-    }
-    */
-
-
-  } /* iatom */
-  
-
-  /*********************************************************
-                        close and free
-  *********************************************************/
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    for (j=0; j<i_Dos[1]; j++){
-      for (k=0; k<i_Dos[2]; k++){
-        free(Dos[i][j][k]);
-      }
-      free(Dos[i][j]);
-    }
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-
-
-void SpectraDC_Gaussian( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-  		         double Dos_Gaussian, 
-		         int knum_i,int knum_j, int knum_k,
-		         int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		         double Dos_emin, double Dos_emax,
-		         int iemin, int iemax,
-		         int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		         int MaxL,int **Spe_Num_CBasis, int **Spe_Num_Relation)
-{
-
-  /*****************************************************************
-                           Method = Gaussian 
-  *****************************************************************/
-  /*     exp( -(x/a)^2 ) 
-         a= Dos_Gaussian 
-         x=-3a : 3a is counted */
-
-
-  int Max_tnoA;
-  int i,spin,j,k;
-  int wanA,GA_AN,tnoA,i1,ieg;
-  double eg,x,rval,xa,tmp1;
-  double *DosE, ****Dos;
-  int N_Dos, i_Dos[10];
-  double pi2;
-  int  iewidth,ie,iecenter;
-  int iatom,L,M,LM;
-  static char *Lname[5]={"s","p","d","f","g"};
-  double dossum[2];
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-  static char *extension="PDOS.Gaussian";
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N], Doss[2][Dos_N];
-
-  printf("<Spectra_Gaussian> start\n");
-
-  pi2=sqrt(PI);
-  iewidth = Dos_Gaussian*3.0/(Dos_emax-Dos_emin)*(Dos_N-1)+3;
-
-  Max_tnoA=0;
-  for (i=0;i<atomnum;i++) {
-    wanA=WhatSpecies[i];
-    if (Max_tnoA<Spe_Total_CNO[wanA]) Max_tnoA=Spe_Total_CNO[wanA];
-  }
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-
-  Dos = (double****)malloc(sizeof(double***)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++) {
-    Dos[spin] =(double***)malloc(sizeof(double**)*pdos_n);
-    for (iatom=0;iatom<pdos_n;iatom++) {
-      GA_AN = pdos_atoms[iatom]-1;
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      Dos[spin][iatom] =(double**)malloc(sizeof(double*)*tnoA);
-      for (i=0; i<tnoA; i++){
-        Dos[spin][iatom][i] =(double*)malloc(sizeof(double)*Dos_N);
-        for (ie=0; ie<Dos_N; ie++) {
-          Dos[spin][iatom][i][ie] =0.0;
-	}
-      }
-    }
-  }
-
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-
-  /********************************************************************
-                           Method = gaussian
-  *******************************************************************/
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (iatom=0;iatom<pdos_n;iatom++) {
-
-      GA_AN = pdos_atoms[iatom]-1;
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-
-      for (ieg=0; ieg<Msize1[spin][GA_AN]; ieg++) {
-
-        eg = EigenE[spin][GA_AN][ieg];
-        x = (eg-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1);
-        iecenter = (int)x ; 
-        iemin = iecenter - iewidth;
-        iemax = iecenter + iewidth ;
-        if (iemin<0) iemin=0;
-        if (iemax>=Dos_N) iemax=Dos_N-1;
-
-        if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax <Dos_N ) {
-          for (ie=iemin; ie<=iemax; ie++) {
-            xa = (eg-DosE[ie])/Dos_Gaussian; 
-
-            tmp1 = exp( -xa*xa)/(Dos_Gaussian*pi2*eV2Hartree);
-
-            for (i=0; i<tnoA; i++){
-              Dos[spin][iatom][i][ie] += PDOS[spin][GA_AN][ieg][i]*tmp1;
-	    }
-	  }
-	}
-
-      } /* ieg */
-    }   /* iatom */
-   }    /* spin */
-
-  /* orbital projection */
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    for (L=0;L<=MaxL; L++) {
-      if (Spe_Num_CBasis[wanA][L]>0) {
-        for (M=0;M<2*L+1;M++) {
-          LM=100*L+M+1;
-	  sprintf(file_Dos,"%s.%s.atom%d.%s%d",basename,extension,pdos_atoms[iatom],
-		  Lname[L],M+1);
-	  if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-            setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-	    printf("cannot open %s\n",file_Dos);
-	  }
-	  else {
-	    printf("make %s\n",file_Dos);
-
-            /* sawada */
-
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
-
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
-
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                } 
-              } else { 
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s2 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            }         
-
-	    for (ie=0;ie<Dos_N;ie++) {
-	      for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	      for (i1=0;i1< tnoA; i1++) {
-		if (LM== Spe_Num_Relation[wanA][i1]) {
-		  for (spin=0;spin<=SpinP_switch;spin++) 
-		    dossum[spin]+=  Dos[spin][iatom][i1][ie];
-		}
-	      }
-	      if (SpinP_switch==1) {
-		fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-                        dossum[0],-dossum[1], ssum[0][ie], ssum[1][ie]);
-	      }
-	      else {
-		fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	      }
-
-	    }
-	  }
-	  if (fp_Dos) fclose(fp_Dos);
-	} /* M */
-      }
-    }     /* L */
-  }       /* iatom */
-
-  /* atom projection */
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    sprintf(file_Dos,"%s.%s.atom%d",basename,extension,pdos_atoms[iatom]);
-    if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-      setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-      printf("cannot open %s\n",file_Dos);
-    }
-    else {
-      printf("make %s\n",file_Dos);
-
-      /* sawada */
-
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
-
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
-
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                } 
-              } else { 
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  } 
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s2 += Doss[spin][ie];
-                  } 
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            } 
- 
-      for (ie=0;ie<Dos_N;ie++) {
-	for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	for (i1=0;i1< tnoA; i1++) {
-	  for (spin=0;spin<=SpinP_switch;spin++)
-	    dossum[spin]+=  Dos[spin][iatom][i1][ie];
-	}
-	if (SpinP_switch==1) {
-	  fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-		  dossum[0],-dossum[1], ssum[0][ie], ssum[1][ie]);
-	}
-	else {
-	  fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	}
-
-      } /* ie */
-    } /* fp_Dos */
-    if (fp_Dos) fclose(fp_Dos);
-  } /* iatom */
-  
-
-  /*********************************************************
-                        close and free
-  *********************************************************/
-
-  free(DosE);
-
-  for (spin=0; spin<=SpinP_switch; spin++) {
-    for (iatom=0;iatom<pdos_n;iatom++) {
-      GA_AN = pdos_atoms[iatom]-1;
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      for (i=0; i<tnoA; i++){
-        free(Dos[spin][iatom][i]);
-      }
-      free(Dos[spin][iatom]);
-    }
-    free(Dos[spin]);
-  }
-  free(Dos);
-
-}
-
-void Spectra_Tetrahedron( int pdos_n, int *pdos_atoms, char *basename, int Dos_N, 
-			  int knum_i,int knum_j, int knum_k,
-			  int SpinP_switch, double *****EIGEN, double *******ev, int neg, 
-			  double Dos_emin, double Dos_emax, 
-			  int iemin, int iemax,
-			  int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-                          int MaxL,int **Spe_Num_CBasis, int **Spe_Num_Relation)
-{
-  int spin,ieg,i,j,k,ie;
-  int i_in,j_in,k_in,ic,itetra; 
-  double x,result,factor; 
-  double cell_e[8], tetra_e[4],tetra_a[4];
-  static int tetra_id[6][4]= { {0,1,2,5}, {1,2,3,5}, {2,3,5,7},
-			       {0,2,4,5}, {2,4,5,6}, {2,5,6,7} };
-  int wanA,Max_tnoA,GA_AN,tnoA,i1,iatom;
-  int L,M,LM;
-  static char *Lname[5]={"s","p","d","f","g"};
-  double dossum[2];
-
-  double *DosE, ****Dos, rval;
-  int N_Dos,i_Dos[10];
-  double ***cell_a;
-  int N_cell_a, i_cell_a[10];
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N], Doss[2][Dos_N];
-
-  static char *extension="PDOS.Tetrahedron";
-
-  printf("<Spectra_Tetrahedron> start\n");
-
-#if 0
-  if (strlen(basename)==0) {
-    strcpy(file_Dos,extension);
-  }
-  else {
-    sprintf(file_Dos,"%s.%s",basename,extension);
-  }
-
-  if ( (fp_Dos=fopen(file_Dos,"w"))==NULL ) {
-
-#ifdef xt3
-    setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-    printf("cannot open a file %s\n",file_Dos);
-    return;
-  }
-
-  printf("<Spectra_Tetrahedron> make %s\n",file_Dos);
-#endif
-
-  Max_tnoA=Spe_Total_CNO[0];
-  for (i=0;i<atomnum;i++) {
-    wanA=WhatSpecies[i];
-    if (Max_tnoA<Spe_Total_CNO[wanA]) Max_tnoA=Spe_Total_CNO[wanA];
-  }
-
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-
-  N_Dos=4; i_Dos[0]=SpinP_switch+1; 
-  i_Dos[1] = atomnum; i_Dos[2]= Max_tnoA;
-  i_Dos[3]=Dos_N;
-  Dos=(double****)malloc_multidimarray("double",N_Dos,i_Dos);
-
-
-  N_cell_a=3; i_cell_a[0]= atomnum; i_cell_a[1]=Max_tnoA; i_cell_a[2]= 8;
-  cell_a = (double***) malloc_multidimarray("double",N_cell_a,i_cell_a);
-   
-  /* initialize */
-  for (ie=0;ie<Dos_N;ie++) {
-    DosE[ie] = Dos_emin+(Dos_emax-Dos_emin)*(double)ie/(double)(Dos_N-1);
-  }
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      for (i1=0; i1<=(tnoA-1); i1++){
-
-	for (ie=0;ie<Dos_N;ie++) {
-	  Dos[spin][GA_AN][i1][ie]=0.0;
-	}
-      }
-    }
-  }
-
-  /********************************************************************
-                          Method = tetrahedron 
-  *******************************************************************/
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ieg=0;ieg<neg; ieg++) {
-      for (i=0; i<=(knum_i-1); i++){
-	for (j=0; j<=(knum_j-1); j++){
-	  for (k=0; k<=(knum_k-1); k++){
-
-	    for (i_in=0;i_in<2;i_in++) {
-	      for (j_in=0;j_in<2;j_in++) {
-		for (k_in=0;k_in<2;k_in++) {
-		  cell_e[i_in*4+j_in*2+k_in] = 
-		    EIGEN[spin][ (i+i_in)%knum_i ][ (j+j_in)%knum_j ][ (k+k_in)%knum_k ][ieg] ;
-                  for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-                    wanA = WhatSpecies[GA_AN];
-                    tnoA = Spe_Total_CNO[wanA];
-                    for (i1=0; i1<=(tnoA-1); i1++){
-                      rval= ev[spin][ (i+i_in)%knum_i ][ (j+j_in)%knum_j ][ (k+k_in)%knum_k ][GA_AN][i1][ieg];
-                      cell_a[GA_AN][i1][i_in*4+j_in*2+k_in] = rval;
-                    }
-                  }
-		}
-	      }
-	    }
-
-	    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-	      wanA = WhatSpecies[GA_AN];
-	      tnoA = Spe_Total_CNO[wanA];
-	      for (i1=0; i1<=(tnoA-1); i1++){
-
-		for (itetra=0;itetra<6;itetra++) {
-		  for (ic=0;ic<4;ic++) {
-		    tetra_e[ic]=cell_e[ tetra_id[itetra][ic] ];
-		    tetra_a[ic]=cell_a[ GA_AN ][i1][ tetra_id[itetra][ic] ];
-		  }
-		  OrderE(tetra_e,tetra_a,4);
-
-		  for (ie=0;ie<4;ie++) 
-#if 0
- 	          printf("%lf(%lf) ",tetra_e[ie],tetra_a[ie]);
-		  printf("\n");
-#endif
-
-		  x = (tetra_e[0]-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1)-1.0;
-		  iemin=(int)x;
-		  x = (tetra_e[3]-Dos_emin)/(Dos_emax-Dos_emin)*(Dos_N-1)+1.0;
-		  iemax=(int)x;
-		  if (iemin<0) { iemin=0; }
-		  if (iemax>=Dos_N) {iemax=Dos_N-1; }
-#if 0
-		  printf("%lf %lf %lf %lf\n", DosE[iemin],tetra_e[0],tetra_e[3], DosE[iemax] );
-#endif
-		  if ( 0<=iemin && iemin<Dos_N && 0<=iemax && iemax<Dos_N ) {
-		    for (ie=iemin;ie<=iemax;ie++) {
-		      ATM_Spectrum( tetra_e,tetra_a, &DosE[ie], &result);
-		      Dos[spin][GA_AN][i1][ie] += result;
-#if 0
-		      printf("%lf-> %lf\n",DosE[ie],result);
-#endif
-		    }
-		  }
-		} /* itetra */
-	      } 
-	    }
-
-	  } /* k */
-	} /* j */
-      } /* i */
-    } /* ieg */
-  } /* spin */
-
-  /* normalize */
-  factor = 1.0/(double)( eV2Hartree * knum_i * knum_j * knum_k * 6 );
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      for (i1=0; i1<=(tnoA-1); i1++){
-
-	for (ie=0;ie<Dos_N;ie++) {
-	  Dos[spin][GA_AN][i1][ie] = Dos[spin][GA_AN][i1][ie] * factor;
-	}
-      }
-    }
-  }
-
-  /***************************************************
-                         output 
-  ***************************************************/
-
-#if 0
-  if (SpinP_switch==1) {
-    for (ie=0;ie<Dos_N;ie++) {
-      for (sum=0.0,sum2=0.0,GA_AN=0; GA_AN<atomnum; GA_AN++){
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	for (i1=0; i1<=(tnoA-1); i1++){
-	  sum += Dos[0][GA_AN][i1][ie];
-	  sum2 += Dos[1][GA_AN][i1][ie];
-	}
-      }
-
-      fprintf(fp_Dos,"%lf %lf %lf", (DosE[ie])*eV2Hartree,
-	      sum, -sum2 );
-    }
-  } 
-  else {
-    for (ie=0;ie<Dos_N;ie++) {
-      for (sum=0.0,sum2=0.0,GA_AN=0; GA_AN<atomnum; GA_AN++){
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	for (i1=0; i1<=(tnoA-1); i1++){
-	  sum += Dos[0][GA_AN][i1][ie];
-	}
-      }
-
-      fprintf(fp_Dos,"%lf %lf\n", (DosE[ie])*eV2Hartree, sum*2.0);
-    }
-  }
-#else
-
-  /*
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    for (i1=0;i1< tnoA; i1++) {
-      printf("Spe_Num_Relation %d %d %d\n",wanA,i1,Spe_Num_Relation[wanA][i1]);
-    }
-  }
-  */
-
-  /* orbital projection */
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    for (L=0;L<=MaxL; L++) {
-      if (Spe_Num_CBasis[wanA][L]>0) {
-        for (M=0;M<2*L+1;M++) {
-          LM=100*L+M+1;
-	  sprintf(file_Dos,"%s.%s.atom%d.%s%d",basename,extension,pdos_atoms[iatom],
-		  Lname[L],M+1);
-	  if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-            setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-	    printf("cannot open %s\n",file_Dos);
-	  }
-	  else {
-	    printf("make %s\n",file_Dos);
-
-            /* sawada */
- 
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                }
-              } else {
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s2 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            }
-           
-	    for (ie=0;ie<Dos_N;ie++) {
-	      for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	      for (i1=0;i1< tnoA; i1++) {
-		/*          if (i1==4) {
-			    printf("%d %d\n",LM,Spe_Num_Relation[wanA][i1]);
-			    } 
-		*/
-		if (LM== Spe_Num_Relation[wanA][i1]) {
-		  for (spin=0;spin<=SpinP_switch;spin++) 
-		    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-		}
-	      }
-	      if (SpinP_switch==1) {
-		fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", 
-                        (DosE[ie])*eV2Hartree, 
-			dossum[0],-dossum[1],ssum[0][ie],ssum[1][ie]);
-	      }
-	      else {
-		fprintf(fp_Dos,"%lf %lf %lf\n", 
-                        (DosE[ie])*eV2Hartree,
-			dossum[0]*2.0,ssum[0][ie]*2.0);
-	      }
-
-	    }
-	  }
-	} /* M */
-      }
-    } /* L */
-  } /* iatom */
- 
-
-  /* atom projection */
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    sprintf(file_Dos,"%s.%s.atom%d",basename,extension,pdos_atoms[iatom]);
-    if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-      setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-      printf("cannot open %s\n",file_Dos);
-    }
-    else {
-      printf("make %s\n",file_Dos);
-
-      /* sawada */
- 
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                }
-              } else {
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s2 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            }
-  
-      for (ie=0;ie<Dos_N;ie++) {
-	for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	for (i1=0;i1< tnoA; i1++) {
-	  for (spin=0;spin<=SpinP_switch;spin++)
-	    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-	}
-	if (SpinP_switch==1) {
-	  fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-		  dossum[0],-dossum[1],ssum[0][ie],ssum[1][ie]);
-	}
-	else {
-	  fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-		  dossum[0]*2.0, ssum[0][ie]*2.0);
-	}
-
-      } /* ie */
-    } /* fp_Dos */
-  } /* iatom */
-
-
-
-#endif
-
-
-  /*********************************************************
-                       close and free
-  *********************************************************/
-
-#if 0
-  if (fp_Dos) fclose(fp_Dos);
-#endif
-
-  free(DosE);
-
-  for (spin=0; spin<i_Dos[0]; spin++) {
-    for (iatom=0; iatom<i_Dos[1]; iatom++) {
-      for (i=0; i<i_Dos[2]; i++){
-        free(Dos[spin][iatom][i]);
-      }
-      free(Dos[spin][iatom]);
-    }
-    free(Dos[spin]);
-  }
-  free(Dos);
-
-  for (i=0; i<i_cell_a[0]; i++){
-    for (j=0; j<i_cell_a[1]; j++){
-      free(cell_a[i][j]);
-    }
-    free(cell_a[i]);
-  }
-  free(cell_a);
-
-}
-   
-
-
-
-
-void Spectra_NEGF( int pdos_n, int *pdos_atoms, char *basename, char *extension, int Dos_N, 
-		   int SpinP_switch, double *****EIGEN, double *******ev, int neg,
-		   double Dos_emin, double Dos_emax,
-		   int iemin, int iemax,
-		   int atomnum, int *WhatSpecies, int *Spe_Total_CNO,
-		   int MaxL, int **Spe_Num_CBasis, int **Spe_Num_Relation)
-{
-  /*****************************************************************
-                               Method = NEGF
-  *****************************************************************/
-
-  int Max_tnoA;
-  int i,spin,j,k;
-  int wanA, GA_AN,tnoA,i1,ieg;
-  double eg,x,rval,xa;
-  double *DosE, ****Dos;
-  int N_Dos, i_Dos[10];
-  double pi2,factor;
-  int  iewidth,ie,iecenter;
-  int iatom,L,M,LM;
-  static char *Lname[5]={"s","p","d","f","g"};
-  double dossum[2],MulP[5],dE;
-
-  char file_Dos[YOUSO10];
-  FILE *fp_Dos;
-  char fp_buf[fp_bsize];          /* setvbuf */
-
-  /* sawada */
-
-  int q, sw;
-  double h,s1,s2;
-  double ssum[2][Dos_N], Doss[2][Dos_N];
-
-  printf("<Spectra_%s> start\n",extension);
-
-  Max_tnoA=0;
-  for (i=0; i<atomnum; i++) {
-    wanA=WhatSpecies[i];
-    if (Max_tnoA<Spe_Total_CNO[wanA]) Max_tnoA=Spe_Total_CNO[wanA];
-  }
-  /* allocation */
-  DosE=(double*)malloc(sizeof(double)*Dos_N);
-
-  N_Dos=4; i_Dos[0]=SpinP_switch+1; 
-  i_Dos[1] = atomnum; i_Dos[2]= Max_tnoA;
-  i_Dos[3]=Dos_N;
-  Dos=(double****)malloc_multidimarray("double",N_Dos,i_Dos);
-
-  /* note: Dos_N == neg */ 
-
-  /* initialize */
-
-  for (ie=0; ie<Dos_N; ie++) {
-    DosE[ie] = EIGEN[0][0][0][0][ie];
-  }
-
-  /********************************************************************
-                             Method = NEGF
-  *******************************************************************/
-
-  for (spin=0;spin<=SpinP_switch;spin++) {
-    for (ieg=0; ieg<neg; ieg++) {
-      for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	for (i1=0; i1<tnoA; i1++){
-	  rval = ev[spin][0][0][0][GA_AN][i1][ieg];
-          Dos[spin][GA_AN][i1][ieg] = rval/eV2Hartree;
-	} /* i1 */
-      } /* GA_AN */
-    } /* ieg */
-  } /* spin */
-
-  /* orbital projection */
-
-  for (iatom=0; iatom<pdos_n; iatom++) {
-
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    for (L=0;L<=MaxL; L++) {
-      if (Spe_Num_CBasis[wanA][L]>0) {
-        for (M=0;M<2*L+1;M++) {
-          LM=100*L+M+1;
-
-	  sprintf(file_Dos,"%s.PDOS.%s.atom%d.%s%d",
-                  basename,extension,pdos_atoms[iatom],
-		  Lname[L],M+1);
-
-	  if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-            setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-	    printf("cannot open %s\n",file_Dos);
-	  }
-
-	  else {
-	    printf("make %s\n",file_Dos);
-
-            /* sawada */
- 
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                }
-              } else {
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      if (LM== Spe_Num_Relation[wanA][i1]) {
-                        Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                      }
-                    }
-                    s2 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            }
-            
-	    for (ie=0;ie<Dos_N;ie++) {
-	      for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	      for (i1=0;i1< tnoA; i1++) {
-		if (LM== Spe_Num_Relation[wanA][i1]) {
-		  for (spin=0;spin<=SpinP_switch;spin++) {
-		    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-                  }
-		}
-	      }
-	      if (SpinP_switch==1) {
-		fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-                        dossum[0],-dossum[1],ssum[0][ie],ssum[1][ie]);
-	      }
-	      else {
-		fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	      }
-
-	    }
-	  }
-	  if (fp_Dos) fclose(fp_Dos);
-	} /* M */
-      }
-    } /* L */
-  } /* iatom */
-
-  /* atom projection */
-
-  for (iatom=0;iatom<pdos_n;iatom++) {
-    GA_AN = pdos_atoms[iatom]-1;
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    sprintf(file_Dos,"%s.PDOS.%s.atom%d",basename,extension,pdos_atoms[iatom]);
-    if ( (fp_Dos=fopen(file_Dos,"w")) ==NULL )  {
-
-#ifdef xt3
-      setvbuf(fp_Dos,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
-
-      printf("cannot open %s\n",file_Dos);
-    }
-    else {
-
-      printf("make %s\n",file_Dos);
-
-      /*
-      for (spin=0; spin<=SpinP_switch; spin++){
-        MulP[spin] = 0.0;
-      }
-      */
-
-      /* sawada */
- 
-            h = (DosE[Dos_N-1] - DosE[0])/(Dos_N-1)*eV2Hartree;
-            sw = 2;
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              for (ie=1;ie<Dos_N;ie++) {
-                Doss[spin][ie] = 0.0;
-              }
-            }
- 
-            for (spin=0;spin<=SpinP_switch;spin++) {
-              if (sw == 1) {
-              /* Trapezoidal rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  for (ie=1;ie<q;ie++) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (0.5*(Doss[spin][0]+Doss[spin][q])+s1)*h;
-                }
-              } else {
-              /* Simpson's rule */
-                for (q=0;q<Dos_N;q++) {
-                  s1 = 0.0;
-                  s2 = 0.0;
-                  for (ie=1;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s1 += Doss[spin][ie];
-                  }
-                  for (ie=2;ie<q;ie+=2) {
-                    Doss[spin][ie] = 0.0;
-                    for (i1=0;i1< tnoA; i1++) {
-                      Doss[spin][ie]+=  Dos[spin][GA_AN][i1][ie];
-                    }
-                    s2 += Doss[spin][ie];
-                  }
-                  ssum[spin][q] = (Doss[spin][0]+4.0*s1+2.0*s2+Doss[spin][q])*h/3.0;
-                }
-              }
-            }
-
-      for (ie=0;ie<Dos_N;ie++) {
-	for (spin=0;spin<=SpinP_switch;spin++) dossum[spin]=0.0;
-	for (i1=0;i1< tnoA; i1++) {
-	  for (spin=0;spin<=SpinP_switch;spin++)
-	    dossum[spin]+=  Dos[spin][GA_AN][i1][ie];
-	}
-
-        /* integration */
-	/*
-        if (DosE[ie]<=0.00){
-          dE = DosE[1] - DosE[0];
-          for (spin=0; spin<=SpinP_switch; spin++){
-            MulP[spin] += dossum[spin]*dE;
-          }
-	}
-	*/
-
-	if (SpinP_switch==1) {
-	  fprintf(fp_Dos,"%lf %lf %lf %lf %lf\n", (DosE[ie])*eV2Hartree,
-		  dossum[0],-dossum[1],ssum[0][ie],ssum[1][ie]);
-	}
-	else {
-	  fprintf(fp_Dos,"%lf %lf %lf\n", (DosE[ie])*eV2Hartree, dossum[0]*2.0, ssum[0][ie]*2.0);
-	}
-
-      } /* ie */
-    } /* fp_Dos */
-    if (fp_Dos) fclose(fp_Dos);
-
-    /*
-    for (spin=0; spin<=SpinP_switch; spin++){
-      printf("spin=%2d MulP=%15.12f\n",spin,MulP[spin]*eV2Hartree);
-    }
-    */
-
-  } /* iatom */
-  
-
-  /*********************************************************
-                        close and free
-  *********************************************************/
-
-  free(DosE);
-
-  for (i=0; i<i_Dos[0]; i++){
-    for (j=0; j<i_Dos[1]; j++){
-      for (k=0; k<i_Dos[2]; k++){
-        free(Dos[i][j][k]);
-      }
-      free(Dos[i][j]);
-    }
-    free(Dos[i]);
-  }
-  free(Dos);
-}
-
-
-
-
 
 /* input    int SpeciesNum,int MaxL,int *Spe_Total_CNO,int **Spe_Num_CBasis,
    output Spe_Num_Relation
@@ -2620,11 +393,13 @@ void  Spe_Num_CBasis2Relation(
       if (Spe_Num_CBasis[i][j]>0) {
 	for (k=0;k<Spe_Num_CBasis[i][j];k++) {
 	  for (l=0;l<2*j+1;l++) {
-	    Spe_Num_Relation[i][id++]=100*j+l+1;
+	    if (id>=Spe_Total_CNO[i]) fail("too many basis functions");
+            Spe_Num_Relation[i][id++]=100*j+l+1;
 	  }
 	}
-      } 
-    } 
+      }
+    }
+    if (id!=Spe_Total_CNO[i]) fail("inconsistent orbital and basis counts");
     for (j=0;j<Spe_Total_CNO[i];j++) {
       printf("%d ",Spe_Num_Relation[i][j]);
     }
@@ -2640,10 +415,10 @@ void  Spe_Num_CBasis2Relation(
 
 void input_file_eg(char *file_eg,
 		   int *mode, int *NonCol,
-                   int *n, double *emin, double *emax, int *iemin,int *iemax, 
+                   int *n, double *emin, double *emax, int *iemin,int *iemax,
 		   int *SpinP_switch, int Kgrid[3], int *atomnum, int **WhatSpecies,
 		   int *SpeciesNum, int **Spe_Total_CNO, int * Max_tnoA, int *MaxL,
-		   int ***Spe_Num_CBasis, int ***Spe_Num_Relation, double *ChemP, 
+		   int ***Spe_Num_CBasis, int ***Spe_Num_Relation, double *ChemP,
                    double **Angle0_Spin, double **Angle1_Spin,
 		   double ******ko)
 {
@@ -2656,14 +431,14 @@ void input_file_eg(char *file_eg,
   int N_ko, i_ko[10];
   int i,i1,j1,k1,ie,spin;
 
-  input_open(file_eg);
+  if (!input_open(file_eg)) exit(EXIT_FAILURE);
 
   /*****************************************
    mode
 
-    1: normal for cluster and band   
-    2: 
-    3: 
+    1: normal for cluster and band
+    2:
+    3:
     4:
     5: DC, GDC, and Krylov
     6: NEGF
@@ -2676,224 +451,134 @@ void input_file_eg(char *file_eg,
    NonCol
 
     0: collinear calc.
-    1: non-collinear calc. 
+    1: non-collinear calc.
   *****************************************/
 
   input_int("NonCol",NonCol,0);
 
-  /*****************************************
-          In case of divide-conquer
-  *****************************************/
+  input_int("Nspin",SpinP_switch,0);
+  if (*SpinP_switch<0 || *SpinP_switch>1 || (*NonCol && *SpinP_switch!=1))
+    fail("invalid spin dimensions");
+  r_vec2[0]=0.0; r_vec2[1]=0.0;
+  input_doublev("Erange",2,r_vec,r_vec2);
+  *emin=r_vec[0]; *emax=r_vec[1];
 
-  if (*mode==5){
+  input_int("atomnum",atomnum,0);
+  if (*atomnum<=0) fail("invalid atom count");
 
-    input_int("Nspin",SpinP_switch,0);
-
-    r_vec2[0]=0.0; r_vec2[1]=0.0;
-    input_doublev("Erange",2,r_vec,r_vec2);
-    *emin=r_vec[0]; *emax=r_vec[1];
-
-    input_int("atomnum",atomnum,0);
-
-    *WhatSpecies = (int*)malloc(sizeof(int)*(*atomnum));
-    if ( (fp=input_find("<WhatSpecies")) != NULL ) {
-      for (i=0;i<*atomnum;i++) {
-	fscanf( fp, "%d", &(*WhatSpecies)[i]);
-      }
-      if (!input_last("WhatSpecies>")) {
+  *WhatSpecies = (int*)malloc(sizeof(int)*(*atomnum));
+  if ( (fp=input_find("<WhatSpecies")) != NULL ) {
+    for (i=0;i<*atomnum;i++) {
+	if (fscanf(fp, "%d", &(*WhatSpecies)[i])!=1) fail("invalid species index");
+    }
+    if (!input_last("WhatSpecies>")) {
 	printf("format error near WhatSpecies>\n");
 	exit(10);
-      }
     }
-    else {
-      printf("<WhatSpecies is not found\n");
-      exit(10);
-    }
+  }
+  else {
+    printf("<WhatSpecies is not found\n");
+    exit(10);
+  }
 
-    input_int("SpeciesNum",SpeciesNum,0);
-    *Spe_Total_CNO= (int*)malloc(sizeof(int)*(*SpeciesNum));
-    if ( (fp=input_find("<Spe_Total_CNO")) != NULL ) {
-      for (i=0;i<*SpeciesNum;i++) {
-	fscanf( fp, "%d", &(*Spe_Total_CNO)[i]);
-      }
-      if (!input_last("Spe_Total_CNO>")) {
+  input_int("SpeciesNum",SpeciesNum,0);
+  if (*SpeciesNum<=0) fail("invalid species count");
+  for (int a=0; a<*atomnum; a++)
+    if ((*WhatSpecies)[a]<0 || (*WhatSpecies)[a]>=*SpeciesNum) fail("unknown species index");
+  *Spe_Total_CNO= (int*)malloc(sizeof(int)*(*SpeciesNum));
+  if ( (fp=input_find("<Spe_Total_CNO")) != NULL ) {
+    for (i=0;i<*SpeciesNum;i++) {
+	if (fscanf(fp, "%d", &(*Spe_Total_CNO)[i])!=1 || (*Spe_Total_CNO)[i]<=0)
+        fail("invalid orbital count");
+    }
+    if (!input_last("Spe_Total_CNO>")) {
 	printf("format error near Spe_Total_CNO>\n");
 	exit(10);
-      }
     }
-    else {
-      printf("<Spe_Total_CNO is not found\n");
-      exit(10);
-    }
+  }
+  else {
+    printf("<Spe_Total_CNO is not found\n");
+    exit(10);
+  }
 
-    *Max_tnoA = (*Spe_Total_CNO)[0];
-    for (i=1;i<*SpeciesNum;i++) {
-      if ( *Max_tnoA  < (*Spe_Total_CNO)[i] ) *Max_tnoA=(*Spe_Total_CNO)[i];
-    }
-    printf("Max of Spe_Total_CNO = %d\n",*Max_tnoA);
+  *Max_tnoA = (*Spe_Total_CNO)[0];
+  for (i=1;i<*SpeciesNum;i++) {
+    if ( *Max_tnoA  < (*Spe_Total_CNO)[i] ) *Max_tnoA=(*Spe_Total_CNO)[i];
+  }
+  printf("Max of Spe_Total_CNO = %d\n",*Max_tnoA);
 
-    input_int("MaxL",MaxL,4);
-    N_Spe_Num_CBasis=2; i_Spe_Num_CBasis[0]=*SpeciesNum; i_Spe_Num_CBasis[1]=*MaxL+1;
-    *Spe_Num_CBasis=(int**)malloc_multidimarray("int",N_Spe_Num_CBasis, i_Spe_Num_CBasis);
-    if ( (fp=input_find("<Spe_Num_CBasis")) != NULL ) {
-      for (i=0;i<*SpeciesNum;i++) {
+  input_int("MaxL",MaxL,4);
+  if (*MaxL<0 || *MaxL>4) fail("unsupported angular momentum");
+  N_Spe_Num_CBasis=2; i_Spe_Num_CBasis[0]=*SpeciesNum; i_Spe_Num_CBasis[1]=*MaxL+1;
+  *Spe_Num_CBasis=(int**)malloc_multidimarray("int",N_Spe_Num_CBasis, i_Spe_Num_CBasis);
+  if ( (fp=input_find("<Spe_Num_CBasis")) != NULL ) {
+    for (i=0;i<*SpeciesNum;i++) {
 	for (j=0;j<=*MaxL;j++) {
-	  fscanf(fp,"%d",&(*Spe_Num_CBasis)[i][j]);
+	  if (fscanf(fp, "%d", &(*Spe_Num_CBasis)[i][j])!=1 || (*Spe_Num_CBasis)[i][j]<0)
+          fail("invalid basis count");
 	}
-      }
-      if (!input_last("Spe_Num_CBasis>")) {
+    }
+    if (!input_last("Spe_Num_CBasis>")) {
 	printf("format error near Spe_Num_CBasis>\n");
 	exit(10);
-      }
     }
-    else {
-      printf("<Spe_Num_CBasis is not found\n");
-      exit(10);
-    }
+  }
+  else {
+    printf("<Spe_Num_CBasis is not found\n");
+    exit(10);
+  }
 
-    /* relation, index to orbital, 0->s, 1->p ... and so on. */
-    N_Spe_Num_Relation=2; i_Spe_Num_Relation[0]=*SpeciesNum; i_Spe_Num_Relation[1]=*Max_tnoA;
-    *Spe_Num_Relation=(int**)malloc_multidimarray("int",N_Spe_Num_Relation, i_Spe_Num_Relation);
-    Spe_Num_CBasis2Relation(*SpeciesNum,*MaxL,*Spe_Total_CNO,*Spe_Num_CBasis, *Spe_Num_Relation);
+  /* relation, index to orbital, 0->s, 1->p ... and so on. */
+  N_Spe_Num_Relation=2; i_Spe_Num_Relation[0]=*SpeciesNum; i_Spe_Num_Relation[1]=*Max_tnoA;
+  *Spe_Num_Relation=(int**)malloc_multidimarray("int",N_Spe_Num_Relation, i_Spe_Num_Relation);
+  Spe_Num_CBasis2Relation(*SpeciesNum,*MaxL,*Spe_Total_CNO,*Spe_Num_CBasis, *Spe_Num_Relation);
 
-    input_double("ChemP",ChemP,0.0);
+  input_double("ChemP",ChemP,0.0);
 
-    if (*NonCol==1){
-      *Angle0_Spin = (double*)malloc(sizeof(double)*(*atomnum));
-      *Angle1_Spin = (double*)malloc(sizeof(double)*(*atomnum));
-      if ( (fp=input_find("<SpinAngle")) !=NULL ) {
-        for (i=0; i<*atomnum; i++) {
-	  fscanf( fp, "%lf %lf", &(*Angle0_Spin)[i],&(*Angle0_Spin)[i]);
+  if (*NonCol==1){
+    *Angle0_Spin = (double*)malloc(sizeof(double)*(*atomnum));
+    *Angle1_Spin = (double*)malloc(sizeof(double)*(*atomnum));
+    if ( (fp=input_find("<SpinAngle")) !=NULL ) {
+      for (i=0; i<*atomnum; i++) {
+	  if (fscanf(fp, "%lf %lf", &(*Angle0_Spin)[i], &(*Angle1_Spin)[i])!=2)
+          fail("invalid spin angles");
 	}
 	if (!input_last("SpinAngle>")) {
 	  printf("format error near SpinAngle>\n");
 	  exit(10);
 	}
-      }
-      else {
+    }
+    else {
 	printf("<SpinAngle is not found\n");
 	exit(10);
-      }
     }
   }
 
-  /*****************************************
-         in case of cluster and band
-  *****************************************/
-
-  else {
-
+  if (*mode!=5){
     input_int("N",n,0);
-    r_vec2[0]=0.0; r_vec2[1]=0.0;
-    input_doublev("Erange",2,r_vec,r_vec2);
-
-    *emin=r_vec[0]; *emax=r_vec[1];
-    i_vec2[0]=0; i_vec2[1]=0; i_vec2[2]=0;
-
-    input_intv("irange" , 2,i_vec,i_vec2);
-    *iemin=i_vec[0];  *iemax= i_vec[1];
-
-    input_int("Nspin",SpinP_switch,0);
-
     i_vec2[0]=i_vec2[1]=i_vec2[2]=0;
-    input_intv("Kgrid",3, Kgrid,i_vec2);
-  
-    input_int("atomnum",atomnum,0);
-    *WhatSpecies = (int*)malloc(sizeof(int)* (*atomnum));
-    if ( (fp=input_find("<WhatSpecies")) != NULL ) {
-      for (i=0;i<*atomnum;i++) {
-	fscanf( fp, "%d", &(*WhatSpecies)[i]);
-      }
-      if (!input_last("WhatSpecies>")) {
-	printf("format error near WhatSpecies>\n");
-	exit(10);
-      }
-    }
-    else {
-      printf("<WhatSpecies is not found\n");
-      exit(10);
-    }
-  
-    input_int("SpeciesNum",SpeciesNum,0);
-    *Spe_Total_CNO= (int*)malloc(sizeof(int)*(*SpeciesNum));
-    if ( (fp=input_find("<Spe_Total_CNO")) != NULL ) {
-      for (i=0;i<*SpeciesNum;i++) {
-	fscanf( fp, "%d", &(*Spe_Total_CNO)[i]);
-      }
-      if (!input_last("Spe_Total_CNO>")) {
-	printf("format error near Spe_Total_CNO>\n");
-	exit(10);
-      }
-    }
-    else {
-      printf("<Spe_Total_CNO is not found\n");
-      exit(10);
-    }
-
-    *Max_tnoA = (*Spe_Total_CNO)[0];
-    for (i=1;i<*SpeciesNum;i++) {
-      if ( *Max_tnoA  < (*Spe_Total_CNO)[i] ) *Max_tnoA=(*Spe_Total_CNO)[i];
-    }
-    printf("Max of Spe_Total_CNO = %d\n",*Max_tnoA);
-
-    input_int("MaxL",MaxL,4);
-    N_Spe_Num_CBasis=2; i_Spe_Num_CBasis[0]=*SpeciesNum; i_Spe_Num_CBasis[1]=*MaxL+1;
-    *Spe_Num_CBasis=(int**)malloc_multidimarray("int",N_Spe_Num_CBasis, i_Spe_Num_CBasis);
-    if ( (fp=input_find("<Spe_Num_CBasis")) != NULL ) {
-      for (i=0;i<*SpeciesNum;i++) {
-	for (j=0;j<=*MaxL;j++) {
-	  fscanf(fp,"%d",&(*Spe_Num_CBasis)[i][j]);
-	}
-      }
-      if (!input_last("Spe_Num_CBasis>")) {
-	printf("format error near Spe_Num_CBasis>\n");
-	exit(10);
-      }
-    }
-    else {
-      printf("<Spe_Num_CBasis is not found\n");
-      exit(10);
-    }
-
-    /* relation, index to orbital, 0->s, 1->p ... and so on. */
-    N_Spe_Num_Relation=2; i_Spe_Num_Relation[0]=*SpeciesNum; i_Spe_Num_Relation[1]=*Max_tnoA;
-    *Spe_Num_Relation=(int**)malloc_multidimarray("int",N_Spe_Num_Relation, i_Spe_Num_Relation);
-    Spe_Num_CBasis2Relation(*SpeciesNum,*MaxL,*Spe_Total_CNO,*Spe_Num_CBasis, *Spe_Num_Relation);
-  
-    input_double("ChemP",ChemP,0.0);
-
-    if (*NonCol==1){
-      *Angle0_Spin = (double*)malloc(sizeof(double)*(*atomnum));
-      *Angle1_Spin = (double*)malloc(sizeof(double)*(*atomnum));
-      if ( (fp=input_find("<SpinAngle")) != NULL ) {
-        for (i=0; i<*atomnum; i++) {
-	  fscanf( fp, "%lf %lf", &(*Angle0_Spin)[i],&(*Angle0_Spin)[i]);
-	}
-	if (!input_last("SpinAngle>")) {
-	  printf("format error near SpinAngle>\n");
-	  exit(10);
-	}
-      }
-      else {
-	printf("<SpinAngle is not found\n");
-	exit(10);
-      }
-    }
+    if (input_intv("irange",2,i_vec,i_vec2)!=1 || i_vec[0]<0 ||
+        i_vec[0]>i_vec[1] || i_vec[1]==INT_MAX) fail("invalid eigenvalue range");
+    *iemin=i_vec[0]; *iemax=i_vec[1];
+    if (input_intv("Kgrid",3,Kgrid,i_vec2)!=1 || Kgrid[0]<1 || Kgrid[1]<1 || Kgrid[2]<1)
+      fail("invalid k-point grid");
 
     if ( (fp=input_find("<Eigenvalues")) != NULL ) {
-      N_ko=5; 
-      i=0; i_ko[i++]=*SpinP_switch+1; 
-      i_ko[i++]=Kgrid[0]; i_ko[i++]=Kgrid[1]; i_ko[i++]=Kgrid[2]; i_ko[i++]= *iemax-*iemin+1; 
+      N_ko=5;
+      i=0; i_ko[i++]=*SpinP_switch+1;
+      i_ko[i++]=Kgrid[0]; i_ko[i++]=Kgrid[1]; i_ko[i++]=Kgrid[2]; i_ko[i++]= *iemax-*iemin+1;
       *ko=(double*****)malloc_multidimarray("double", N_ko,i_ko);
 
       for (i=0;i<Kgrid[0];i++) {
 	for (j=0;j<Kgrid[1];j++) {
 	  for (k=0;k<Kgrid[2];k++) {
 	    for (spin=0;spin<=*SpinP_switch;spin++) {
-	      fscanf(fp,"%d%d%d",&i1,&j1,&k1); 
+	      if (fscanf(fp,"%d%d%d",&i1,&j1,&k1)!=3 || i1<0 || i1>=Kgrid[0] ||
+                  j1<0 || j1>=Kgrid[1] || k1<0 || k1>=Kgrid[2])
+                fail("invalid k-point index");
 
 	      for (ie=*iemin;ie<=*iemax;ie++) {
-		fscanf(fp,"%lf",&(*ko)[spin][i1][j1][k1][ie-*iemin]);
+		if (fscanf(fp,"%lf",&(*ko)[spin][i1][j1][k1][ie-*iemin])!=1) fail("missing energy");
 		/*   printf("%lf ",ko[spin][i1][j1][k1][ie-iemin]); */
 		(*ko)[spin][i1][j1][k1][ie-*iemin]=(*ko)[spin][i1][j1][k1][ie-*iemin]-*ChemP;
 
@@ -2913,7 +598,7 @@ void input_file_eg(char *file_eg,
     }
   }
 
-  input_close();
+  if (input_close()) fail("cannot close input file");
 }
 
 
@@ -2921,159 +606,96 @@ void input_file_eg(char *file_eg,
 
 
 
-void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA, 
-		    int Kgrid[3], int SpinP_switch, int iemin, int iemax, 
-                    int atomnum,  int *WhatSpecies, int *Spe_Total_CNO, 
+void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA,
+		    int Kgrid[3], int SpinP_switch, int iemin, int iemax,
+                    int atomnum,  int *WhatSpecies, int *Spe_Total_CNO,
 		    double ********ev, double ChemP)
 
-{ 
+{
   int N_ev, i_ev[10];
-  int i,j,k,spin,ie,i1,j1,k1,n;
+  int i,j,k,spin,ie,i1;
   int ii,jj,kk;
-  int GA_AN, wanA, tnoA;
+  int GA_AN, tnoA;
   int i_vec[10];
   float *fSD;
-  double sum;
   char keyword[YOUSO10];
-  char fp_buf[fp_bsize];          /* setvbuf */
-  FILE *fp; 
-  
+  FILE *fp;
+
   /*****************************************
           In case of divide-conquer
   *****************************************/
-    
+
   if (mode==5){
 
-    input_open(file_ev);
+    if (!input_open(file_ev)) exit(EXIT_FAILURE);
 
-    Msize1 = (int**)malloc(sizeof(int*)*(SpinP_switch+1));
-    EigenE = (double***)malloc(sizeof(double**)*(SpinP_switch+1));
-    PDOS = (double****)malloc(sizeof(double***)*(SpinP_switch+1));
-
-    if (NonCol==0){
-
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-	Msize1[spin] = (int*)malloc(sizeof(int)*atomnum);
-	EigenE[spin] = (double**)malloc(sizeof(double*)*atomnum);
-	PDOS[spin] = (double***)malloc(sizeof(double**)*atomnum);
-
-	for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-
-	  printf("read GA_AN=%4d\n",GA_AN);
-
-	  sprintf(keyword,"<AN%dAN%d",GA_AN+1,spin);
-
-	  if ( (fp=input_find(keyword)) != NULL ) {
-	    wanA = WhatSpecies[GA_AN];
-	    tnoA = Spe_Total_CNO[wanA];
-
-	    fscanf(fp,"%d",&Msize1[spin][GA_AN]);
-
-	    EigenE[spin][GA_AN] = (double*)malloc(sizeof(double)*Msize1[spin][GA_AN]);
-	    PDOS[spin][GA_AN] = (double**)malloc(sizeof(double*)*Msize1[spin][GA_AN]);
-
-	    for (n=0; n<Msize1[spin][GA_AN]; n++){
-
-	      PDOS[spin][GA_AN][n] = (double*)malloc(sizeof(double)*tnoA);
-
-	      fscanf(fp,"%d", &j);
-	      fscanf(fp,"%lf",&EigenE[spin][GA_AN][n]);
-	      EigenE[spin][GA_AN][n] = EigenE[spin][GA_AN][n] - ChemP;
-
-	      for (i=0; i<tnoA; i++) {
-		fscanf(fp,"%lf",&PDOS[spin][GA_AN][n][i]);
-	      }
-	    }
-
-	    sprintf(keyword,"AN%dAN%d>",GA_AN+1,spin);
-	    if (!input_last(keyword)) {
-	      printf("format error near AN%dAN>\n",GA_AN+1);
-	      exit(10);
-	    }
-
-	  }
-	  else {
-	    printf("<AN%dAN is not found\n",GA_AN+1);
-	    exit(10);
-	  }
-	}
-      }
+    /* Collinear files have one block per spin. Noncollinear blocks
+       interleave the two projections of each eigenstate. */
+    int channels = NonCol ? 2 : 1;
+    Msize1 = calloc(SpinP_switch+1, sizeof(*Msize1));
+    EigenE = calloc(SpinP_switch+1, sizeof(*EigenE));
+    PDOS = calloc(SpinP_switch+1, sizeof(*PDOS));
+    if (!Msize1 || !EigenE || !PDOS) fail("cannot allocate spin spectra");
+    for (spin=0; spin<=SpinP_switch; spin++){
+      Msize1[spin] = calloc(atomnum, sizeof(*Msize1[spin]));
+      EigenE[spin] = calloc(atomnum, sizeof(*EigenE[spin]));
+      PDOS[spin] = calloc(atomnum, sizeof(*PDOS[spin]));
+      if (!Msize1[spin] || !EigenE[spin] || !PDOS[spin]) fail("cannot allocate atom spectra");
     }
 
-    else{
+    for (spin=0; spin<=SpinP_switch; spin+=channels){
+      for (int a=0; a<atomnum; a++){
+        int size = Spe_Total_CNO[WhatSpecies[a]];
+        if (NonCol) sprintf(keyword, "<AN%d", a+1);
+        else sprintf(keyword, "<AN%dAN%d", a+1, spin);
+        fp = input_find(keyword);
+        if (!fp) fail("missing atomic spectrum");
 
-      Msize1[0] = (int*)malloc(sizeof(int)*atomnum);
-      Msize1[1] = (int*)malloc(sizeof(int)*atomnum);
-      EigenE[0] = (double**)malloc(sizeof(double*)*atomnum);
-      EigenE[1] = (double**)malloc(sizeof(double*)*atomnum);
-      PDOS[0] = (double***)malloc(sizeof(double**)*atomnum);
-      PDOS[1] = (double***)malloc(sizeof(double**)*atomnum);
+        int count = 0;
+        for (int c=spin; c<spin+channels; c++){
+          int *states = &Msize1[c][a];
+          if (fscanf(fp,"%d",states)!=1 || *states<0 || (c!=spin && *states!=count))
+            fail("inconsistent local spectrum sizes");
+          count = *states;
+          if (count){
+            EigenE[c][a] = allocate_samples(1, count);
+            PDOS[c][a] = calloc(count, sizeof(*PDOS[c][a]));
+            if (!PDOS[c][a]) fail("cannot allocate local projections");
+          }
+        }
 
-
-      for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-
-	printf("read GA_AN=%4d\n",GA_AN);
-
-	sprintf(keyword,"<AN%d",GA_AN+1);
-
-	if ( (fp=input_find(keyword)) !=NULL ) {
-
-	  wanA = WhatSpecies[GA_AN];
-	  tnoA = Spe_Total_CNO[wanA];
-
-	  fscanf(fp,"%d %d",&Msize1[0][GA_AN],&Msize1[1][GA_AN]);
-
-	  EigenE[0][GA_AN] = (double*)malloc(sizeof(double)*Msize1[0][GA_AN]);
-	  EigenE[1][GA_AN] = (double*)malloc(sizeof(double)*Msize1[1][GA_AN]);
-	  PDOS[0][GA_AN] = (double**)malloc(sizeof(double*)*Msize1[0][GA_AN]);
-	  PDOS[1][GA_AN] = (double**)malloc(sizeof(double*)*Msize1[1][GA_AN]);
-
-	  for (n=0; n<Msize1[0][GA_AN]; n++){
-
-	    PDOS[0][GA_AN][n] = (double*)malloc(sizeof(double)*tnoA);
-	    PDOS[1][GA_AN][n] = (double*)malloc(sizeof(double)*tnoA);
-
-	    fscanf(fp,"%d", &j);
-	    fscanf(fp,"%lf %lf",&EigenE[0][GA_AN][n],&EigenE[1][GA_AN][n]);
-	    EigenE[0][GA_AN][n] = EigenE[0][GA_AN][n] - ChemP;
-	    EigenE[1][GA_AN][n] = EigenE[1][GA_AN][n] - ChemP;
-
-	    for (i=0; i<tnoA; i++) {
-	      fscanf(fp,"%lf %lf",&PDOS[0][GA_AN][n][i],&PDOS[1][GA_AN][n][i]);
-	    }
-	  }
-
-	  sprintf(keyword,"AN%d>",GA_AN+1);
-	  if (!input_last(keyword)) {
-	    printf("format error near AN%dAN>\n",GA_AN+1);
-	    exit(10);
-	  }
-
-	}
-	else {
-	  printf("<AN%dAN is not found\n",GA_AN+1);
-	  exit(10);
-	}
+        for (int level=0; level<count; level++){
+          int index;
+          if (fscanf(fp,"%d",&index)!=1) fail("missing local level");
+          for (int c=spin; c<spin+channels; c++){
+            double value;
+            if (fscanf(fp,"%lf",&value)!=1) fail("missing local energy");
+            EigenE[c][a][level] = value-ChemP;
+            PDOS[c][a][level] = allocate_samples(1, size);
+          }
+          for (int orbital=0; orbital<size; orbital++){
+            for (int c=spin; c<spin+channels; c++){
+              if (fscanf(fp,"%lf",&PDOS[c][a][level][orbital])!=1)
+                fail("missing local projection");
+            }
+          }
+        }
+        strcat(keyword, ">");
+        if (!input_last(keyword+1)) fail("missing atomic spectrum terminator");
       }
-
     }
+    if (input_close()) fail("cannot close input file");
 
-    input_close();
-  
-  }  
-  
+  }
+
   /*****************************************
          In case of cluster and band
   *****************************************/
 
   else {
 
-    if ( (fp=fopen(file_ev,"r"))==NULL ) {
+    if ( (fp=fopen(file_ev,"rb"))==NULL ) {
 
-#ifdef xt3
-      setvbuf(fp,fp_buf,_IOFBF,fp_bsize);  /* setvbuf */
-#endif
 
       printf("cannot open a file %s\n", file_ev);
       exit(10);
@@ -3081,127 +703,42 @@ void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA,
 
     N_ev=7;
     i=0; i_ev[i++]=SpinP_switch+1;
-    i_ev[i++]=Kgrid[0]; i_ev[i++]=Kgrid[1]; i_ev[i++]=Kgrid[2]; 
+    i_ev[i++]=Kgrid[0]; i_ev[i++]=Kgrid[1]; i_ev[i++]=Kgrid[2];
     i_ev[i++] = atomnum ;  i_ev[i++] = Max_tnoA;
     i_ev[i++]= iemax-iemin+1;
     (*ev)=(double*******)malloc_multidimarray("double", N_ev,i_ev);
 
     fSD=(float*)malloc(sizeof(float)*Max_tnoA*2);
+    if (!fSD) fail("cannot allocate projection buffer");
 
-    if (NonCol==0){
-
-      for (i=0;i<Kgrid[0];i++) {
-	for (j=0;j<Kgrid[1];j++) {
-	  for (k=0;k<Kgrid[2];k++) {
-	    for (spin=0;spin<=SpinP_switch;spin++) {
-	      for (ie=iemin;ie<=iemax;ie++) {
-
-		fread(i_vec,sizeof(int),3,fp);
-		ii=i_vec[0]; jj=i_vec[1]; kk=i_vec[2];
-
-		/*
-		  This part was generalized for the parallel calculation. 
-		  if (ii!=i || jj!=j || kk!=k) {
-		  printf("parameter error in reading Eigenvectors\n");
-		  exit(10);
-		  }
-		*/
-
-		for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-		  wanA = WhatSpecies[GA_AN];
-		  tnoA = Spe_Total_CNO[wanA];
-
-		  fread(fSD,sizeof(float),tnoA,fp);
-		  for (i1=0; i1<=(tnoA-1); i1++){
-		    (*ev)[spin][ii][jj][kk][GA_AN][i1][ie-iemin] = fSD[i1];
-		  }
-		}
-
-		/*   printf("\n"); */
-		/* check normalization */
-		sum=0.0;
-		for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-		  wanA = WhatSpecies[GA_AN];
-		  tnoA = Spe_Total_CNO[wanA];
-		  for (i1=0; i1<=(tnoA-1); i1++){
-		    sum+= (*ev)[spin][ii][jj][kk][GA_AN][i1][ie-iemin];
-		  }
-		}
-
-		/*
-		  if (fabs(sum-1.0) > 1.0e-3) {
-		  printf("%d %d %d %d %d, sum=%lf\n",spin,ii,jj,kk,ie,sum);
-		  }
-		*/
-
-	      }
-	    }
-	  }
-	}
-      }
-    }
- 
-    else{
-
-      for (i=0;i<Kgrid[0];i++) {
-	for (j=0;j<Kgrid[1];j++) {
-	  for (k=0;k<Kgrid[2];k++) {
-
-	    for (ie=iemin; ie<=iemax; ie++) {
-
-	      fread(i_vec,sizeof(int),3,fp);
-	      ii=i_vec[0]; jj=i_vec[1]; kk=i_vec[2];
-
-	      /*
-		This part was generalized for the parallel calculation. 
-		if (ii!=i || jj!=j || kk!=k) {
-		printf("parameter error in reading Eigenvectors\n");
-		exit(10);
-		}
-	      */
-
-	      for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-		wanA = WhatSpecies[GA_AN];
-		tnoA = Spe_Total_CNO[wanA];
-
-		fread(fSD,sizeof(float),2*tnoA,fp);
-
-		for (i1=0; i1<tnoA; i1++){
-		  (*ev)[0][ii][jj][kk][GA_AN][i1][ie-iemin] = fSD[i1];
-		}
-
-		for (i1=0; i1<tnoA; i1++){
-		  (*ev)[1][ii][jj][kk][GA_AN][i1][ie-iemin] = fSD[tnoA+i1];
-		}
-	      }
-
-	      /*   printf("\n"); */
-	      /* check normalization */
-	      /*
-	      sum=0.0;
-	      for (GA_AN=0; GA_AN<atomnum; GA_AN++){
-		wanA = WhatSpecies[GA_AN];
-		tnoA = Spe_Total_CNO[wanA];
-		for (i1=0; i1<=(tnoA-1); i1++){
-		  sum+= (*ev)[0][ii][jj][kk][GA_AN][i1][ie-iemin];
-		}
-	      }
-	      */
-
-	      /*
-		if (fabs(sum-1.0) > 1.0e-3) {
-		printf("%d %d %d %d %d, sum=%lf\n",spin,ii,jj,kk,ie,sum);
-		}
-	      */
-
-	    }
-	  }
-	}
+    /* Noncollinear records contain both spin projections of each atom. */
+    const int channels = NonCol ? 2 : 1;
+    for (i=0; i<Kgrid[0]; i++){
+      for (j=0; j<Kgrid[1]; j++){
+        for (k=0; k<Kgrid[2]; k++){
+          for (spin=0; spin<=SpinP_switch; spin+=channels){
+            for (ie=iemin; ie<=iemax; ie++){
+              if (fread(i_vec, sizeof(int), 3, fp)!=3) fail("missing projection index");
+              ii=i_vec[0]; jj=i_vec[1]; kk=i_vec[2];
+              if (ii<0 || ii>=Kgrid[0] || jj<0 || jj>=Kgrid[1] || kk<0 || kk>=Kgrid[2])
+                fail("invalid projection index");
+              for (GA_AN=0; GA_AN<atomnum; GA_AN++){
+                tnoA = Spe_Total_CNO[WhatSpecies[GA_AN]];
+                size_t count = (size_t)channels*tnoA;
+                if (fread(fSD, sizeof(float), count, fp)!=count) fail("incomplete projection data");
+                for (int c=0; c<channels; c++){
+                  for (i1=0; i1<tnoA; i1++)
+                    (*ev)[spin+c][ii][jj][kk][GA_AN][i1][ie-iemin] = fSD[c*tnoA+i1];
+                }
+              }
+            }
+          }
+        }
       }
     }
 
     free(fSD);
-    fclose(fp);
+    if (fclose(fp)) fail("cannot close projection data");
   }
 
 
@@ -3209,80 +746,45 @@ void input_file_ev( char *file_ev, int mode, int NonCol, int Max_tnoA,
 
 
 
-void input_main( int mode, int Kgrid[3], int atomnum, 
-		 int *method, int *todo, 
-		 double *gaussian, 
+void input_main( int mode, int Kgrid[3], int atomnum,
+		 int *method, int *todo,
+		 double *gaussian,
 		 int *pdos_n, int **pdos_atoms)
 {
-  char buf[1000],buf2[1000],*c;
-  int i;
-
-  if (mode==5){
-    printf("The input data caluculated by the divide-conquer method\n"); 
-    printf("Gaussian Broadening is employed\n"); 
-    *method=2;
+  char line[1000];
+  if (mode==6 || mode==7) *method = SAMPLED;
+  else if (mode==5 || (Kgrid[0]==1 && Kgrid[1]==1 && Kgrid[2]==1)) *method = GAUSSIAN;
+  else {
+    printf("Which method do you use?, Tetrahedron(1), Gaussian Broadening(2)\n");
+    if (!fgets(line, sizeof(line), stdin) || sscanf(line,"%d",method)!=1 ||
+        (*method!=TETRAHEDRON && *method!=GAUSSIAN)) fail("invalid integration method");
   }
-
-  else if (mode==6){
-    printf("The input data caluculated by the NEGF method\n"); 
-    *method=4;
+  if (*method==GAUSSIAN){
+    printf("Please input a value of gaussian (double) (eV)\n");
+    if (!fgets(line, sizeof(line), stdin) || sscanf(line,"%lf",gaussian)!=1)
+      fail("missing Gaussian width");
+    *gaussian /= eV2Hartree;
   }
-
-  else if (mode==7){
-    printf("The input data caluculated by the Gaussian broadening method\n"); 
-    *method=4;
-  }
-
-  else{
-    if (Kgrid[0]==1 && Kgrid[1]==1 && Kgrid[2]==1 ) {
-      printf("Kgrid= 1 1 1 => Gaussian Broadening is employed\n");
-      *method=2;
-    }
-    else {
-      printf("Which method do you use?, Tetrahedron(1), Gaussian Broadening(2)\n"); 
-      fgets(buf,1000,stdin); sscanf(buf,"%d",method);
-    }
-  }
-
-  if (*method==2) {
-    printf("Please input a value of gaussian (double) (eV)\n"); 
-    fgets(buf,1000,stdin); sscanf(buf,"%lf",gaussian); *gaussian = *gaussian/eV2Hartree; 
-  }
-    
   printf("Do you want Dos(1) or PDos(2)?\n");
-  fgets(buf,1000,stdin);sscanf(buf,"%d",todo);
-  
-  if (*todo==2) {
-    printf("\nNumber of atoms=%d\n",atomnum);
-    if (atomnum==1) {
-      (*pdos_atoms)=(int*)malloc(sizeof(int)*1);
-      *pdos_n=1;
-      (*pdos_atoms)[0]=1;
-    }
-    else {
-      printf("Which atoms for PDOS : (1,...,%d), e.g. 1 2\n",atomnum);
-      fgets(buf,1000,stdin);
-      strcpy(buf2,buf);
-      /*	printf("<%s>\n",buf); */
-      *pdos_n=0;
-      c=strtok(buf," ")  ;
-      while ( c  ) {
-	/*  printf("<%s> ",c); */
-	if (sscanf(c,"%d",&i)==1)    (*pdos_n)++;
-	c=strtok(NULL," ");
-      }
-      /*  printf("pdos_n=%d\n",*pdos_n); */
-      *pdos_atoms=(int*)malloc(sizeof(int)*(*pdos_n));
-      for (c=strtok(buf2," ") , i=0;i<*pdos_n;c=strtok(NULL," "),i++)  {
-	/*  printf("<%s> ",c); */
-	sscanf(c,"%d",&(*pdos_atoms)[i]);
-      }
-    }
-    printf("pdos_n=%d\n",*pdos_n);
-    for (i=0;i<*pdos_n;i++) {
-      printf("%d ",(*pdos_atoms)[i]);
-    }
-    printf("\n");
-  }
+  if (!fgets(line, sizeof(line), stdin) || sscanf(line,"%d",todo)!=1 ||
+      (*todo!=1 && *todo!=2)) fail("invalid DOS selection");
+  if (*todo==1) return;
 
+  printf("Number of atoms=%d\n", atomnum);
+  if (atomnum==1) strcpy(line, "1");
+  else {
+    printf("Which atoms for PDOS : (1,...,%d), e.g. 1 2\n",atomnum);
+    if (!fgets(line, sizeof(line), stdin) || (!strchr(line,'\n') && !feof(stdin)))
+      fail("invalid atom list");
+  }
+  *pdos_n = 0;
+  *pdos_atoms = malloc(sizeof(int)*(strlen(line)+1));
+  if (!*pdos_atoms) fail("cannot allocate atom list");
+  for (char *word=strtok(line," \t\r\n"); word; word=strtok(NULL," \t\r\n")){
+    char *end;
+    long atom = strtol(word, &end, 10);
+    if (*end || atom<1 || atom>atomnum) fail("invalid PDOS atom number");
+    (*pdos_atoms)[(*pdos_n)++] = (int)atom;
+  }
+  if (!*pdos_n) fail("empty PDOS atom list");
 }
