@@ -70,6 +70,12 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compact_profile(profile, 0)
 
+    def test_missing_data_on_every_rank(self):
+        record = PROFILE.replace("version 1", "version 2 2 3 3")
+        self.assertEqual(read_profile(record.splitlines(), 2), read_profile(PROFILE.splitlines(), 2))
+        with self.assertRaisesRegex(ValueError, "field counts"):
+            read_profile(record.replace("kernel 0 0 Unused\n", "").splitlines(), 2)
+
     def test_reject_malformed(self):
         for old, new in [
             ("version 1", "version 2"), ("rank 0", "rank 1"), ("rank 1", "rank 0"),

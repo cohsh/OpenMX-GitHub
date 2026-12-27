@@ -130,7 +130,8 @@ static void write_profile(FILE *fp, const double *all, int ranks)
   static const char *const points[PROFILE_POINTS] = {
     "Start", "Input", "Init", "Truncation", "DFT", "Output"
   };
-  fprintf(fp, "\n<OpenMX.Profile\nversion 1\n");
+  fprintf(fp, "\n<OpenMX.Profile\nversion 2 %d %d %d\n",
+          ReportSize, PROFILE_KERNELS, PROFILE_POINTS);
   for (int rank=0; rank<ranks; rank++){
     const double *row = all+(size_t)rank*SampleSize;
     fprintf(fp, "rank %d\n", rank);

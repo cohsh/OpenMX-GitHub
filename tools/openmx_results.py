@@ -118,6 +118,11 @@ def read_output(path, expected_input=None):
     require(expected_input is None or report["mpi_ranks"], "missing OpenMX header")
     if "profile" in report:
         check_stage_times(report["profile"], report["stages"])
+        precise = report["stages"]["Total Computational Time"]["max_seconds"]
+        require(report["elapsed_seconds"] is not None and
+                abs(report["elapsed_seconds"] - precise) <= 0.000501,
+                "elapsed time and profile disagree")
+        report["elapsed_seconds"] = precise
     return report
 
 

@@ -18,7 +18,12 @@ def read_profile(lines, mpi_ranks):
     """Consume the block after the opening marker, leaving later output unread."""
     require(type(mpi_ranks) is int and mpi_ranks > 0, "missing profile rank count")
     lines = iter(lines)
-    require(next(lines, "").split() == ["version", "1"], "unsupported profile version")
+    header = next(lines, "").split()
+    sizes = None
+    if header[:2] == ["version", "2"] and len(header) == 5:
+        sizes = tuple(map(counter, header[2:]))
+    else:
+        require(header == ["version", "1"], "unsupported profile version")
     ranks = []
     categories = {"stage": "stages", "kernel": "kernels", "rss": "rss_kib"}
     for line in lines:
@@ -61,6 +66,9 @@ def read_profile(lines, mpi_ranks):
     require(len(ranks) == mpi_ranks, "missing profile rank")
     for rank in ranks:
         require("cache_bytes" in rank, "missing profile cache size")
+        if sizes is not None:
+            require(tuple(len(rank[key]) for key in categories.values()) == sizes,
+                    "profile does not match the declared field counts")
         for key in categories.values():
             require(rank[key] and rank[key].keys() == ranks[0][key].keys(),
                     f"missing or inconsistent profile {key}")
