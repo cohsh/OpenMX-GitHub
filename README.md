@@ -20,7 +20,8 @@ coefficients and the C API. Run `python3 tools/openmx_scf.py run.std` to summari
 one calculation, including any unconverged steps.
 
 The [OpenMX workflow index](skills/README.md) links to command-line tools
-for input checks, convergence studies, spectra, regression and CPU profiling.
+for input checks, convergence studies, spectra, regression and
+[CPU profiling and paired benchmarks](docs/profiling.md).
 Use them directly or follow the bundled skills in Codex or Claude Code.
 Each analysis tool can emit JSON. For a first input check, run
 `python3 tools/openmx_input.py check openmx4.0/work/Cdia.dat` from the repository root.

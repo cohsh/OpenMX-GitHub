@@ -25,7 +25,7 @@ The Python tools use the standard library and work without an AI client.
 | Check forces, stress or dynamics | [Geometry](openmx-geometry/SKILL.md), [MD](openmx-md/SKILL.md) | [Results](../tools/openmx_results.py) with `show` |
 | Analyze electronic states | [Analysis](openmx-analysis/SKILL.md), [Wannier](openmx-wannier/SKILL.md), [transport](openmx-transport/SKILL.md) | [Spectra](../tools/openmx_spectra.py) for converted band, DOS and PDOS tables |
 | Investigate a regression | [Development](openmx-development/SKILL.md), [validation](openmx-validation/SKILL.md) | [Results](../tools/openmx_results.py) with `compare` |
-| Locate and measure CPU bottlenecks | [Performance](openmx-performance/SKILL.md) | [Performance](../tools/openmx_performance.py) with `measure` or `compare` |
+| Locate and measure CPU bottlenecks | [Performance](openmx-performance/SKILL.md) | [Profiling](../tools/openmx_performance.py) and [automated benchmarking](../tools/openmx_benchmark.py) |
 
 A normal process exit, a converged electronic state and a converged
 observable are separate checks. Even a reproducible energy can correspond

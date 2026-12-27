@@ -1,64 +1,53 @@
 ---
 name: openmx-performance
-description: Measure elapsed time and peak memory for a direct OpenMX CPU process, summarize paired runs and locate expensive stages across MPI and OpenMP layouts.
+description: Profile an OpenMX CPU calculation, run paired benchmarks, diagnose MPI or OpenMP scaling and memory bottlenecks, and investigate numerical or performance regressions.
 ---
 
 # Measure OpenMX CPU performance
 
-Use the [validation guide](../openmx-validation/SKILL.md) to choose
-equivalent inputs and a repeatable comparison. This unofficial fork
-provides a [measurement tool](../../tools/openmx_performance.py).
-It runs directly in an existing environment and does not submit jobs.
+Start with the [validation guide](../openmx-validation/SKILL.md).
+Identify the target observable, scientific tolerances and the baseline
+revision. Keep the physical state, data, libraries and placement fixed.
+Choose the workflow that matches the question.
 
-## Collect a pair
+## Compare two builds
 
-In an allocation supporting direct single-rank execution on Linux or
-macOS, supply the OpenMX executable itself. From the repository root,
-replace the executable names below with the two builds under study.
+Use the [paired benchmark](../../docs/profiling.md#compare-two-executables)
+for fixed-geometry, single-rank runs. It records the execution order,
+checks every pair and replays the evidence without rerunning the solver.
+Choose cost limits from measured variability. Keep warm-up costs separate.
 
-```sh
-python3 tools/openmx_performance.py measure base1 --exe ./openmx-base --input openmx4.0/work/Methane.dat
-python3 tools/openmx_performance.py measure new1 --exe ./openmx-new --input openmx4.0/work/Methane.dat
-python3 tools/openmx_performance.py compare --pair base1 new1
-```
+For existing run directories use
+`python3 tools/openmx_performance.py compare --pair base1 new1 --top 5`.
+Repeat `--pair` for independent measurements. Check `layouts`, SCF counts
+and `max_abs_delta`. Manual comparisons report observed differences.
+Use explicit [tolerance checks](../openmx-validation/SKILL.md#check-fixed-structure-runs)
+before accepting results.
 
-Each fresh directory receives a relocated `input.dat`, a combined
-`run.std` log and `metrics.json`. Relative database paths are resolved
-from the input directory. Use `--data` for another location and
-`--threads` for the OpenMP count, which defaults to one. Keep the
-numerical library threading policy fixed. The measurement command
-checks the SCF history and final energy even after a successful process
-exit. The original process exit code is retained in `metrics.json`.
+## Diagnose a slow run
 
-The wall clock includes startup and I/O. Peak RSS is the direct child's
-high-water mark in KiB. Do not pass an MPI launcher or shell wrapper.
-For distributed runs, use the system launcher separately and collect
-one standard output file ending in `.std` and the matching `.out` per run
-directory. Obtain node memory from the scheduler with its stated scope.
+Use [detailed profiling](../../docs/profiling.md#capture-a-detailed-profile)
+in this fork. For official archives use the available time table and
+external wall clock and peak RSS measurements. Read the
+[stage definitions](../../docs/profiling.md#attribute-a-change) before
+adding or subtracting timings.
 
-## Read the comparison
+1. If SCF counts differ, locate the first divergent iteration using
+   [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
+   from a change in cost per iteration.
+2. If diagonalization dominates, compare overlap and Hamiltonian solve
+   counts, matrix assembly, basis transforms and eigenvector exchange.
+   Check the cache budget against the actual k-point distribution.
+3. If elapsed time varies with unchanged solver work, compare grid
+   output, startup, placement and storage behavior. A reversal of the
+   faster build between pairs warrants further measurements. See
+   [a worked example](../../docs/workflow-checks.md#timing-pairs-with-conflicting-results).
+4. For memory pressure, identify the earliest rise in the rank high-water
+   marks. Distinguish retained buffers from resident pages. Obtain node
+   peaks from a measurement with an explicit node scope.
+5. For scaling use `compare --scaling` with the same executable and
+   more candidate workers. Inspect rank counts, mean and maximum time,
+   idle ranks and the decomposition before changing work ownership.
 
-Repeat `--pair` for new independent pairs in baseline and candidate
-order, even if the execution order alternates. Check `layouts` before
-interpreting scaling. Keep each side's layout consistent. The reader
-checks convergence, final structures and FFT grids. Verify the basis,
-k-point sampling and physical state separately.
-
-The JSON gives ranges and medians for each clock and memory series.
-`baseline_over_candidate` divides the medians. `paired_ratios` summarizes
-the individual ratios. Missing observations suppress affected statistics.
-`max_rank_stage_seconds` uses the largest reported time for each stage.
-Stage maxima can come from different ranks and need not add up to wall
-time. Inspect `max_abs_delta` and the reported SCF samples alongside
-timings. Apply tolerances appropriate to the observable.
-
-Add `--top 5` to keep the largest candidate stage medians with complete
-timing data, excluding the total and the DFT subtotal. A large rank
-range (maximum minus minimum) can indicate uneven work or waiting.
-Check ownership, placement and synchronization before redistributing work.
-If a clock appears in `timing_order_reversals`, the faster build changed
-between pairs. Inspect I/O and startup separately and collect more pairs
-before claiming a speedup.
-
-See [a timing reversal between two pairs](../../docs/workflow-checks.md#timing-pairs-with-conflicting-results)
-for a worked example.
+Report both faster and slower cases. Preserve the unprofiled baseline
+and repeat the final comparison with instrumentation disabled.

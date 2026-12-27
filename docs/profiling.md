@@ -1,0 +1,146 @@
+# Profiling and comparing OpenMX CPU runs
+
+The command-line tools in this unofficial fork use the Python standard
+library. Use the tools from the same checkout. Run commands below at the
+repository root, using fresh directories and an execution environment
+that permits the indicated process layout.
+
+## Compare two executables
+
+Choose the observable and absolute error limits before collecting times.
+Build both revisions using the same [toolchain](openmx4.md), numerical
+libraries and optimization flags. Record the revisions, compiler versions,
+hardware, thread affinity and database release with the results.
+The following limits illustrate the syntax for a fixed-geometry calculation.
+
+```sh
+python3 tools/openmx_benchmark.py run methane-pairs \
+  --baseline ./openmx-base --candidate ./openmx-new \
+  --input openmx4.0/work/Methane.dat --data openmx4.0/DFT_DATA19 \
+  --threads 4 --warmup-pairs 1 --pairs 3 --top 5 \
+  --energy-tol 1e-9 --force-tol 1e-8
+python3 tools/openmx_benchmark.py report methane-pairs
+```
+
+The [benchmark driver](../tools/openmx_benchmark.py) launches each
+executable directly with one MPI rank on Linux or macOS. It alternates
+the order across pairs, including warm-up. The first measured pair above
+therefore runs the candidate first. The input must use `MD.Type Nomd`
+and must be usable without restart files. Do not pass an MPI launcher.
+The driver sets `OMP_NUM_THREADS` and passes `-nt`. It defaults
+`OMP_DYNAMIC` to `FALSE` and `MKL_NUM_THREADS` to 1 when unset.
+Explicitly control threading for any other library in both cases.
+
+Each run keeps its own input, stdout, system output and process metrics.
+The manifest records SHA-256 checksums of the input template, executables,
+selected PAO and VPS files and measurement evidence. Keep the entire
+benchmark directory for replay. The report command checks the saved
+evidence and recomputes the comparisons without launching OpenMX.
+Checksums identify the files used. They cannot establish how a binary
+was built or whether the chosen electronic state is appropriate.
+
+- A complete pair needs explicit convergence at each reported step,
+  matching inputs, matching FFT grids and final structures, final
+  energies, timing and memory measurements. Every requested numerical
+  tolerance must be met, including in the warm-up. Warm-up timings are
+  excluded from performance statistics.
+- The energy tolerance applies to the whole system in Ha. Optional
+  `--force-tol` and `--stress-tol` apply to individual components in
+  Ha/Bohr and Ha/Bohr³. `--spin-tol` uses the total Mulliken spin moment
+  in Bohr magnetons. Check local moments separately.
+- A missing measurement or failed process gives `incomplete`. A numerical
+  mismatch gives `failed` and suppresses the performance summary. These
+  outcomes exit with code 1. Invalid requests exit with code 2.
+- Optional `--max-wall-ratio` and `--max-rss-ratio` limit the **candidate
+  median divided by the baseline median**. Exceeding either gives
+  `failed` with the numerical checks and cost comparison retained.
+  The speedup field `baseline_over_candidate` uses the inverse ratio.
+  No cost limit is imposed by default.
+
+Use the observed variation in repeated runs of a single executable to
+choose performance limits. Inspect `timing_order_reversals` and the
+ranges of the individual pair ratios before interpreting the medians.
+A cost threshold is an operational check, not a statistical test.
+
+## Capture a detailed profile
+
+Enable profiling with `--profile` on `measure` or `run` only for builds
+that support it. For an unmodified distribution, use the ordinary time
+table and external measurements. For example, use a separate diagnostic
+run to investigate a slower configuration.
+
+```sh
+python3 tools/openmx_performance.py measure diamond --exe ./openmx-new \
+  --input openmx4.0/work/Cdia.dat --threads 4 --profile
+python3 tools/openmx_performance.py profile diamond --top 5
+python3 tools/openmx_results.py show diamond
+```
+
+For MPI, set `OPENMX_PROFILE=1` in the environment of the OpenMX
+processes launched by the system MPI launcher. The host rank selects the
+mode for the communicator. Use one `input.dat`, a matching merged `.out`
+and a single `run.std` containing the host's output for each run.
+The CLI, C API and standard regression driver share the instrumentation.
+NEB image calculations and force or stress consistency checks retain
+their separate diagnostic behavior. The extra profile is off by default.
+Use ordinary runs for the final measurement of a performance change.
+
+The [timing writer](../openmx4.0/source/Output_CompTime.c) appends a
+versioned block to the timing table. The [reader](../tools/openmx_profile.py)
+checks rank order, completeness and agreement with the printed extrema.
+`profile` summarizes all ranks, including idle ones. `show` preserves the
+individual observations in rank order. A lone `.out` can be inspected,
+but the SCF status stays unknown and the command returns 1.
+
+| Observation | Interpretation |
+| --- | --- |
+| `Elapsed.Time.` | Maximum elapsed time in the OpenMX calculation interval. Final log merging and process shutdown occur later. |
+| `wall_seconds` | Direct process launch through completion, including startup and I/O. |
+| `peak_rss_kib` | External high-water mark of the directly launched process from `wait4`. |
+| `rss_kib` | Each process's lifetime high-water mark at named checkpoints, in KiB. Unsupported or unsampled values are null. |
+| `cache_bytes` | Maximum retained band vector and overlap buffer allocation on that rank. Other solver workspace is excluded. |
+
+The RSS checkpoints follow startup, input, initialization, truncation,
+DFT and output. A repeated checkpoint holds the last observation.
+API and regression calls can share a process. A later case can inherit
+an earlier high-water mark. Checkpoint differences cannot measure all
+allocations in an interval. Summing rank peaks does not give a simultaneous
+node peak.
+
+## Attribute a change
+
+Compare identical physical and numerical settings. The ordinary stage
+table reports rank extrema. The detail block adds full timing precision,
+call counts and rank-local values. Several scopes overlap.
+
+- `DFT` includes multiple stages. `Others` is the per-rank difference
+  between the DFT interval and its recorded stages, computed before
+  reduction. Rank extrema in different rows may occur on different ranks.
+- `Diagonalization` can include density construction and postprocessing.
+  Compare `Band_Assemble`, `Band_OverlapSolve`, `Band_HamiltonianSolve`,
+  `Band_Transform` and `Band_BackTransform` to isolate solver work.
+  Calls count entries on each process. One distributed solve appears on
+  each participating rank. Check the [band reuse cases](../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
+- `Band_Pack` times local packing and unpacking. `Band_Redistribute`
+  includes packing, exchange and reconstruction on a distributed grid.
+  `Band_Exchange` is nested in redistribution. Its calls cover a count
+  exchange or a pair of index and value transfers. These times include
+  waiting and cover only this communication path.
+- `Output_Density`, `Output_Veff` and `Output_Vhart` cover the calls inside
+  `OutData` when grid output is enabled. They include communication,
+  formatting and file operations.
+
+For a strong-scaling experiment use the same build, database and input.
+Change one parallel dimension at a time and keep binding explicit.
+
+```sh
+python3 tools/openmx_performance.py compare --pair small1 large1 \
+  --pair small2 large2 --scaling --top 5
+```
+
+The worker count is MPI ranks times OpenMP threads. For each available
+clock, the efficiency estimate divides the ratio of medians by the
+worker-count ratio. Use `input.dat` in every run. The tool checks the
+recorded executable digests when present. For externally launched runs,
+verify the executable and data files independently. Report SCF counts,
+placement and any change of numerical state alongside the estimate.
