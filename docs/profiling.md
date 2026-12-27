@@ -76,18 +76,40 @@ python3 tools/openmx_performance.py profile diamond --top 5
 python3 tools/openmx_results.py show diamond
 ```
 
+The supplied Cdia input enables band dispersion and DOS but sets
+`level.of.fileout 0`. The three grid output kernels therefore have zero
+calls. To isolate grid output, derive a separate diagnostic input and
+measure both builds with the same settings. Omit `--top` to see idle
+kernels. Give the relocated input its original database explicitly.
+
+```sh
+python3 tools/openmx_input.py derive openmx4.0/work/Cdia.dat cdia-grid.dat \
+  --set level.of.fileout=1
+python3 tools/openmx_performance.py measure diamond-grid --exe ./openmx-new \
+  --input cdia-grid.dat --data openmx4.0/DFT_DATA19 --threads 4 --profile
+python3 tools/openmx_performance.py profile diamond-grid
+```
+
 For MPI, set `OPENMX_PROFILE=1` in the environment of the OpenMX
 processes launched by the system MPI launcher. The host rank selects the
 mode for the communicator. Use one `input.dat`, a matching merged `.out`
 and a single `run.std` containing the host's output for each run.
 The CLI, C API and standard regression driver share the instrumentation.
+Keep an external elapsed time with its own scope for MPI launches.
+Without direct measurement metadata, external wall time and RSS are
+null. For a comparison of builds, match MPI and OpenMP counts and use
+`openmx_results.py compare` with the required tolerances on each pair.
 NEB image calculations and force or stress consistency checks retain
 their separate diagnostic behavior. The extra profile is off by default.
 Use ordinary runs for the final measurement of a performance change.
 
 The [timing writer](../openmx4.0/source/Output_CompTime.c) appends a
 versioned block to the timing table. The [reader](../tools/openmx_profile.py)
-checks rank order, completeness and agreement with the printed extrema.
+checks rank order, consistent fields and agreement with the printed
+extrema. Version 2 also declares the number of fields in each category
+to detect entries missing across all ranks. The standard time table
+keeps its original rounding. The reader uses full precision when a
+matching detailed profile is present.
 `profile` summarizes all ranks, including idle ones. `show` preserves the
 individual observations in rank order. A lone `.out` can be inspected,
 but the SCF status stays unknown and the command returns 1.
@@ -126,9 +148,13 @@ call counts and rank-local values. Several scopes overlap.
   `Band_Exchange` is nested in redistribution. Its calls cover a count
   exchange or a pair of index and value transfers. These times include
   waiting and cover only this communication path.
+- `Band_Path` and `Band_DOS` measure the conventional band dispersion
+  and band DOS calls in DFT. These times fall within `Others`.
 - `Output_Density`, `Output_Veff` and `Output_Vhart` cover the calls inside
   `OutData` when grid output is enabled. They include communication,
-  formatting and file operations.
+  formatting and file operations. Inspect the
+  [eight-rank GaAs comparison](band-performance.md#eight-mpi-ranks-with-two-openmp-threads-each)
+  for a case where the changes in output and DFT times differed.
 
 For a strong-scaling experiment use the same build, database and input.
 Change one parallel dimension at a time and keep binding explicit.

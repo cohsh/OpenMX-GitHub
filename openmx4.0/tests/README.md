@@ -143,3 +143,22 @@ Compare the velocities of the resumed frame with the new
 This checks transfer of ionic velocities only. Validating a full restart
 also requires the electronic state, lattice velocities, barostat and
 thermostat state, as applicable.
+
+## Rank timing regression
+
+Build `test-profile` with the same MPI toolchain as the executable.
+The test reverses communicator rank order, sets known stage times and
+records two consecutive cases. Run in a fresh directory. The example
+assumes a system that supports this MPI launcher.
+
+```sh
+make -C openmx4.0/source test-profile
+mkdir profile-test
+(cd profile-test && mpirun -np 4 ../openmx4.0/source/test-profile)
+(cd profile-test && python3 ../openmx4.0/tests/check_profile.py 4)
+```
+
+The checker verifies the rank-local DFT remainder, tie handling, per-rank
+call counts, cache peaks and reset behavior. See the
+[profiling guide](../../docs/profiling.md) for real calculations and
+the distinction between process high-water marks and allocation sizes.
