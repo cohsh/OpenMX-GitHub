@@ -11,11 +11,39 @@ for the supported tree layout, checksums, restore procedure and example
 flags. An official archive may already contain the database and binaries.
 Use its own makefile and patch instructions.
 
+## Diagnose the selected environment
+
+From this fork's root run [the static build diagnostic](../../tools/openmx_build.py)
+in the environment intended for compilation.
+
+```sh
+python3 tools/openmx_build.py --source openmx4.0/source
+python3 tools/openmx_build.py --source openmx4.0/source --json
+```
+
+For a separate distribution, point `--source` at its source directory.
+Supply the actual command-line make overrides via `--cc`, `--fc`, `--lib`
+and `--mklroot`. Pass a link option string beginning with a dash using
+`--lib='…'`. Use `--launcher` for the program name only.
+
+The diagnostic reads simple assignments and checks files without running
+the makefile, compiler, launcher or installed libraries. It recognizes
+Linux and macOS search conventions. Wrapper-provided flags, SDK paths,
+computed make expressions and cross-compilers can leave gaps.
+
+- `error` signals a missing requested tool, incomplete tree or explicit
+  conflict. Check the active configuration and rerun. The exit code is 1.
+- `review` signals insufficient evidence. For example, generic MPI wrapper
+  names may hide the implementation, and BLACS can be bundled with ScaLAPACK.
+- `observed` describes a file or label found. Both this and `review` exit
+  with 0. Establish compatibility with an actual build and run.
+
 ## Select a target and toolchain
 
 - Inspect the active definitions of `CC`, `FC`, `LIB`, `LIBELPADIR` and
   `DESTDIR` in `source/makefile`. Check the expanded command for the requested
-  target with a make dry run. Record command-line overrides.
+  target with a make dry run only in a trusted tree. Makefile expressions
+  may execute during a dry run. Record command-line overrides.
 - Match C and Fortran MPI wrappers, launcher, ScaLAPACK and BLACS to the
   same MPI implementation. Check the BLAS integer ABI against
   `lapack_prototypes.h`. Keep one OpenMP runtime in the link.
@@ -24,6 +52,12 @@ Use its own makefile and patch instructions.
   for `openmx_api.h` and `api`. Use separate clean build directories for
   incompatible compiler flags, including changes in interprocedural
   optimization or position-independent code.
+
+Consult the [4.0 library requirements](https://www.openmx-square.org/openmx_man4.0/s4_1_required-libraries.html)
+and [wrapper hints](https://www.openmx-square.org/openmx_man4.0/s4_8_hints-installation.html).
+For Open MPI, inspect a trusted wrapper's `--showme:compile` and
+`--showme:link` output. The [oneAPI FFTW3 interface](https://www.openmx-square.org/openmx_man4.0/s4_5_fftw3.html)
+can provide the required symbols without a separate `-lfftw3`.
 
 ## Diagnose the earliest failing stage
 
