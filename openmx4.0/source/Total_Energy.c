@@ -42,8 +42,6 @@ static void Calc_Edc(double ECE[]);
 static double Calc_Ehub();   /* --- added by MJ  */
 static double Calc_EdftD();  /* added by okuno */
 static double Calc_EdftD3(); /* added by Ellner */
-static void EH0_TwoCenter(int Gc_AN, int h_AN, double VH0ij[4]);
-static void EH0_TwoCenter_at_Cutoff(int wan1, int wan2, double VH0ij[4]);
 static void Energy_Decomposition(double ECE[]);
 static void Energy_Decomposition_CWF(double ECE[]);
 

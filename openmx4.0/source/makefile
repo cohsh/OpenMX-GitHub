@@ -99,7 +99,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           Set_ContMat_Cluster_LNO.o Hamiltonian_Band.o Matrix_Band_LNO.o Overlap_Band.o Hamiltonian_Cluster_NC.o \
           Hamiltonian_Band_NC.o Hamiltonian_Cluster_SO.o Get_OneD_HS_Col.o \
           SetPara_DFT.o XC_Ceperly_Alder.o XC_CA_LSDA.o \
-          XC_PW92C.o XC_PBE.o XC_EX.o DFT.o Mixing_DM.o Mixing_H.o Mixing_V.o force_grid.o Force.o Stress.o Poisson.o Poisson_ESM.o \
+          XC_PW92C.o XC_PBE.o XC_EX.o DFT.o Mixing_DM.o Mixing_H.o Mixing_V.o force_density.o force_grid.o Force.o Stress.o Poisson.o Poisson_ESM.o \
           Cluster_DFT_Col.o Cluster_DFT_NonCol.o Cluster_DFT_Dosout.o Cluster_DFT_ON2.o Cluster_DFT_Col_LNO.o \
           band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o Band_DFT_MO.o \
           Cluster_DFT_Col_CWF.o Cluster_DFT_NonCol_CWF.o Band_DFT_Col_CWF.o Band_DFT_NonCol_CWF.o \
@@ -235,7 +235,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Band_DFT_NonCol_CWF.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o \
     Band_DFT_MO.o Band_DFT_Col_CWF.o Cluster_DFT_Col_CWF.o Cluster_DFT_NonCol_CWF.o \
     Electric_Polarization_BandCol.o Electric_Polarization_BandNonCol.o Unfolding_Bands.o \
-    Band_DFT_Dosout.o Mixing_DM.o Mixing_H.o Mixing_V.o force_grid.o Force.o Stress.o Poisson.o Poisson_ESM.o \
+    Band_DFT_Dosout.o Mixing_DM.o Mixing_H.o Mixing_V.o force_density.o force_grid.o Force.o Stress.o Poisson.o Poisson_ESM.o \
     Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
     EulerAngle_Spin.o Orbital_Moment.o Smoothing_Func.o Gauss_Legendre.o zero_cfrac.o \
     xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o VNAF.o Dr_VNAF.o VH_AtomF.o \
@@ -300,6 +300,7 @@ TRAN_Apply_Bias2e.o TRAN_Calc_CentGreen.o TRAN_Credit.o TRAN_Output_HKS_Write_Gr
 TRAN_Channel_Functions.o: lapack_prototypes.h
 TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_variables.h
 
+force_density.o Force.o Stress.o: force_density.h
 Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
 FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
 $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h

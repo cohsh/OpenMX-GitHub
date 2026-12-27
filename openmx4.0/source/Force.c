@@ -16,6 +16,7 @@
 #include <time.h>
 #include <string.h>
 #include "openmx_common.h"
+#include "force_density.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -43,7 +44,7 @@ static void dH_U_NC_full(int Mc_AN, int h_AN, int q_AN,
 static void dHNL(int where_flag,
 		 int Mc_AN, int h_AN, int q_AN,
 		 double ******DS_NL1,
-		 dcomplex ***Hx, dcomplex ***Hy, dcomplex ***Hz);
+		 SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz);
 
 static void dHVNA(int where_flag, int Mc_AN, int h_AN, int q_AN,
                   Type_DS_VNA *****DS_VNA1, 
@@ -51,39 +52,10 @@ static void dHVNA(int where_flag, int Mc_AN, int h_AN, int q_AN,
                   double **Hx, double **Hy, double **Hz);
 
 
-static void dHNL_SO(
-	     double *sumx0r,
-	     double *sumy0r, 
-	     double *sumz0r, 
-	     double *sumx1r,
-	     double *sumy1r, 
-	     double *sumz1r, 
-	     double *sumx2r,
-	     double *sumy2r, 
-	     double *sumz2r, 
-	     double *sumx0i,
-	     double *sumy0i, 
-	     double *sumz0i, 
-	     double *sumx1i,
-	     double *sumy1i, 
-	     double *sumz1i, 
-	     double *sumx2i,
-	     double *sumy2i, 
-	     double *sumz2i, 
-             double fugou, 
-	     double PFp,
-	     double PFm,
-	     double ene_p,
-	     double ene_m,
-	     int l2, int *l,
-	     int Mc_AN, int k,  int m,
-	     int Mj_AN, int kl, int n,
-	     double ******DS_NL1);
-
 static void dHCH(int where_flag,
                  int Mc_AN, int h_AN, int q_AN,
                  double *****OLP1,
-                 dcomplex ***Hx, dcomplex ***Hy, dcomplex ***Hz);
+                 SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz);
 
 static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, double *sumz0r, double *sumz0i,
 		    double *sumx1r, double *sumx1i, double *sumy1r, double *sumy1i, double *sumz1r, double *sumz1i,
@@ -95,7 +67,6 @@ static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy
 		    double penalty_value, 
 		    double *****OLP1);
 
-static void MPI_OLP(double *****OLP1);
 static void Force4();
 static void Force4B(double *****CDM0);
 
@@ -115,14 +86,13 @@ double Force(double *****H0,
   double x,y,z,dx,dy,dz,tmp0,tmp1,tmp2,tmp3;
   double xx,r2,tot_den;
   double sumx,sumy,sumz,r,dege,pref;
-  int i,j,k,l,Hwan,Qwan,so,p0,q,q0;
+  int i,j,k,Hwan,Qwan,so,p0,q,q0;
   int h_AN,Gh_AN,q_AN,Gq_AN;
-  int ian,jan,kl,spin,spinmax,al,be,p,size_CDM0,size_iDM0;
-  int tno0,tno1,tno2,Mh_AN,Mq_AN,n,num,size1,size2;
-  int wanA,wanB,Gc_BN;
+  int ian,jan,kl,spin,spinmax,al,be,p;
+  int Mh_AN,Mq_AN,n;
   int XC_P_switch;
   double time0;
-  double dum,dge;
+  double dum;
   double dEx,dEy,dEz;
   double Cxyz[4];
   double *Fx,*Fy,*Fz;
@@ -135,30 +105,21 @@ double Force(double *****H0,
   dcomplex ****NC_HUx;
   dcomplex ****NC_HUy;
   dcomplex ****NC_HUz;
-  double *****CDM0;
-  double *****iDM0;
-  double *tmp_array;
-  double *tmp_array2;
   double Re00x,Re00y,Re00z;
   double Re11x,Re11y,Re11z;
   double Re01x,Re01y,Re01z;
   double Im00x,Im00y,Im00z;
   double Im11x,Im11y,Im11z;
   double Im01x,Im01y,Im01z;
-  int *Snd_CDM0_Size,*Rcv_CDM0_Size;
-  int *Snd_iDM0_Size,*Rcv_iDM0_Size;
   double TStime,TEtime;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
+  int myid;
   double Stime_atom, Etime_atom;
   /* for OpenMP */
   int OMPID,Nthrds,Nprocs;
   double stime;
 
-  MPI_Status stat;
-  MPI_Request request;
 
   /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
   MPI_Barrier(mpi_comm_level1);
@@ -174,504 +135,15 @@ double Force(double *****H0,
   Fy = (double*)malloc(sizeof(double)*(Matomnum+1));
   Fz = (double*)malloc(sizeof(double)*(Matomnum+1));
 
-  /* CDM0 */  
-  size_CDM0 = 0;
-  CDM0 = (double*****)malloc(sizeof(double****)*(SpinP_switch+1)); 
-  for (k=0; k<=SpinP_switch; k++){
-    CDM0[k] = (double****)malloc(sizeof(double***)*(Matomnum+MatomnumF+1)); 
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        tno0 = 1;
-      }
-      else{
-        Gc_AN = F_M2G[Mc_AN];
-        Cwan = WhatSpecies[Gc_AN];
-        tno0 = Spe_Total_CNO[Cwan];  
-      }    
-
-      CDM0[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno1 = 1;  
-        }
-        else{
-          Gh_AN = natn[Gc_AN][h_AN];
-          Hwan = WhatSpecies[Gh_AN];
-          tno1 = Spe_Total_CNO[Hwan];
-        } 
-
-        CDM0[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-        for (i=0; i<tno0; i++){
-          CDM0[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1); 
-          size_CDM0 += tno1;  
-        }
-      }
-    }
-  }
-
-  Snd_CDM0_Size = (int*)malloc(sizeof(int)*numprocs);
-  Rcv_CDM0_Size = (int*)malloc(sizeof(int)*numprocs);
-
-  /* iDM0 */  
-
-  if ( SO_switch==1 || (Hub_U_switch==1 && SpinP_switch==3) || 1<=Constraint_NCS_switch
-       || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1 ){
-
-    size_iDM0 = 0;
-    iDM0 = (double*****)malloc(sizeof(double****)*2); 
-    for (k=0; k<2; k++){
-      iDM0[k] = (double****)malloc(sizeof(double***)*(Matomnum+MatomnumF+1)); 
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = F_M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_CNO[Cwan];  
-	}    
-
-	iDM0[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_CNO[Hwan];
-	  } 
-
-	  iDM0[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-	  for (i=0; i<tno0; i++){
-	    iDM0[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1); 
-	    size_iDM0 += tno1;  
-	  }
-	}
-      }
-    }
-
-    Snd_iDM0_Size = (int*)malloc(sizeof(int)*numprocs);
-    Rcv_iDM0_Size = (int*)malloc(sizeof(int)*numprocs);
-  }
-
-  /****************************************************
-                      PrintMemory
-  ****************************************************/
-
-  if (firsttime) {
+  ForceDensity density = Prepare_Force_Density(CDM, Constraint_NCS_switch>=1, firsttime);
+  double *****CDM0 = density.real;
+  double *****iDM0 = density.imag;
+  if (firsttime){
     PrintMemory("Force: Hx",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
     PrintMemory("Force: Hy",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
     PrintMemory("Force: Hz",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
-    PrintMemory("Force: CDM0",sizeof(double)*size_CDM0,NULL);
-    if ( SO_switch==1 || (Hub_U_switch==1 && SpinP_switch==3) || 1<=Constraint_NCS_switch
-         || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
-      PrintMemory("Force: iDM0",sizeof(double)*size_iDM0,NULL);
-    }
-    firsttime=0;
+    firsttime = 0;
   }
-
-  /****************************************************
-    CDM to CDM0
-  ****************************************************/
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-  
-    Gc_AN = M2G[Mc_AN];
-    Cwan = WhatSpecies[Gc_AN];
-    tno1 = Spe_Total_CNO[Cwan];
-  
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-  
-      Gh_AN = natn[Gc_AN][h_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      tno2 = Spe_Total_CNO[Hwan];
-  
-      for (spin=0; spin<=SpinP_switch; spin++){
-        for (i=0; i<tno1; i++){
-	  for (j=0; j<tno2; j++){
-            CDM0[spin][Mc_AN][h_AN][i][j] = CDM[spin][Mc_AN][h_AN][i][j]; 
-	  }
-        }
-      }
-    }
-  }
-  
-  /****************************************************
-    iDM to iDM0
-  ****************************************************/
-
-  if ( SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1 && SpinP_switch==3) || 1<=Constraint_NCS_switch
-       || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      Gc_AN = M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-      tno1 = Spe_Total_CNO[Cwan];
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-	tno2 = Spe_Total_CNO[Hwan];
-
-	for (i=0; i<tno1; i++){
-	  for (j=0; j<tno2; j++){
-	    iDM0[0][Mc_AN][h_AN][i][j] = iDM[0][0][Mc_AN][h_AN][i][j]; 
-	    iDM0[1][Mc_AN][h_AN][i][j] = iDM[0][1][Mc_AN][h_AN][i][j]; 
-	  }
-	}
-      }
-    }
-  }
-
-  /****************************************************
-   MPI:
-
-   CDM0
-  ****************************************************/
-
-  /***********************************
-             set data size
-  ************************************/
-
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-      tag = 999;
-
-      /* find data size to send block data */
-      if (F_Snd_Num[IDS]!=0){
-
-        size1 = 0;
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (n=0; n<F_Snd_Num[IDS]; n++){
-            Mc_AN = Snd_MAN[IDS][n];
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];        
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  size1++; 
-                } 
-              } 
-	    }
-          }
-	}
- 
-        Snd_CDM0_Size[IDS] = size1;
-        MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-      }
-      else{
-        Snd_CDM0_Size[IDS] = 0;
-      }
-
-      /* receiving of size of data */
-
-      if (F_Rcv_Num[IDR]!=0){
-        MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-        Rcv_CDM0_Size[IDR] = size2;
-      }
-      else{
-        Rcv_CDM0_Size[IDR] = 0;
-      }
-
-      if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-
-    }
-    else{
-      Snd_CDM0_Size[IDS] = 0;
-      Rcv_CDM0_Size[IDR] = 0;
-    }
-  }
-
-  /***********************************
-             data transfer
-  ************************************/
-
-  tag = 999;
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-
-      /*****************************
-              sending of data 
-      *****************************/
-
-      if (F_Snd_Num[IDS]!=0){
-
-        size1 = Snd_CDM0_Size[IDS];
-
-        /* allocation of array */
-
-        tmp_array = (double*)malloc(sizeof(double)*size1);
-
-        /* multidimentional array to vector array */
-
-        num = 0;
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (n=0; n<F_Snd_Num[IDS]; n++){
-            Mc_AN = Snd_MAN[IDS][n];
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  tmp_array[num] = CDM[spin][Mc_AN][h_AN][i][j];
-                  num++;
-                } 
-              } 
-	    }
-          }
-	}
-
-        MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-
-      }
-
-      /*****************************
-         receiving of block data
-      *****************************/
-
-      if (F_Rcv_Num[IDR]!=0){
-
-        size2 = Rcv_CDM0_Size[IDR];
-        
-        /* allocation of array */
-        tmp_array2 = (double*)malloc(sizeof(double)*size2);
-        
-        MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-        num = 0;
-        for (spin=0; spin<=SpinP_switch; spin++){
-          Mc_AN = F_TopMAN[IDR] - 1; 
-          for (n=0; n<F_Rcv_Num[IDR]; n++){
-            Mc_AN++;
-            Gc_AN = Rcv_GAN[IDR][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];        
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  CDM0[spin][Mc_AN][h_AN][i][j] = tmp_array2[num];
-                  num++;
-		}
-	      }
-	    }
-	  }        
-	}
-
-        /* freeing of array */
-        free(tmp_array2);
-      }
-
-      if (F_Snd_Num[IDS]!=0){
-        MPI_Wait(&request,&stat);
-        free(tmp_array); /* freeing of array */
-      }
-
-    }
-  }
-
-  /****************************************************
-   MPI:
-
-   iDM0
-  ****************************************************/
-
-  if ( SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1 && SpinP_switch==3) || 1<=Constraint_NCS_switch
-      || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
-
-    /***********************************
-                set data size
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-	tag = 999;
-
-	/* find data size to send block data */
-	if (F_Snd_Num[IDS]!=0){
-
-	  size1 = 0;
-	  for (so=0; so<2; so++){
-	    for (n=0; n<F_Snd_Num[IDS]; n++){
-	      Mc_AN = Snd_MAN[IDS][n];
-	      Gc_AN = Snd_GAN[IDS][n];
-	      Cwan = WhatSpecies[Gc_AN]; 
-	      tno1 = Spe_Total_CNO[Cwan];
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-		Gh_AN = natn[Gc_AN][h_AN];        
-		Hwan = WhatSpecies[Gh_AN];
-		tno2 = Spe_Total_CNO[Hwan];
-		for (i=0; i<tno1; i++){
-		  for (j=0; j<tno2; j++){
-		    size1++; 
-		  } 
-		} 
-	      }
-	    }
-	  }
- 
-	  Snd_iDM0_Size[IDS] = size1;
-	  MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-
-	}
-	else{
-	  Snd_iDM0_Size[IDS] = 0;
-	}
-
-	/* receiving of size of data */
-
-	if (F_Rcv_Num[IDR]!=0){
-	  MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	  Rcv_iDM0_Size[IDR] = size2;
-	}
-	else{
-	  Rcv_iDM0_Size[IDR] = 0;
-	}
-
-	if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-
-      }
-      else{
-	Snd_iDM0_Size[IDS] = 0;
-	Rcv_iDM0_Size[IDR] = 0;
-      }
-    }
-
-    /***********************************
-               data transfer
-    ************************************/
-
-    tag = 999;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-
-	/*****************************
-	      sending of data 
-	*****************************/
-
-	if (F_Snd_Num[IDS]!=0){
-
-	  size1 = Snd_iDM0_Size[IDS];
-
-	  /* allocation of array */
-
-	  tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	  /* multidimentional array to vector array */
-
-	  num = 0;
-	  for (so=0; so<2; so++){
-	    for (n=0; n<F_Snd_Num[IDS]; n++){
-	      Mc_AN = Snd_MAN[IDS][n];
-	      Gc_AN = Snd_GAN[IDS][n];
-	      Cwan = WhatSpecies[Gc_AN]; 
-	      tno1 = Spe_Total_CNO[Cwan];
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno2 = Spe_Total_CNO[Hwan];
-		for (i=0; i<tno1; i++){
-		  for (j=0; j<tno2; j++){
-		    tmp_array[num] = iDM[0][so][Mc_AN][h_AN][i][j];
-		    num++;
-		  } 
-		} 
-	      }
-	    }
-	  }
-
-	  MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-
-	}
-
-	/*****************************
-          receiving of block data
-	*****************************/
-
-	if (F_Rcv_Num[IDR]!=0){
-
-	  size2 = Rcv_iDM0_Size[IDR];
-        
-	  /* allocation of array */
-	  tmp_array2 = (double*)malloc(sizeof(double)*size2);
-        
-	  MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-	  num = 0;
-	  for (so=0; so<2; so++){
-	    Mc_AN = F_TopMAN[IDR] - 1; 
-	    for (n=0; n<F_Rcv_Num[IDR]; n++){
-	      Mc_AN++;
-	      Gc_AN = Rcv_GAN[IDR][n];
-	      Cwan = WhatSpecies[Gc_AN]; 
-	      tno1 = Spe_Total_CNO[Cwan];
-
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-		Gh_AN = natn[Gc_AN][h_AN];        
-		Hwan = WhatSpecies[Gh_AN];
-		tno2 = Spe_Total_CNO[Hwan];
-		for (i=0; i<tno1; i++){
-		  for (j=0; j<tno2; j++){
-		    iDM0[so][Mc_AN][h_AN][i][j] = tmp_array2[num];
-		    num++;
-		  }
-		}
-	      }
-	    }        
-	  }
-
-	  /* freeing of array */
-	  free(tmp_array2);
-	}
-
-	if (F_Snd_Num[IDS]!=0){
-	  MPI_Wait(&request,&stat);
-	  free(tmp_array); /* freeing of array */
-	}
-
-      }
-    }
-
-  } /* if ( SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1 && SpinP_switch==3) 
-     || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) */
 
   /****************************************************
                       #1 of force
@@ -879,22 +351,7 @@ double Force(double *****H0,
 
   force_barrier();
   
-  if (Cnt_switch==1){
-
-    Cont_Matrix0(H0[0],CntH0[0]);
-    Cont_Matrix0(H0[1],CntH0[1]);
-    Cont_Matrix0(H0[2],CntH0[2]);
-    Cont_Matrix0(H0[3],CntH0[3]);
-
-    Cont_Matrix0(OLP[0],CntOLP[0]);
-    Cont_Matrix0(OLP[1],CntOLP[1]);
-    Cont_Matrix0(OLP[2],CntOLP[2]);
-    Cont_Matrix0(OLP[3],CntOLP[3]);
-  }
-
-  if ( Hub_U_switch==1 && Hub_U_occupation==1 ){
-    MPI_OLP(OLP);
-  }
+  Prepare_Force_Overlap(H0, OLP);
 
   force_barrier();
 
@@ -2047,90 +1504,7 @@ double Force(double *****H0,
   free(Fy);
   free(Fz);
 
-  /* CDM0 */  
-  for (k=0; k<=SpinP_switch; k++){
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        tno0 = 1;
-      }
-      else{
-        Gc_AN = F_M2G[Mc_AN];
-        Cwan = WhatSpecies[Gc_AN];
-        tno0 = Spe_Total_CNO[Cwan];  
-      }    
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno1 = 1;  
-        }
-        else{
-          Gh_AN = natn[Gc_AN][h_AN];
-          Hwan = WhatSpecies[Gh_AN];
-          tno1 = Spe_Total_CNO[Hwan];
-        } 
-
-        for (i=0; i<tno0; i++){
-          free(CDM0[k][Mc_AN][h_AN][i]);
-        }
-        free(CDM0[k][Mc_AN][h_AN]);
-      }
-      free(CDM0[k][Mc_AN]);
-    }
-    free(CDM0[k]);
-  }
-  free(CDM0);
-
-  free(Snd_CDM0_Size);
-  free(Rcv_CDM0_Size);
-
-  /* iDM0 */  
-  if ( SO_switch==1 || (Hub_U_switch==1 && SpinP_switch==3) || 1<=Constraint_NCS_switch
-      || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1 ){
-
-    for (k=0; k<2; k++){
-
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = F_M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_CNO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_CNO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(iDM0[k][Mc_AN][h_AN][i]);
-	  }
-          free(iDM0[k][Mc_AN][h_AN]);
-	}
-        free(iDM0[k][Mc_AN]);
-      }
-      free(iDM0[k]);
-    }
-    free(iDM0);
-
-    free(Snd_iDM0_Size);
-    free(Rcv_iDM0_Size);
-  }
+  Free_Force_Density(density);
 
   /* for time */
 
@@ -4887,7 +4261,7 @@ void Force4B(double *****CDM0)
 void dHNL(int where_flag,
           int Mc_AN, int h_AN, int q_AN,
           double ******DS_NL1,
-          dcomplex ***Hx, dcomplex ***Hy, dcomplex ***Hz)
+          SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz)
 {
   int i,j,k,m,n,l,kg,kan,so,deri_kind;
   int ig,ian,jg,jan,kl,kl1,kl2;
@@ -5735,89 +5109,9 @@ void dHNL(int where_flag,
       dz = tmp*(z1-z0)/r;
     }
 
-    if (SpinP_switch==0 || SpinP_switch==1){
-
-      if (h_AN==0){ 
-        for (so=0; so<=somax; so++){
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-	      Hx[so][m][n].r += HNL[so][Mc_AN][kl][m][n]*dx;
-	      Hy[so][m][n].r += HNL[so][Mc_AN][kl][m][n]*dy;
-	      Hz[so][m][n].r += HNL[so][Mc_AN][kl][m][n]*dz;
-	    }
-	  }
-        }
-      }
-
-      else if (q_AN==0){ 
-        for (so=0; so<=somax; so++){
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-	      Hx[so][m][n].r += HNL[so][Mc_AN][kl][n][m]*dx;
-	      Hy[so][m][n].r += HNL[so][Mc_AN][kl][n][m]*dy;
-	      Hz[so][m][n].r += HNL[so][Mc_AN][kl][n][m]*dz;
-	    }
-	  }
-        }
-      }
-    }
-
-    else if (SpinP_switch==3){
-
-      if (h_AN==0){ 
-        for (so=0; so<=somax; so++){
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-	      Hx[so][m][n].r +=  HNL[so][Mc_AN][kl][m][n]*dx;
-	      Hy[so][m][n].r +=  HNL[so][Mc_AN][kl][m][n]*dy;
-	      Hz[so][m][n].r +=  HNL[so][Mc_AN][kl][m][n]*dz;
-	    }
-	  }
-        }
-      }
-
-      else if (q_AN==0){ 
-        for (so=0; so<=somax; so++){
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-	      Hx[so][m][n].r +=  HNL[so][Mc_AN][kl][n][m]*dx;
-	      Hy[so][m][n].r +=  HNL[so][Mc_AN][kl][n][m]*dy;
-	      Hz[so][m][n].r +=  HNL[so][Mc_AN][kl][n][m]*dz;
-	    }
-	  }
-        }
-      }
-
-      if (SO_switch==1){
-
-        if (h_AN==0){ 
-	  for (so=0; so<=somax; so++){
-	    for (m=0; m<ian; m++){
-	      for (n=0; n<jan; n++){
-		Hx[so][m][n].i += iHNL[so][Mc_AN][kl][m][n]*dx;
-		Hy[so][m][n].i += iHNL[so][Mc_AN][kl][m][n]*dy;
-		Hz[so][m][n].i += iHNL[so][Mc_AN][kl][m][n]*dz;
-	      }
-	    }
-	  }
-	}
-
-        else if (q_AN==0){ 
-	  for (so=0; so<=somax; so++){
-	    for (m=0; m<ian; m++){
-	      for (n=0; n<jan; n++){
-		Hx[so][m][n].i += iHNL[so][Mc_AN][kl][n][m]*dx;
-		Hy[so][m][n].i += iHNL[so][Mc_AN][kl][n][m]*dy;
-		Hz[so][m][n].i += iHNL[so][Mc_AN][kl][n][m]*dz;
-	      }
-	    }
-	  }
-	}
-
-      }
-    }
+    Add_Projector_Gradient(Mc_AN, h_AN, kl, somax+1, ian, jan, dx, dy, dz,
+                           Hx, Hy, Hz, NULL, NULL);
   }
-
 }
 
 
@@ -7851,7 +7145,7 @@ void dH_U_NC_full(int Mc_AN, int h_AN, int q_AN,
 void dHCH(int where_flag,
           int Mc_AN, int h_AN, int q_AN,
           double *****OLP1,
-          dcomplex ***Hx, dcomplex ***Hy, dcomplex ***Hz)
+          SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz)
 {
   int i,j,k,m,n,l,kg,kan,so,deri_kind,L;
   int ig,ian,jg,jan,kl,kl1,kl2,mul;
@@ -9780,222 +9074,6 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
     } /* mul */
   } /* l */
 
-}
-
-
-
-
-void MPI_OLP(double *****OLP1)
-{
-  int i,j,h_AN,Gh_AN,Hwan,n;
-  int tno1,tno2,Mc_AN,Gc_AN,Cwan;
-  int num,k,size1,size2;
-  double *tmp_array;
-  double *tmp_array2;
-  int *Snd_S_Size,*Rcv_S_Size;
-  int numprocs,myid,ID,IDS,IDR,tag=999;
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-    allocation of arrays:
-  ****************************************************/
-
-  Snd_S_Size = (int*)malloc(sizeof(int)*numprocs);
-  Rcv_S_Size = (int*)malloc(sizeof(int)*numprocs);
-
-  /******************************************************************
-   MPI
-
-   OLP1[1], OLP1[2], and OLP1[3]
-
-   note:
-
-   OLP is used in DC and GDC method, where overlap integrals
-   of Matomnum+MatomnumF+MatomnumS+1 are stored.
-   However, overlap integrals of Matomnum+MatomnumF+1 are
-   stored in Force.c. So, F_TopMAN should be used to refer
-   overlap integrals in Force.c, while S_TopMAN should be
-   used in DC and GDC routines.
-
-   Although OLP is used in Eff_Hub_Pot.c, the usage is 
-   consistent with that of DC and GDC routines by the following 
-   reason:
-
-   DC or GDC:      OLP + Spe_Total_NO   if no orbital optimization 
-                CntOLP + Spe_Total_CNO  if orbital optimization
-
-   Eff_Hub_Pot:    OLP + Spe_Total_NO   always since the U-potential
-                                        affects to primitive orbital 
-
-   If no orbital optimization, both the usages are consistent.
-   If orbital optimization, CntOLP and OLP are used in DC(GDC) and 
-   Eff_Hub_Pot.c, respectively. Therefore, there is no conflict. 
-  *******************************************************************/
-
-  /***********************************
-             set data size
-  ************************************/
-
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-      tag = 999;
-
-      /* find data size to send block data */
-      if (F_Snd_Num[IDS]!=0){
-	size1 = 0;
-	for (n=0; n<F_Snd_Num[IDS]; n++){
-	  Mc_AN = Snd_MAN[IDS][n];
-	  Gc_AN = Snd_GAN[IDS][n];
-	  Cwan = WhatSpecies[Gc_AN]; 
-	  tno1 = Spe_Total_NO[Cwan];
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];        
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno2 = Spe_Total_NO[Hwan];
-            size1 += 4*tno1*tno2;
-	  }
-	}
-
-	Snd_S_Size[IDS] = size1;
-	MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-      }
-      else{
-	Snd_S_Size[IDS] = 0;
-      }
-
-      /* receiving of size of data */
- 
-      if (F_Rcv_Num[IDR]!=0){
-	MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	Rcv_S_Size[IDR] = size2;
-      }
-      else{
-	Rcv_S_Size[IDR] = 0;
-      }
-
-      if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-    }
-    else{
-      Snd_S_Size[IDS] = 0;
-      Rcv_S_Size[IDR] = 0;
-    }
-  }
-
-  /***********************************
-               data transfer
-  ************************************/
-
-  tag = 999;
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-
-      /*****************************
-                sending of data 
-      *****************************/
-
-      if (F_Snd_Num[IDS]!=0){
-
-	size1 = Snd_S_Size[IDS];
-
-	/* allocation of array */
-
-	tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	/* multidimentional array to vector array */
-
-	num = 0;
-
-        for (k=0; k<=3; k++){
-  	  for (n=0; n<F_Snd_Num[IDS]; n++){
-	    Mc_AN = Snd_MAN[IDS][n];
-	    Gc_AN = Snd_GAN[IDS][n];
-	    Cwan = WhatSpecies[Gc_AN]; 
-	    tno1 = Spe_Total_NO[Cwan];
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      Gh_AN = natn[Gc_AN][h_AN];        
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno2 = Spe_Total_NO[Hwan];
-	      for (i=0; i<tno1; i++){
-		for (j=0; j<tno2; j++){
-		  tmp_array[num] = OLP1[k][Mc_AN][h_AN][i][j];
-		  num++;
-		} 
-	      } 
-	    }
-	  }
-	}
-
-	MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-      }
-
-      /*****************************
-           receiving of block data
-      *****************************/
-
-      if (F_Rcv_Num[IDR]!=0){
-          
-	size2 = Rcv_S_Size[IDR];
-        
-	/* allocation of array */
-	tmp_array2 = (double*)malloc(sizeof(double)*size2);
-         
-	MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-	num = 0;
-
-        for (k=0; k<=3; k++){
-	  Mc_AN = F_TopMAN[IDR] - 1; /* F_TopMAN should be used. */
-  	  for (n=0; n<F_Rcv_Num[IDR]; n++){
-	    Mc_AN++;
-	    Gc_AN = Rcv_GAN[IDR][n];
-	    Cwan = WhatSpecies[Gc_AN]; 
-	    tno1 = Spe_Total_NO[Cwan];
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      Gh_AN = natn[Gc_AN][h_AN];        
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno2 = Spe_Total_NO[Hwan];
-	      for (i=0; i<tno1; i++){
-		for (j=0; j<tno2; j++){
-		  OLP1[k][Mc_AN][h_AN][i][j] = tmp_array2[num];
-		  num++;
-		}
-	      }
-	    }
-	  }        
-	}
-
-	/* freeing of array */
-	free(tmp_array2);
-      }
-
-      if (F_Snd_Num[IDS]!=0){
-	MPI_Wait(&request,&stat);
-	free(tmp_array); /* freeing of array */
-      }
-    }
-  }
- 
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  free(Snd_S_Size);
-  free(Rcv_S_Size);
 }
 
 
