@@ -125,10 +125,13 @@ static void write_profile(FILE *fp, const double *all, int ranks)
   static const char *const kernels[PROFILE_KERNELS] = {
     "Band_Assemble", "Band_OverlapSolve", "Band_HamiltonianSolve", "Band_Transform",
     "Band_BackTransform", "Band_Pack", "Band_Redistribute", "Band_Exchange",
-    "Output_Density", "Output_Veff", "Output_Vhart", "Band_Path", "Band_DOS"
+    "Output_Density", "Output_Veff", "Output_Vhart", "Band_Path", "Band_DOS",
+#define FORCE_NAME(key, label) "Force_" label,
+    OPENMX_FORCE_KERNELS(FORCE_NAME)
+#undef FORCE_NAME
   };
   static const char *const points[PROFILE_POINTS] = {
-    "Start", "Input", "Init", "Truncation", "DFT", "Output"
+    "Start", "Input", "Init", "Truncation", "DFT", "Output", "ForceStart", "ForceEnd"
   };
   fprintf(fp, "\n<OpenMX.Profile\nversion 2 %d %d %d\n",
           ReportSize, PROFILE_KERNELS, PROFILE_POINTS);
