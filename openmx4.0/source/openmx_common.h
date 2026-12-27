@@ -3304,6 +3304,7 @@ double Set_Hamiltonian(char *mode,
 
 
 double Total_Energy(int MD_iter, double ECE[]);
+void Integrate_Grid_Gradient(int rank, double *stress, int report_times);
 double Force(double *****H0,
 	     double ******DS_NL, 
 	     double *****OLP,
