@@ -39,6 +39,35 @@ Compare the number of solves with the actual k-point distribution.
 Check memory-limited replay as well as reuse. Keep spin channels,
 occupations and spin-orbit coupling consistent across runs.
 
+## Check fixed-structure runs
+
+Use one directory per calculation. Keep a single standard output file
+with suffix `.std` and the corresponding merged `.out`. If `input.dat`
+is present, the reader verifies its text against the input embedded by
+[Merge_LogFile.c](../../openmx4.0/source/Merge_LogFile.c). Preserve
+the original even after editing a new input. Consult the release
+[output guide](https://www.openmx-square.org/openmx_man4.0/s9_output-files.html)
+for file roles.
+
+```sh
+python3 tools/openmx_results.py show baseline
+python3 tools/openmx_results.py compare baseline candidate \
+  --energy-tol 1e-8 --force-tol 1e-7
+```
+
+The [reader](../../tools/openmx_results.py) emits JSON. Choose absolute
+tolerances for the entire cell in Hartree, maximum force component in
+Ha/Bohr, optionally `--stress-tol` in Ha/Bohr³ and `--spin-tol` in Bohr
+magnetons. The numbers above illustrate the syntax. Compare requires
+confirmed SCF convergence, matching FFT grids, matching ordered atoms
+and all requested values. A failure gives a nonzero exit code.
+
+Check cell vectors and coordinates in the original inputs independently.
+Printed positions have limited precision. Compare the final Mulliken
+spin moment together with local orientations, especially for compensated
+states. Verify the electronic state, basis, reciprocal sampling and data
+files separately. A final snapshot cannot validate a trajectory.
+
 ## Measure cost
 
 Use the same executable inputs, placement, thread settings and numerical
