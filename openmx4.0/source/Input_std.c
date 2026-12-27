@@ -772,6 +772,12 @@ void Input_std(char *file)
   s_vec[0]="elpa2"; s_vec[1]="lapack"; s_vec[2]="elpa1";
   i_vec[0]=2;       i_vec[1]=0;        i_vec[2]=1; 
   input_string2int("scf.eigen.lib", &scf_eigen_lib_flag, 3, s_vec,i_vec);
+  input_int("scf.Band.Cache.MiB", &Band_Cache_MiB, 64);
+  if (Band_Cache_MiB<0){
+    if (myid==Host_ID) fprintf(stderr, "scf.Band.Cache.MiB must be nonnegative.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
 
   if (Solver==1){
     if (myid==Host_ID){

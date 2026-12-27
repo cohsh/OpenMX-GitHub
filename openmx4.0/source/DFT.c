@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include "openmx_common.h"
 #include "mixing_grid.h"
+#include "band_solver.h"
 #include "Inputtools.h"
 #include "mpi.h"
 #include "tran_prototypes.h"
@@ -129,6 +130,7 @@ void Allocate_Free_OrbOpt(int todo_flag);
 double DFT(int MD_iter, int Cnt_Now)
 {
   static int firsttime=1;
+  BandCache band_cache = {0};
   double ECE[20],Eele0[2],Eele1[2];
   double pUele,ChemP_e0[2];
   double Norm1,Norm2,Norm3,Norm4,Norm5;
@@ -669,7 +671,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
 	if (SpinP_switch<=1){
 
-	  time5 += Band_DFT_Col(LSCF_iter,
+	  time5 += Band_DFT_Col(&band_cache, LSCF_iter,
 				Kspace_grid1,Kspace_grid2,Kspace_grid3,
 				SpinP_switch,0,
                                 H,iHNL,OLP[0],DM[0],EDM,Eele0,Eele1, 
@@ -839,7 +841,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
 	if (SpinP_switch<=1){
 
-	  time5 += Band_DFT_Col(LSCF_iter,
+	  time5 += Band_DFT_Col(NULL, LSCF_iter,
 				Kspace_grid1,Kspace_grid2,Kspace_grid3,
 				SpinP_switch,0,
                                 CntH,iCntHNL,CntOLP[0],DM[0],EDM,Eele0,Eele1, 
@@ -1344,7 +1346,9 @@ double DFT(int MD_iter, int Cnt_Now)
                               end of SCF calculation
     ************************************************************************/
 
-  } while (po==0 && SCF_iter<SCF_MAX);  if (po==0) scf_convergence_flag = 0; else scf_convergence_flag = 1;
+  } while (po==0 && SCF_iter<SCF_MAX);
+  band_release(&band_cache);
+  if (po==0) scf_convergence_flag = 0; else scf_convergence_flag = 1;
 
   /*********************************************************************
    After achieving the SCF, the diagonalization with PAOs is performed
@@ -1554,7 +1558,7 @@ double DFT(int MD_iter, int Cnt_Now)
           printf("\n<DFT>  Calculation of MO-type guiding functions for CWFs\n");fflush(stdout);
 	}
 
-	time5 += Band_DFT_Col(LSCF_iter,
+	time5 += Band_DFT_Col(NULL, LSCF_iter,
 			      Kspace_grid1,Kspace_grid2,Kspace_grid3,
 			      SpinP_switch,1, // flag for ParDM
 			      H,iHNL,OLP[0],DM[0],EDM,Eele0,Eele1, 

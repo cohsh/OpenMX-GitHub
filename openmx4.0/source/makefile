@@ -101,7 +101,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           SetPara_DFT.o XC_Ceperly_Alder.o XC_CA_LSDA.o \
           XC_PW92C.o XC_PBE.o XC_EX.o DFT.o Mixing_DM.o Mixing_H.o Mixing_V.o Force.o Stress.o Poisson.o Poisson_ESM.o \
           Cluster_DFT_Col.o Cluster_DFT_NonCol.o Cluster_DFT_Dosout.o Cluster_DFT_ON2.o Cluster_DFT_Col_LNO.o \
-          Band_DFT_Col.o Band_DFT_NonCol.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o Band_DFT_MO.o \
+          band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o Band_DFT_MO.o \
           Cluster_DFT_Col_CWF.o Cluster_DFT_NonCol_CWF.o Band_DFT_Col_CWF.o Band_DFT_NonCol_CWF.o \
           Unfolding_Bands.o Band_DFT_Dosout.o Set_Density_Grid.o Set_Orbitals_Grid.o Set_Aden_Grid.o \
           Gauss_Legendre.o zero_cfrac.o xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o \
@@ -208,6 +208,9 @@ openmx:	$(OBJS)
 %.o: %.c
 	$(CC) -c $< -o $@
 
+band_solver.o: lapack_prototypes.h
+band_solver.o Band_DFT_Col.o DFT.o: band_solver.h openmx_common.h
+
 openmx.o openmx_api.o openmx_run.o Runtest.o Maketest.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h
 openmx_api.o: openmx_api.h
@@ -297,6 +300,7 @@ Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
 FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
 $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
 TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
+TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-fft: ../tests/fft_index.c fft_index.h

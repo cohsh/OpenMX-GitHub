@@ -2792,6 +2792,7 @@ int Zeeman_NCS_switch,Zeeman_NCO_switch,Polarization_ABC_flag,Calc_ABC_flag,glob
 int atomnum;
 //int Catomnum,Latomnum,Ratomnum;
 int POLES,rlmax,Solver,dste_flag,Ngrid_fixed_flag,scf_eigen_lib_flag;
+int Band_Cache_MiB; /* Additional band storage per MPI rank. */
 int KrylovH_order,KrylovS_order,recalc_EM,EKC_invS_flag;
 int EC_Sub_Dim,Energy_Decomposition_flag;
 int EKC_Exact_invS_flag,EKC_expand_core_flag,orderN_FNAN_SNAN_flag;
@@ -3563,7 +3564,8 @@ double Cluster_DFT_ON2(char *mode,
 		       double Eele0[2], double Eele1[2]);
 
 
-double Band_DFT_Col(
+struct BandCache;
+double Band_DFT_Col(struct BandCache *cache,
                     int SCF_iter,
                     int knum_i, int knum_j, int knum_k,
 		    int SpinP_switch,
