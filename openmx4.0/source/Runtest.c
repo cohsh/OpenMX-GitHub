@@ -15,569 +15,358 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
-#include <time.h>
-/*  stat section */
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <strings.h>
 #include <dirent.h>
-/*  end stat section */
+#include <errno.h>
+#include <sys/stat.h>
 #include "openmx_common.h"
+#include "openmx_run.h"
 #include "Inputtools.h"
-#include "mpi.h"
-#include "tran_prototypes.h"
-#include "tran_variables.h"
 
+static const struct {
+  char *mode;
+  const char *directory;
+} suites[] = {
+  {"S", "input_example"}, {"L", "large_example"},
+  {"L2", "large2_example"}, {"L3", "large3_example"},
+  {"G", "geoopt_example"}, {"C", "cellopt_example"},
+  {"CWF", "cwf_example"}, {"WF", "wf_example"},
+  {"NEGF", "negf_example"}, {"CDDF", "cddf_example"},
+  {"DCLNO", "dclno_example"}
+};
 
-int run_main(int argc, char *argv[], int numprocs0, int myid0);
-int stringcomp( const void *a, const void *b);
+static const char *suffix(const char *mode)
+{
+  return strcmp(mode,"S")==0 ? "" : mode;
+}
 
+int OpenMX_TestCommand(int argc, char *argv[])
+{
+  int generate = strncmp(argv[1], "-maketest", 9)==0;
+  if (!generate && strncmp(argv[1], "-runtest", 8)!=0) return 0;
+  const char *option = argv[1] + (generate ? 9 : 8);
+  for (size_t i=0; i<sizeof(suites)/sizeof(suites[0]); i++){
+    char *mode = suites[i].mode;
+    if (strcmp(option, suffix(mode))!=0) continue;
+    if (!generate && !*option && NUMPROCS_MPI_COMM_WORLD>64){
+      if (MYID_MPI_COMM_WORLD==Host_ID)
+        fprintf(stderr, "The number of MPI processes for runtest is limited to 64.\n");
+      return -1;
+    }
+    if (generate) Maketest(mode, argc, argv);
+    else Runtest(mode, argc, argv);
+    return 1;
+  }
+  if (MYID_MPI_COMM_WORLD==Host_ID) fprintf(stderr, "Unknown test suite %s.\n", argv[1]);
+  return -1;
+}
+
+static int is_input(const struct dirent *entry)
+{
+  size_t n = strlen(entry->d_name);
+  return n >= 4 && strcmp(entry->d_name + n - 4, ".dat")==0;
+}
+
+static int compare_names(const struct dirent **a, const struct dirent **b)
+{
+  return strcmp((*a)->d_name, (*b)->d_name);
+}
+
+void Runtest(char *mode, int argc, char *argv[])
+{
+  OpenMX_RunSuite(mode, argc, argv, 0);
+}
 
 typedef struct {
-  char fn[YOUSO10];
-} fname_type;
+  int grid[3], atoms;
+  double energy, force_sum, max_force_error, dm_func, spread, omega, channel, current, elapsed;
+} TestResult;
 
- 
+static int read_number(const char *key, double *value)
+{
+  return input_double(key, value, 0.0)==1 && isfinite(*value);
+}
 
-void Runtest(char *mode, int argc, char *argv[]) 
-{ 
-  FILE *fp,*fp0,*fp1,*fp2,*fp3;
-  int Num_DatFiles,i,j,k,fp_OK;
-  int Num_Atoms;
-  int NGrid1_1,NGrid1_2,NGrid1_3;
-  int NGrid2_1,NGrid2_2,NGrid2_3;
-  double Utot1,Utot2,dU,dF;
-  double Spread1,Spread2;
-  double Omega1,Omega2;
-  double DM_func1,DM_func2;
-  /*S Mitsuaki Kawamura*/
-  double AveCurrent1, AveCurrent2, EigenChannel1, EigenChannel2;
-  /*E Mitsuaki Kawamura*/
-  double gx,gy,gz,fx,fy,fz;
-  double sum1,sum2;
-  double time1,TotalTime;
-  char fname[YOUSO10];
-  char fname0[YOUSO10];
-  char fname1[YOUSO10];
-  char fname2[YOUSO10];
-  char fname_dat[YOUSO10];
-  char fname_dat2[YOUSO10];
-  char fname_out1[YOUSO10];
-  char fname_out2[YOUSO10];
-  char fname_re1[YOUSO10];
-  char fname_re2[YOUSO10];
-  char fname_im1[YOUSO10];
-  char fname_im2[YOUSO10];
-  char ftmp[YOUSO10];
-  fname_type *fndat;
-  char operate[800];
-  int numprocs,myid;
-
-  char *dir;
-  char *input_dir;
-  char *output_file;
-  DIR *dp;
-  struct dirent *entry;
-
-  MPI_Request request;
-  MPI_Status  status;
-
-  /* set up MPI */
-
-  MPI_Comm_size(mpi_comm_level1, &numprocs);
-  MPI_Comm_rank(mpi_comm_level1, &myid);
-
-  if (strcasecmp(mode,"S")==0){  
-    input_dir = "input_example";
-    output_file = "runtest.result";
-  }
-  else if (strcasecmp(mode,"L")==0){  
-    input_dir = "large_example";
-    output_file = "runtestL.result";
-  }
-  else if (strcasecmp(mode,"L2")==0){  
-    input_dir = "large2_example";
-    output_file = "runtestL2.result";
-  }
-  else if (strcasecmp(mode,"L3")==0){  
-    input_dir = "large3_example";
-    output_file = "runtestL3.result";
-  }
-  else if (strcasecmp(mode,"G")==0){  
-    input_dir = "geoopt_example";
-    output_file = "runtestG.result";
-  }
-  else if (strcasecmp(mode,"C")==0){
-    input_dir = "cellopt_example";
-    output_file = "runtestC.result";
-  }
-  else if (strcasecmp(mode,"CWF")==0){  
-    input_dir = "cwf_example";
-    output_file = "runtestCWF.result";
-  }
-  else if (strcasecmp(mode,"WF")==0){  
-    input_dir = "wf_example";
-    output_file = "runtestWF.result";
-  }
-  else if (strcasecmp(mode,"NEGF")==0){  
-    input_dir = "negf_example";
-    output_file = "runtestNEGF.result";
-  }
-  else if (strcasecmp(mode,"CDDF")==0){  
-    input_dir = "cddf_example";
-    output_file = "runtestCDDF.result";
-  }
-  else if (strcasecmp(mode,"DCLNO")==0){  
-    input_dir = "dclno_example";
-    output_file = "runtestDCLNO.result";
-  }
-
-  /* set Runtest_flag */
-
-  Runtest_flag = 1;
-
-  /* initialize TotalTime */
-
-  TotalTime = 0.0;
-
-  /* print the header */
-
-  if (myid==Host_ID){
-
-    printf("\n*******************************************************\n");  fflush(stdout);
-    printf("*******************************************************\n");    fflush(stdout);
-    printf(" Welcome to OpenMX   Ver. %s                           \n",Version_OpenMX); fflush(stdout);
-    printf(" Copyright (C), 2002-2026, T. Ozaki                    \n");    fflush(stdout);
-    printf(" OpenMX comes with ABSOLUTELY NO WARRANTY.             \n");    fflush(stdout);
-    printf(" This is free software, and you are welcome to         \n");    fflush(stdout);
-    printf(" redistribute it under the constitution of the GNU-GPL.\n");    fflush(stdout);
-    printf("*******************************************************\n");    fflush(stdout);
-    printf("*******************************************************\n\n\n");fflush(stdout);  
-
-    printf("\n");
-    printf(" OpenMX is now in the mode to check whether OpenMX runs normally\n"); fflush(stdout);
-    printf(" on your machine or not by comparing reference and generated files.\n");        fflush(stdout);
-    printf("\n");fflush(stdout);
-
-    /* set dir */
-
-    dir = input_dir;
-
-    /* count the number of dat files */
-
-    if(( dp = opendir(dir) ) == NULL ){
-      printf("could not find the directory '%s'\n",input_dir);
-      MPI_Finalize();
-      exit(0);
+static int read_forces(TestResult *result, int generated, double (*forces)[3])
+{
+  FILE *fp = input_find("<coordinates.forces");
+  if (!fp || fscanf(fp, "%d", &result->atoms)!=1 || result->atoms!=atomnum || atomnum<=0 || !forces) return 0;
+  result->force_sum = 0.0;
+  for (int i=0; i<result->atoms; i++){
+    int index;
+    double x, y, z, f[3];
+    if (fscanf(fp, "%d %*s %lf %lf %lf %lf %lf %lf",
+               &index, &x, &y, &z, &f[0], &f[1], &f[2])!=7) return 0;
+    if (index!=i+1 || !isfinite(x) || !isfinite(y) || !isfinite(z)) return 0;
+    for (int j=0; j<3; j++){
+      if (!isfinite(f[j])) return 0;
+      if (generated) forces[i][j] = f[j];
+      else result->max_force_error = fmax(result->max_force_error, fabs(f[j]-forces[i][j]));
     }
+    result->force_sum += f[0] + f[1] + f[2];
+  }
+  return isfinite(result->force_sum) && isfinite(result->max_force_error)
+      && input_last("coordinates.forces>");
+}
 
-    Num_DatFiles = 0;
-    while((entry = readdir(dp)) != NULL){
+/* Both outputs must supply every observable used in the comparison. */
+static int read_result(const char *path, const char *mode, int generated, TestResult *result,
+                       double (*forces)[3])
+{
+  int ok = input_open(path);
+  if (!ok) return 0;
+  if (generated) ok = read_number("Elapsed.Time.", &result->elapsed);
 
-      if ( strstr(entry->d_name,".dat")!=NULL ){ 
-          
-        Num_DatFiles++;
-      }
+  if (strcasecmp(mode, "CDDF")!=0){
+    const char *keys[] = {"Num.Grid1.", "Num.Grid2.", "Num.Grid3."};
+    for (int i=0; ok && i<3; i++)
+      ok = input_int(keys[i], &result->grid[i], 0)==1 && result->grid[i]>0;
+
+    if (strcasecmp(mode, "CWF")==0)
+      ok = ok && read_number("DM_func.", &result->dm_func);
+    else if (strcasecmp(mode, "WF")==0)
+      ok = ok && read_number("Sum.of.Spreads.", &result->spread)
+              && read_number("Total.Omega.=", &result->omega);
+    else {
+      ok = ok && read_number("Utot.", &result->energy) && read_forces(result, generated, forces);
+      /* The NEGF suite also contains electrode calculations using Band. */
+      if (strcasecmp(mode, "NEGF")==0 && Solver==4)
+        ok = ok && read_number("Sum.Eigentrans.k0.E0.S0", &result->channel)
+                && read_number("Max.Currentdensity", &result->current);
     }
-    closedir(dp);
+  }
+  input_close();
+  if (!ok) fprintf(stderr, "Incomplete or invalid test output in %s.\n", path);
+  return ok;
+}
 
-    fndat = (fname_type*)malloc(sizeof(fname_type)*Num_DatFiles);
+/* Validate generated spectra before saving them. During comparison, require
+   paired values and simultaneous end-of-file after the three header lines. */
+static int read_spectrum(const char *source, const char *reference, double *sum)
+{
+  FILE *a = fopen(source, "r");
+  FILE *b = reference ? fopen(reference, "r") : NULL;
+  char line[1000];
+  int ok = a && (!reference || b);
+  int have_data = 0;
+  for (int i=0; ok && i<3; i++)
+    ok = fgets(line, sizeof(line), a) && (!b || fgets(line, sizeof(line), b));
 
-    /* store the name of dat files */
-
-    if(( dp = opendir(dir) ) == NULL ){
-      printf("could not find the directory '%s'\n",input_dir);
-      MPI_Finalize();
-      exit(0);
+  *sum = 0.0;
+  while (ok){
+    double x, y;
+    int n = fscanf(a, "%lf", &x);
+    int m = b ? fscanf(b, "%lf", &y) : n;
+    if (n==EOF && m==EOF){
+      ok = !ferror(a) && (!b || !ferror(b));
+      break;
     }
-
-    Num_DatFiles = 0;
-    while((entry = readdir(dp)) != NULL){
- 
-      if ( strstr(entry->d_name,".dat")!=NULL ){ 
-
-        sprintf(fndat[Num_DatFiles].fn,"%s/%s",input_dir,entry->d_name);  
-        Num_DatFiles++;
-      }
+    ok = n==1 && m==1 && isfinite(x) && (!b || isfinite(y));
+    if (ok){
+      have_data = 1;
+      if (b) *sum += fabs(x-y);
     }
-    closedir(dp);
+  }
+  if (a) fclose(a);
+  if (b) fclose(b);
+  return ok && have_data && isfinite(*sum);
+}
 
-    /* sorting fndat */
+struct OpenMX_TestFiles {
+  const char *directory;
+  int count;
+  char source[3][2*YOUSO10 + 16], reference[3][2*YOUSO10 + 16];
+};
 
-    qsort(fndat, Num_DatFiles, sizeof(fname_type), stringcomp);  
+/* A link can alias a reference even when its parent directory is distinct. */
+static int independent_file(const char *path)
+{
+  struct stat file;
+  if (lstat(path, &file)) return errno==ENOENT;
+  return S_ISREG(file.st_mode) && file.st_nlink==1;
+}
 
-    /*
-    for (i=0; i<Num_DatFiles; i++){
-      printf("i=%2d %s\n",i,fndat[i].fn);
-    } 
-    */
+int OpenMX_PrepareTest(struct OpenMX_TestFiles *files)
+{
+  const char *extensions[] = {"out", "df_re", "df_im"};
+  struct stat output, reference;
+  if (!*filename || strchr(filename, '/') || stat(filepath, &output) ||
+      !S_ISDIR(output.st_mode) || stat(files->directory, &reference) ||
+      (output.st_dev==reference.st_dev && output.st_ino==reference.st_ino)){
+    fprintf(stderr, "Test outputs require a separate directory and a simple System.Name.\n");
+    return 0;
+  }
+  if (files->count>1 && !CDDF_on){
+    fprintf(stderr, "The CDDF suite requires dielectric function output.\n");
+    return 0;
+  }
+  for (int i=0; i<files->count; i++){
+    snprintf(files->source[i], sizeof(files->source[i]), "%s%s.%s", filepath, filename, extensions[i]);
+    snprintf(files->reference[i], sizeof(files->reference[i]), "%s/%s.%s",
+             files->directory, filename, extensions[i]);
+    if (!independent_file(files->source[i]) || !independent_file(files->reference[i])){
+      fprintf(stderr, "Test outputs and references must be separate regular files.\n");
+      return 0;
+    }
+  }
+  return 1;
+}
 
-  } /* if (myid==Host_ID) */
+static int process_results(FILE *report, const char *mode, const struct OpenMX_TestFiles *files,
+                           const char *input, int number, double *total)
+{
+  const int optical = files->count>1;
+  TestResult actual = {0}, expected = {0};
+  double difference[2];
 
-  sprintf(fname2,"%s",output_file);
+  const int need_forces = !optical && strcasecmp(mode, "CWF") && strcasecmp(mode, "WF");
+  double (*forces)[3] = need_forces ? calloc(atomnum, sizeof(*forces)) : NULL;
+  int ok = read_result(files->source[0], mode, 1, &actual, forces);
+  if (ok && report && !optical)
+    ok = read_result(files->reference[0], mode, 0, &expected, forces);
+  free(forces);
+  if (!ok) return 0;
+  for (int i=1; i<files->count; i++){
+    if (!read_spectrum(files->source[i], report ? files->reference[i] : NULL, &difference[i-1])) return 0;
+  }
 
-  if (myid==Host_ID){
-    fp = fopen(fname2, "r");   
-    if (fp!=NULL){
-      fclose(fp); 
-      sprintf(operate,"%s",fname2);
-      remove(operate);
+  if (!report){
+    for (int i=0; i<files->count; i++){
+      if (!OpenMX_SaveReference(files->source[i], files->reference[i])) return 0;
+    }
+    return 1;
+  }
+
+  *total += actual.elapsed;
+  if (optical){
+    const double scale = 10.0*(CDDF_max_eV-CDDF_min_eV);
+    if (!isfinite(scale) || scale<=0.0) return 0;
+    fprintf(report, "%4d  %-42.40s Elapsed time(s)=%8.2f  diff Real=%.17g  diff Imag=%.17g\n",
+            number, input, actual.elapsed, difference[0]/scale, difference[1]/scale);
+    return !ferror(report);
+  }
+
+  for (int i=0; i<3; i++){
+    if (actual.grid[i]!=expected.grid[i]){
+      fprintf(report, "  Invalid comparison due to the different number of grids.\n");
+      fprintf(report, "  You may use a different radix for FFT.\n");
+      return 0;
     }
   }
 
-  if (myid==Host_ID){
-    printf(" %2d dat files are found in the directory '%s'.\n\n\n",Num_DatFiles,input_dir);
+  fprintf(report, "%4d  %-32.30s Elapsed time(s)=%8.2f  ", number, input, actual.elapsed);
+  if (strcasecmp(mode, "CWF")==0){
+    fprintf(report, "diff DM_func=%.17g\n", fabs(actual.dm_func-expected.dm_func));
   }
-
-  MPI_Bcast(&Num_DatFiles, 1, MPI_INT, Host_ID, mpi_comm_level1);
-
-  if (strcasecmp(mode,"CDDF")!=0){
-
-    /***********************************************************
-                 start calculations for !CDDF
-    ***********************************************************/
-
-    for (i=0; i<Num_DatFiles; i++){
-
-      if (myid==Host_ID){
-	sprintf(fname_dat,"%s",fndat[i].fn);
-      }  
-
-      MPI_Bcast(&fname_dat, YOUSO10, MPI_CHAR, Host_ID, mpi_comm_level1);
-
-      /* run openmx */
-
-      argv[1] = fname_dat;
-      run_main(argc, argv, numprocs, myid); 
-
-      /***********************************************************
-          comparison between two files and save the result               
-      ***********************************************************/
-
-      if (myid==Host_ID){
-
-	input_open(fname_dat);
-	input_string("System.Name",fname_dat2,"default");
-	input_close();
-
-	sprintf(fname_out1,"%s.out",fname_dat2);
-	sprintf(fname_out2,"%s/%s.out",input_dir,fname_dat2);
-
-	/* generated file */
-
-	input_open(fname_out1);
-	input_double("Utot.",&Utot1,(double)0.0);
-
-	/* for closest Wannier functions */
-	if (strcasecmp(mode,"CWF")==0){  
-	  input_double("DM_func.",&DM_func1,(double)0.0);
-	}
-	/* for Wannier functions */
-	if (strcasecmp(mode,"WF")==0){  
-	  input_double("Sum.of.Spreads.",&Spread1,(double)0.0);
-	  input_double("Total.Omega.=",&Omega1,(double)0.0);
-	}
-	/*S MitsuakiKAWAMURA*/
-	else if (strcasecmp(mode, "NEGF") == 0) {
-	  input_double("Sum.Eigentrans.k0.E0.S0", &EigenChannel1, (double)0.0);
-	  input_double("Max.Currentdensity", &AveCurrent1, (double)0.0);
-	}
-	/*E MitsuakiKAWAMURA*/
-
-	input_int("Num.Grid1.",&NGrid1_1,(int)0);
-	input_int("Num.Grid2.",&NGrid1_2,(int)0);
-	input_int("Num.Grid3.",&NGrid1_3,(int)0);
-
-	input_double("Elapsed.Time.",&time1,(double)0.0);
-
-	TotalTime += time1;
-
-	if ( (fp3=input_find("<coordinates.forces")) != NULL ) {
-          
-	  fscanf(fp3,"%d",&Num_Atoms);
-
-	  sum1 = 0.0;
-	  for (j=1; j<=Num_Atoms; j++){  
-	    fscanf(fp3,"%d %s %lf %lf %lf %lf %lf %lf",
-		   &k,ftmp,&gx,&gy,&gz,&fx,&fy,&fz);
-	    sum1 += fx + fy + fz;
-	  }
-
-	  if ( ! input_last("coordinates.forces>") ) {
-	    printf("Format error for coordinates.forces\n");
-	  }
-	}
-	else {
-	  sum1 = 1000.0;
-	}
-
-	input_close();
-
-	/* stored file */
-
-	input_open(fname_out2);
-
-	/* Utot */
-
-	input_double("Utot.",&Utot2,(double)0.0);
-
-	/* for closest Wannier functions */
-	if (strcasecmp(mode,"CWF")==0){  
-	  input_double("DM_func.",&DM_func2,(double)0.0);
-	}
-	/* for Wannier functions */
-	else if (strcasecmp(mode,"WF")==0){  
-	  input_double("Sum.of.Spreads.",&Spread2,(double)0.0);
-	  input_double("Total.Omega.=",&Omega2,(double)0.0);
-	}
-	/*S MitsuakiKAWAMURA*/
-	else if (strcasecmp(mode, "NEGF") == 0) {
-	  input_double("Sum.Eigentrans.k0.E0.S0", &EigenChannel2, (double)0.0);
-	  input_double("Max.Currentdensity", &AveCurrent2, (double)0.0);
-	}
-	/*E MitsuakiKAWAMURA*/
-
-	/* grids */
-
-	input_int("Num.Grid1.",&NGrid2_1,(int)0);
-	input_int("Num.Grid2.",&NGrid2_2,(int)0);
-	input_int("Num.Grid3.",&NGrid2_3,(int)0);
-
-	/* coordinates and forces */
-
-	if ( (fp3=input_find("<coordinates.forces")) != NULL ) {
-          
-	  fscanf(fp3,"%d",&Num_Atoms);
-
-	  sum2 = 0.0;
-	  for (j=1; j<=Num_Atoms; j++){  
-	    fscanf(fp3,"%d %s %lf %lf %lf %lf %lf %lf",
-		   &k,ftmp,&gx,&gy,&gz,&fx,&fy,&fz);
-	    sum2 += fx + fy + fz;
-	  }
-
-	  if ( ! input_last("coordinates.forces>") ) {
-	    /* format error */
-	    printf("Format error for coordinates.forces\n");
-	  }
-	}
-	else {
-	  sum2 = 100.0;
-	}
-
-	input_close();
-
-	dU = fabs(Utot1 - Utot2);
-	dF = fabs(sum1 - sum2);
-
-	/* write the result to a file, runtest.result */
-
-	if ( (fp2 = fopen(fname2,"a")) != NULL ){
-
-	  if (  (NGrid1_1!=NGrid2_1)
-		|| (NGrid1_2!=NGrid2_2)
-		|| (NGrid1_3!=NGrid2_3) )
-	    {
-	      fprintf(fp2,"  Invalid comparison due to the different number of grids.\n");
-	      fprintf(fp2,"  You may use a different radix for FFT.\n");
-	    }
-
-          /* CWF */
-	  if (strcasecmp(mode,"CWF")==0){  
-	    fprintf(fp2,"%4d  %-32.30s Elapsed time(s)=%8.2f  diff DM_func=%15.12f\n",
-		    i+1,fname_dat,time1,fabs(DM_func1-DM_func2));
-	  }
-          /* WF */
-	  else if (strcasecmp(mode,"WF")==0){  
-	    fprintf(fp2,"%4d  %-32.30s Elapsed time(s)=%8.2f  diff spread=%15.12f  diff Omega=%15.12f\n",
-		    i+1,fname_dat,time1,fabs(Spread1-Spread2),fabs(Omega1-Omega2));
-	  }
-	  /*S MitsuakiKAWAMURA*/
-	  else if(strcasecmp(mode, "NEGF") == 0){
-
-	    fprintf(fp2, "%4d  %-32.30s Elapsed time(s)=%8.2f  diff Utot=%15.12f  diff Force=%15.12f\n",
-		    i + 1, fname_dat, time1, dU, dF);
-	    fprintf(fp2, "                                       diff EigenChannel=%15.12f  diff CurrentDensity=%15.12f\n",
-		    fabs(EigenChannel1 - EigenChannel2), fabs(AveCurrent1 - AveCurrent2));
-	  }
-	  /*E MitsuakiKAWAMURA*/
-	  else{
-
-	    fprintf(fp2,"%4d  %-32.30s Elapsed time(s)=%8.2f  diff Utot=%15.12f  diff Force=%15.12f\n",
-		    i+1,fname_dat,time1,dU,dF);
-	  }
-
-	  if (i==(Num_DatFiles-1)){
-	    fprintf(fp2,"\n\nTotal elapsed time (s) %11.2f\n",TotalTime);
-	  }
-
-	  fclose(fp2);
-	}
-      }
-    }
-
+  else if (strcasecmp(mode, "WF")==0){
+    fprintf(report, "diff spread=%.17g  diff Omega=%.17g\n",
+            fabs(actual.spread-expected.spread), fabs(actual.omega-expected.omega));
   }
-
   else {
-
-    /***********************************************************
-                 start calculations for CDDF
-    ***********************************************************/
-
-    for (i=0; i<Num_DatFiles; i++){
-
-      if (myid==Host_ID){
-	sprintf(fname_dat,"%s",fndat[i].fn);
-      }  
-
-      MPI_Bcast(&fname_dat, YOUSO10, MPI_CHAR, Host_ID, mpi_comm_level1);
-
-      /* run openmx */
-
-      argv[1] = fname_dat;
-      run_main(argc, argv, numprocs, myid); 
-
-      /***********************************************************
-          comparison between two files and save the result               
-      ***********************************************************/
-
-      if (myid==Host_ID){
-
-	input_open(fname_dat);
-	input_string("System.Name",fname_dat2,"default");
-	input_close();
-
-	sprintf(fname_re1,"./%s.df_re",fname_dat2);
-	sprintf(fname_re2,"./%s/%s.df_re",input_dir,fname_dat2);
-	sprintf(fname_im1,"./%s.df_im",fname_dat2);
-	sprintf(fname_im2,"./%s/%s.df_im",input_dir,fname_dat2);
-
-	FILE *fp_cddf1,*fp_cddf2; 
-	int po,num;
-	double tmp1,tmp2;
-	double abst_sum_re;
-	double abst_sum_im;
-	char readline[1000]; 
-
-	/* compare two df_re files */
-
-	po = 0;
-	if ( (fp_cddf1=fopen(fname_re1,"r"))!=NULL ) {
-	  if ( (fp_cddf2=fopen(fname_re2,"r"))!=NULL ) {
-
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf2);
-	    fgets(readline, 1000, fp_cddf2);
-	    fgets(readline, 1000, fp_cddf2);
-
-	    abst_sum_re = 0.0;
-	    num = 0;
-
-	    do {
-
-	      if (fscanf(fp_cddf1,"%lf",&tmp1)==EOF) po = 1;
-	      if (fscanf(fp_cddf2,"%lf",&tmp2)==EOF) po = 1;
-
-	      abst_sum_re += fabs(tmp1-tmp2);
-
-	      if (po==0){
-		num++;
-	      }
-
-	    } while (po==0);
-
-	    fclose(fp_cddf2);
-	  }
-	  else{
-	    printf("error #2 in reading %s\n",fname_out2); 
-	  }
-
-	  fclose(fp_cddf1);
-	}
-	else{
-	  printf("error #1 in reading %s\n",fname_out1); 
-	}
-
-	/* compare two df_im files */
-
-	po = 0;
-	if ( (fp_cddf1=fopen(fname_im1,"r"))!=NULL ) {
-	  if ( (fp_cddf2=fopen(fname_im2,"r"))!=NULL ) {
-
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf1);
-	    fgets(readline, 1000, fp_cddf2);
-	    fgets(readline, 1000, fp_cddf2);
-	    fgets(readline, 1000, fp_cddf2);
-
-	    abst_sum_im = 0.0;
-	    num = 0;
-
-	    do {
-
-	      if (fscanf(fp_cddf1,"%lf",&tmp1)==EOF) po = 1;
-	      if (fscanf(fp_cddf2,"%lf",&tmp2)==EOF) po = 1;
-
-	      abst_sum_im += fabs(tmp1-tmp2);
-
-	      if (po==0){
-		num++;
-	      }
-
-	    } while (po==0);
-
-	    fclose(fp_cddf2);
-	  }
-	  else{
-	    printf("error #2 in reading %s\n",fname_out2); 
-	  }
-
-	  fclose(fp_cddf1);
-	}
-	else{
-	  printf("error #1 in reading %s\n",fname_out1); 
-	}
-
-	/* compare two out files */
-
-	sprintf(fname_out1,"%s.out",fname_dat2);
-	sprintf(fname_out2,"%s/%s.out",input_dir,fname_dat2);
-
-	input_open(fname_out1);
-	input_double("Elapsed.Time.",&time1,(double)0.0);
-        input_double("CDDF.maximum_energy",&CDDF_max_eV,(double)10.0); /* default: 10.0 eV */
-        input_double("CDDF.minimum_energy",&CDDF_min_eV,(double) 0.0); /* default: 0.0 eV */
-	input_close();
-
-	/* write the result to a file, runtest.result */
-
-	if ( (fp2 = fopen(fname2,"a")) != NULL ){
-
-          abst_sum_re = abst_sum_re/(10.0*(CDDF_max_eV-CDDF_min_eV));
-          abst_sum_im = abst_sum_im/(10.0*(CDDF_max_eV-CDDF_min_eV));
-
-	  fprintf(fp2,"%4d  %-42.40s Elapsed time(s)=%8.2f  diff Real=%15.12f  diff Imag=%15.12f\n",
-		  i+1,fname_dat,time1,abst_sum_re,abst_sum_im);
-
-	  fclose(fp2);
-	}
-
-      } /* if (myid==Host_ID) */
-
+    fprintf(report, "diff Utot=%.17g  diff Force=%.17g  max |dF|=%.17g\n",
+            fabs(actual.energy-expected.energy), fabs(actual.force_sum-expected.force_sum),
+            expected.max_force_error);
+    if (strcasecmp(mode, "NEGF")==0 && Solver==4){
+      fprintf(report, "                                       diff EigenChannel=%.17g  diff CurrentDensity=%.17g\n",
+              fabs(actual.channel-expected.channel), fabs(actual.current-expected.current));
     }
   }
+  return !ferror(report);
+}
 
-  /* tell us the end of calculation */
+void OpenMX_RunSuite(char *mode, int argc, char *argv[], int generate)
+{
+  int Num_DatFiles = -1, i;
+  double TotalTime = 0.0;
+  char fname2[YOUSO10], fname_dat[YOUSO10] = {0};
+  const char *input_dir = NULL;
+  const int myid = MYID_MPI_COMM_WORLD;
+  struct dirent **entries = NULL;
+  int failed = 0;
+  char *original = argv[1];
+
+  for (size_t s=0; s<sizeof(suites)/sizeof(suites[0]); s++){
+    if (strcasecmp(mode, suites[s].mode)==0) input_dir = suites[s].directory;
+  }
+  if (!input_dir) return;
+
+  snprintf(fname2, sizeof(fname2), "runtest%s.result", suffix(mode));
+  OpenMX_PrintBanner();
   if (myid==Host_ID){
-    printf("\n\n\n\n");
-    printf("The comparison can be found in a file '%s'.\n\n\n",output_file);
+    if (generate) printf("Generating references for runtest%s.\n", suffix(mode));
+    else printf("Comparing calculated and reference files.\n");
+
+    Num_DatFiles = scandir(input_dir, &entries, is_input, compare_names);
+    if (Num_DatFiles < 0) perror(input_dir);
+    else {
+      if (Num_DatFiles==0) fprintf(stderr, "No inputs in %s.\n", input_dir);
+      printf(" %2d dat files are found in the directory '%s'.\n\n\n",
+             Num_DatFiles, input_dir);
+    }
+  }
+  MPI_Bcast(&Num_DatFiles, 1, MPI_INT, Host_ID, mpi_comm_level1);
+  if (Num_DatFiles<=0) failed = 1;
+
+  for (i=0; i<Num_DatFiles; i++){
+    struct OpenMX_TestFiles files = {
+      .directory = input_dir,
+      .count = strcasecmp(mode, "CDDF")==0 ? 3 : 1
+    };
+    double start;
+    if (myid==Host_ID){
+      int n = snprintf(fname_dat, sizeof(fname_dat), "%s/%s", input_dir, entries[i]->d_name);
+      if (n < 0 || (size_t)n >= sizeof(fname_dat)) fname_dat[0] = '\0';
+    }
+    MPI_Bcast(fname_dat, YOUSO10, MPI_CHAR, Host_ID, mpi_comm_level1);
+    if (!fname_dat[0]){
+      if (myid==Host_ID) fprintf(stderr, "Test input path is too long.\n");
+      failed = 1;
+      break;
+    }
+
+    argv[1] = fname_dat;
+#ifdef LEAK_DETECT
+    leak_detect_init();
+#endif
+    dtime(&start);
+    failed = OpenMX_RunCase(argc, argv, start, &files);
+    argv[1] = original;
+#ifdef LEAK_DETECT
+    leak_detect_check();
+#endif
+    MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
+    if (failed) break;
+
+    if (myid==Host_ID){
+      if (generate){
+        failed = !process_results(NULL, mode, &files, fname_dat, i+1, &TotalTime);
+        if (failed) fprintf(stderr, "Cannot save the reference for %s.\n", fname_dat);
+      }
+      else {
+        FILE *report = independent_file(fname2) ? fopen(fname2, i==0 ? "w" : "a") : NULL;
+        failed = !report || !process_results(report, mode, &files, fname_dat, i+1, &TotalTime);
+        if (report){
+          if (!failed && i==Num_DatFiles-1 && files.count==1){
+            fprintf(report, "\n\nTotal elapsed time (s) %.2f\n", TotalTime);
+          }
+          if (fclose(report)) failed = 1;
+        }
+        if (failed) fprintf(stderr, "Comparison failed for %s.\n", fname_dat);
+      }
+    }
+    MPI_Bcast(&failed, 1, MPI_INT, Host_ID, mpi_comm_level1);
+    if (failed) break;
   }
 
-  if (myid==Host_ID){
-    free(fndat);
+  if (myid==Host_ID && Num_DatFiles>=0){
+    for (i=0; i<Num_DatFiles; i++) free(entries[i]);
+    free(entries);
+    if (!failed){
+      if (generate)
+        printf("Generated out files are stored in the directory '%s'.\n", input_dir);
+      else
+        printf("The comparison can be found in a file '%s'.\n", fname2);
+    }
   }
 
 #ifdef LEAK_DETECT
@@ -586,224 +375,5 @@ void Runtest(char *mode, int argc, char *argv[])
 
   MPI_Barrier(mpi_comm_level1);
   MPI_Finalize();
-  exit(0);
+  exit(failed ? EXIT_FAILURE : EXIT_SUCCESS);
 }
-
-
-
-int stringcomp( const void *a, const void *b)
-{
-  return strcmp( (char*)a, (char*)b);
-}
-
-
-
-int run_main(int argc, char *argv[], int numprocs0, int myid0) 
-{
-  int MD_iter,i,j,po,ip;
-  char fileE[YOUSO10] = ".ene"; 
-  char fileDRC[YOUSO10] = ".md";
-  char fileMemory[YOUSO10]; 
-  char fileRestart[YOUSO10];
-  char operate[200];
-  double TStime,TEtime;
-
-  /* for idle CPUs */
-  int tag;
-  int complete;
-  MPI_Request request;
-  MPI_Status  status;
-
-#ifdef LEAK_DETECT
-  leak_detect_init();
-#endif
-
-  /* for measuring elapsed time */
-
-  dtime(&TStime);
-
-  /* allocation of CompTime */
-  CompTime = (double**)malloc(sizeof(double*)*numprocs0); 
-  for (i=0; i<numprocs0; i++){
-    CompTime[i] = (double*)malloc(sizeof(double)*30); 
-    for (j=0; j<30; j++) CompTime[i][j] = 0.0;
-  }
-
-  if (myid0==Host_ID){  
-    printf("\n*******************************************************\n"); 
-    printf("*******************************************************\n"); 
-    printf(" Welcome to OpenMX   Ver. %s                           \n",Version_OpenMX); 
-    printf(" Copyright (C), 2002-2026, T.Ozaki                     \n"); 
-    printf(" OpenMX comes with ABSOLUTELY NO WARRANTY.             \n"); 
-    printf(" This is free software, and you are welcome to         \n"); 
-    printf(" redistribute it under the constitution of the GNU-GPL.\n");
-    printf("*******************************************************\n"); 
-    printf("*******************************************************\n\n"); 
-  } 
-
-  Init_List_YOUSO();
-  remake_headfile = 0;
-  ScaleSize = 1.2; 
-
-  /****************************************************
-                   Read the input file
-  ****************************************************/
-
-  init_alloc_first();
-  CompTime[myid0][1] = readfile(argv);
-  MPI_Barrier(mpi_comm_level1);
-
-  /* initialize PrintMemory routine */
-
-  sprintf(fileMemory,"%s%s.memory%i",filepath,filename,myid0);
-  PrintMemory(fileMemory,0,"init"); 
-  PrintMemory_Fix();
- 
-  /* initialize */
-  
-  init();
-  fnjoint(filepath,filename,fileE);
-  fnjoint(filepath,filename,fileDRC);
-
-  /****************************************************
-      SCF-DFT calculations and MD and geometrical
-      optimization.
-  ****************************************************/
-
-  MD_iter = 1;
-
-  do {
-
-    CompTime[myid0][2] += truncation(MD_iter,1);
-
-    if (ML_flag==1 && myid0==Host_ID) Get_VSZ(MD_iter);  
-
-    if (Solver==4) {
-      TRAN_Calc_GridBound( mpi_comm_level1, atomnum, WhatSpecies, Spe_Atom_Cut1,
-                           Ngrid1, Grid_Origin, Gxyz, tv, gtv, rgtv, Left_tv, Right_tv );
-
-      /* output: TRAN_region[], TRAN_grid_bound */
-    }
-
-    CompTime[myid0][3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
-    if (myid0==Host_ID) iterout(MD_iter,MD_TimeStep*MD_iter,filepath,filename);
-
-    if (ML_flag==0) CompTime[myid0][4] += MD_pac(MD_iter,argv[1]);
-
-    MD_iter++;
-
-  } while(MD_Opt_OK==0 && MD_iter<=MD_IterNumber);
-
-  if ( TRAN_output_hks ) {
-    /* left is dummy */
-    TRAN_RestartFile(mpi_comm_level1, "write","left",filepath,TRAN_hksoutfilename);
-  }
-
-  /****************************************************
-               calculate Voronoi charge
-  ****************************************************/
- 
-  if (Voronoi_Charge_flag==1) Voronoi_Charge();
-
-  /****************************************************
-  making of a file *.frac for the fractional coordinates
-  ****************************************************/
-
-  Make_FracCoord(argv[1]);
-
-  /****************************************************
-   generate Wannier functions added by Hongming Weng
-  ****************************************************/
-
-  /* hmweng */
-  if(Wannier_Func_Calc){
-    if (myid0==Host_ID) printf("Calling Generate_Wannier...\n");fflush(0);
-
-    Generate_Wannier(argv[1]);
-  }
-
-  /*S MitsuakiKAWAMURA*/
-  /*********************************************************
-  Electronic transport calculations based on NEGF:
-  transmission, current, eigen channel analysis, and
-  real space analysis of current
-  *********************************************************/
-
-  if (Solver == 4 && TRAN_analysis == 1) {
-
-    /* if SCF is skipped, calculate values of basis functions on each grid */
-    if (TRAN_SCF_skip == 1) i = Set_Orbitals_Grid(0);
-
-    if (SpinP_switch == 3) {
-      TRAN_Main_Analysis_NC(mpi_comm_level1, argc, argv, Matomnum, M2G,
-        GridN_Atom, GridListAtom, CellListAtom,
-        Orbs_Grid, TNumGrid);
-    }
-    else {
-      TRAN_Main_Analysis(mpi_comm_level1, argc, argv, Matomnum, M2G,
-        GridN_Atom, GridListAtom, CellListAtom,
-        Orbs_Grid, TNumGrid);
-    }
-  }
-  /*E MitsuakiKAWAMURA*/
-
-  /****************************************************
-                  Making of output files
-  ****************************************************/
-
-  CompTime[myid0][20] = OutData(argv[1]);
-
-  /****************************************************
-    write connectivity, Hamiltonian, overlap, density
-    matrices, and etc. to a file, filename.scfout 
-  ****************************************************/
-
-  if (HS_fileout==1) SCF2File("write",argv[1]);
-
-  /* elapsed time */
-
-  dtime(&TEtime);
-  CompTime[myid0][0] = TEtime - TStime;
-  Output_CompTime();
-  for (i=0; i<numprocs0; i++){
-    free(CompTime[i]);
-  }
-  free(CompTime);
-
-  /* merge log files */
-
-  Merge_LogFile(argv[1]);
-
-  /* free arrays for NEGF */
-
-  if (Solver==4){
-
-    TRAN_Deallocate_Atoms();
-    TRAN_Deallocate_RestartFile("left");
-    TRAN_Deallocate_RestartFile("right");
-  }
-
-  /* free arrays */
-
-  Free_Arrays(0);
-
-  /* print memory */
-
-  PrintMemory("total",0,"sum");
-
-  MPI_Barrier(mpi_comm_level1);
-  if (myid0==Host_ID){
-    printf("\nThe calculation was normally finished.\n");
-  }
-
-#ifdef LEAK_DETECT
-  leak_detect_check();
-#endif
-
-  return 0;
-}
-
-
-
-
-
