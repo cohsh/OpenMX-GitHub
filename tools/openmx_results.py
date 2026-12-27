@@ -8,6 +8,7 @@ from pathlib import Path
 
 from openmx_cli import actions, finite, json_main, number, require
 from openmx_scf import summarize
+from openmx_profile import check_stage_times, read_profile
 
 
 def vector(row):
@@ -47,17 +48,29 @@ def read_output(path, expected_input=None):
                   positions_angstrom=None, cell_bohr=None, stress_ha_bohr3=None, elapsed_seconds=None,
                   mpi_ranks=None, omp_threads=None, stages={})
     in_table = mulliken = False
+    copied_input = False
+    if expected_input is not None:
+        require(expected_input.strip(), "empty input.dat")
     with Path(path).open(encoding="utf-8") as lines:
         for line in lines:
             row = line.strip()
             if not row:
                 continue
-            if row.startswith("using ") and "MPI processes and" in row:
+            if copied_input:
+                require(row.startswith(("***", "Num.Grid1.", "Required cutoff energy")),
+                        "unexpected data after embedded input.dat")
+                copied_input = False
+            if row == "<OpenMX.Profile":
+                require("profile" not in report, "multiple profile blocks")
+                report["profile"] = read_profile(lines, report["mpi_ranks"])
+            elif row.startswith("using ") and "MPI processes and" in row:
                 require(report["mpi_ranks"] is None, "multiple calculations in one output")
                 match = re.fullmatch(r"using (\d+) MPI processes and (\d+) OpenMP threads\.", row)
                 require(match, "invalid parallel layout")
                 report["mpi_ranks"], report["omp_threads"] = map(int, match.groups())
+                require(report["mpi_ranks"] and report["omp_threads"], "empty parallel layout")
                 if expected_input is not None:
+                    copied_input = True
                     # Merge_LogFile.c writes the date and two separators before the exact input.
                     for _ in range(6):
                         next(lines, "")
@@ -98,10 +111,13 @@ def read_output(path, expected_input=None):
                 in_table = True
             elif in_table and "=" in row:
                 name, entry = timing(row)
+                require(name not in report["stages"], "duplicate timing row")
                 report["stages"][name] = entry
                 if name == "Others":
                     in_table = False
     require(expected_input is None or report["mpi_ranks"], "missing OpenMX header")
+    if "profile" in report:
+        check_stage_times(report["profile"], report["stages"])
     return report
 
 
@@ -143,6 +159,8 @@ def read_run(path):
     if metrics.exists():
         meta = json.loads(metrics.read_text(encoding="utf-8"))
         require(isinstance(meta, dict) and meta.get("returncode") == 0, "unsuccessful measurement")
+        require(meta.get("rss_scope", "direct_process") == "direct_process",
+                "incompatible peak RSS measurement scope")
         wall, rss = meta.get("wall_seconds"), meta.get("peak_rss_kib")
         require(type(wall) in (float, int) and finite(wall) > 0
                 and type(rss) is int and rss > 0, "invalid wall time or peak RSS")

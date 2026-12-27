@@ -95,6 +95,16 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_run(self.folder)
 
+    def test_truncated_embedded_input(self):
+        for text in ("", "System.Name sample\nscf.Kgrid 1 1 2\n"):
+            with self.assertRaises(ValueError):
+                if not text:
+                    (self.folder / "input.dat").write_text("")
+                else:
+                    (self.folder / "input.dat").write_text("System.Name sample\n")
+                    self.output.write_text(OUTPUT.replace("System.Name sample\n", text))
+                read_run(self.folder)
+
     def test_incomplete(self):
         self.stdout.write_text(STDOUT.replace(FINISH, ""))
         self.assertEqual(read_run(self.stdout)["status"], "incomplete")
@@ -107,7 +117,7 @@ class ResultTests(unittest.TestCase):
         metrics = dict(wall_seconds=1.35, peak_rss_kib=256, returncode=0)
         file.write_text(json.dumps(metrics))
         self.assertEqual(read_run(self.folder)["wall_seconds"], 1.35)
-        for change in [dict(returncode=1), dict(peak_rss_kib=-1), dict(mpi_ranks=1)]:
+        for change in [dict(returncode=1), dict(peak_rss_kib=-1), dict(mpi_ranks=1), dict(rss_scope="node")]:
             file.write_text(json.dumps(dict(metrics, **change)))
             with self.assertRaises(ValueError):
                 read_run(self.folder)
