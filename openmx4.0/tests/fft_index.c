@@ -19,5 +19,13 @@ int main(void)
   }
   if (OpenMX_FFT_Index(INT_MAX/2, INT_MAX) != INT_MAX/2 ||
       OpenMX_FFT_Index(INT_MAX-1, INT_MAX) != -1) return 1;
+  /* A skew basis distinguishes all three axes and their signs. */
+  const double basis[4][4] = {{0}, {0,1,2,0}, {0,0,1,3}, {0,4,0,1}};
+  double x, y, z;
+  int i, j, k;
+  OpenMX_FFT_CB_Vector(2+5*(3+6*6), 5, 6, 7, basis, &i, &j, &k, &x, &y, &z);
+  if (i!=2 || j!=3 || k!=6 || x!=-2 || y!=1 || z!=-10) return 1;
+  OpenMX_FFT_CB_Vector(5*(3+6*6), 5, 6, 7, basis, &i, &j, &k, &x, &y, &z);
+  if (i!=0 || x!=-4 || y!=-3 || z!=-10) return 1;
   return 0;
 }
