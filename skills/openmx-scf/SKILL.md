@@ -26,7 +26,11 @@ The optional reader below comes from an unofficial OpenMX CPU fork.
 3. Compare the recorded criterion and residual at each affected MD step.
    A sample count depends on the output verbosity. In OpenMX 4.0,
    `DFT.c` prints the square root of the absolute stored residual norm.
-   Changing the mixing method may change its normalization.
+   The stopping rule can also use the energy change and a stored norm.
+   Check the solver branch in `DFT.c` before comparing the two printed
+   numbers. Changing the mixing method may change the normalization.
+   At `level.of.stdout 0`, a finished run may lack an explicit outcome.
+   The reader reports this case as `unknown`.
 4. Confirm the final energy against the corresponding `Utot.` in the
    system output. Check the force components and spin state before
    interpreting two close energies as equivalent results.

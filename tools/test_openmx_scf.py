@@ -23,6 +23,7 @@ class ReportTests(unittest.TestCase):
 
     def test_missing_evidence(self):
         self.assertEqual(summarize([STEP, OK])["status"], "incomplete")
+        self.assertEqual(summarize([STEP, FINISH])["status"], "unknown")
         self.assertEqual(summarize([FINISH])["status"], "unknown")
         self.assertEqual(summarize([OK, STEP, FINISH])["status"], "incomplete")
 

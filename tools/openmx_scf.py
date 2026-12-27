@@ -64,10 +64,10 @@ def summarize(lines):
         except ValueError as exc:
             raise ValueError("line {} has invalid SCF data".format(index)) from exc
 
-    if not finished or samples:
-        status = "incomplete"
-    elif not steps:
+    if finished and not steps:
         status = "unknown"
+    elif not finished or samples:
+        status = "incomplete"
     elif not all(s["converged"] for s in steps):
         status = "unconverged"
     else:
