@@ -325,6 +325,21 @@ test-band: ../tests/band.c libopenmx_api.a band_solver.h
 test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
+# Optional comparison with a separate source tree at f7f259b.
+# Always rebuild the reference objects when the selected tree changes.
+REPLAY_NAMES = Force dampingF deri_dampingF force_grid
+REPLAY_OBJECTS = $(addprefix reference-,$(addsuffix .o,$(REPLAY_NAMES)))
+REPLAY_DEFINES = -DForce=reference_force -DdampingF=reference_weight \
+                 -Dderi_dampingF=reference_slope -DIntegrate_Grid_Gradient=reference_grid
+
+.PHONY: test-force-replay
+test-force-replay: $(OBJS) ../tests/force_replay.c
+	test -n "$(FORCE_REFERENCE)"
+	set -e; for name in $(REPLAY_NAMES); do \
+	  $(CC) -I. $(REPLAY_DEFINES) -c "$(FORCE_REFERENCE)/$$name.c" -o reference-$$name.o; \
+	done
+	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force $(LIB) -lm -o $@
+
 .PHONY: check
 check: test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping
 	./test-spin
@@ -470,7 +485,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping *.o *.mod *.dbg
 
 #
 #
