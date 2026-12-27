@@ -253,200 +253,38 @@ void NoMD(int iter)
     
 
 
+static void shift_history(double xyz[3], int axis, double shift)
+{
+  double frac[4];
+  Cell_Fractional(xyz, Grid_Origin, frac);
+  frac[axis] += shift;
+  Cell_Cartesian(frac, Grid_Origin, xyz);
+}
+
 void Correct_Position_In_First_Cell()
 {
-  int i,Mc_AN,Gc_AN,ct_AN,k;
-  int itmp,My_Correct_Position_flag;
-  int numprocs,myid,ID,tag=999;
-  double Cxyz[4],Frac[4];
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* My_Correct_Position_flag  */
-
-  My_Correct_Position_flag = 0; 
-
-  /* loop for Mc_AN */
-
+  int Mc_AN, Gc_AN, ct_AN, k, ID;
+  int My_Correct_Position_flag = 0;
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
     Gc_AN = M2G[Mc_AN];
-    Cxyz[1] = Gxyz[Gc_AN][1] - Grid_Origin[1];
-    Cxyz[2] = Gxyz[Gc_AN][2] - Grid_Origin[2];
-    Cxyz[3] = Gxyz[Gc_AN][3] - Grid_Origin[3];
-    Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-    Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-    Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
+    double *frac = Cell_Gxyz[Gc_AN];
+    Cell_Fractional(Gxyz[Gc_AN]+1, Grid_Origin, frac);
+    for (int i=1; i<=3; i++){
+      double shift = Cell_Image_Shift(frac[i], 0.0);
+      if (shift==0.0) continue;
+      My_Correct_Position_flag = 1;
+      frac[i] += shift;
+      if (0<level_stdout)
+        printf("The fractional coordinate of %c-axis for atom %d was translated within the range (0 to 1).\n",
+               'a'+i-1, Gc_AN);
 
-    /* The fractional coordinates are kept within 0 to 1. */
-
-    for (i=1; i<=3; i++){
-
-      itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-
-      if (1.0<Cell_Gxyz[Gc_AN][i]){
-
-        My_Correct_Position_flag = 1; 
-
-	Cell_Gxyz[Gc_AN][i] = Cell_Gxyz[Gc_AN][i] - (double)itmp;
-
-        if (0<level_stdout){ 
-  	  if (i==1) printf("The fractional coordinate of a-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	  if (i==2) printf("The fractional coordinate of b-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	  if (i==3) printf("The fractional coordinate of c-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	}
-
-        /* update His_Gxyz */ 
-
-        for (k=0; k<Extrapolated_Charge_History; k++){
-
-	  Cxyz[1] = His_Gxyz[k][(Gc_AN-1)*3+0] - Grid_Origin[1];
-	  Cxyz[2] = His_Gxyz[k][(Gc_AN-1)*3+1] - Grid_Origin[2];
-	  Cxyz[3] = His_Gxyz[k][(Gc_AN-1)*3+2] - Grid_Origin[3];
-
-	  Frac[1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	  Frac[2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	  Frac[3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-          Frac[i] = Frac[i] - (double)itmp;
-          
-          His_Gxyz[k][(Gc_AN-1)*3+0] = 
-                      Frac[1]*tv[1][1]
-                    + Frac[2]*tv[2][1]
-                    + Frac[3]*tv[3][1] + Grid_Origin[1];
-
-          His_Gxyz[k][(Gc_AN-1)*3+1] = 
-                      Frac[1]*tv[1][2]
-                    + Frac[2]*tv[2][2]
-                    + Frac[3]*tv[3][2] + Grid_Origin[2];
-
-          His_Gxyz[k][(Gc_AN-1)*3+2] = 
-                      Frac[1]*tv[1][3]
-                    + Frac[2]*tv[2][3]
-                    + Frac[3]*tv[3][3] + Grid_Origin[3];
-	}
-
-        /* update GxyzHistoryIn */ 
-
-        for (k=0; k<(M_GDIIS_HISTORY+1); k++){
-
-	  Cxyz[1] = GxyzHistoryIn[k][Gc_AN][1] - Grid_Origin[1];
-	  Cxyz[2] = GxyzHistoryIn[k][Gc_AN][2] - Grid_Origin[2];
-	  Cxyz[3] = GxyzHistoryIn[k][Gc_AN][3] - Grid_Origin[3];
-
-	  Frac[1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	  Frac[2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	  Frac[3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-          Frac[i] = Frac[i] - (double)itmp;
-
-          GxyzHistoryIn[k][Gc_AN][1] = 
-                      Frac[1]*tv[1][1]
-                    + Frac[2]*tv[2][1]
-                    + Frac[3]*tv[3][1] + Grid_Origin[1];
-
-          GxyzHistoryIn[k][Gc_AN][2] = 
-                      Frac[1]*tv[1][2]
-                    + Frac[2]*tv[2][2]
-                    + Frac[3]*tv[3][2] + Grid_Origin[2];
-
-          GxyzHistoryIn[k][Gc_AN][3] = 
-                      Frac[1]*tv[1][3]
-                    + Frac[2]*tv[2][3]
-                    + Frac[3]*tv[3][3] + Grid_Origin[3];
-	}
-
-      }
-      else if (Cell_Gxyz[Gc_AN][i]<0.0){
-
-        My_Correct_Position_flag = 1; 
-
-	Cell_Gxyz[Gc_AN][i] = Cell_Gxyz[Gc_AN][i] + (double)(abs(itmp)+1);
-
-        if (0<level_stdout){ 
-          if (i==1) printf("The fractional coordinate of a-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	  if (i==2) printf("The fractional coordinate of b-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	  if (i==3) printf("The fractional coordinate of c-axis for atom %d was translated within the range (0 to 1).\n",Gc_AN);
-	}
-
-        /* update His_Gxyz */ 
-
-        for (k=0; k<Extrapolated_Charge_History; k++){
-
-	  Cxyz[1] = His_Gxyz[k][(Gc_AN-1)*3+0] - Grid_Origin[1];
-	  Cxyz[2] = His_Gxyz[k][(Gc_AN-1)*3+1] - Grid_Origin[2];
-	  Cxyz[3] = His_Gxyz[k][(Gc_AN-1)*3+2] - Grid_Origin[3];
-
-	  Frac[1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	  Frac[2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	  Frac[3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-          Frac[i] = Frac[i] + (double)(abs(itmp)+1);
-          
-          His_Gxyz[k][(Gc_AN-1)*3+0] = 
-                      Frac[1]*tv[1][1]
-                    + Frac[2]*tv[2][1]
-                    + Frac[3]*tv[3][1] + Grid_Origin[1];
-
-          His_Gxyz[k][(Gc_AN-1)*3+1] = 
-                      Frac[1]*tv[1][2]
-                    + Frac[2]*tv[2][2]
-                    + Frac[3]*tv[3][2] + Grid_Origin[2];
-
-          His_Gxyz[k][(Gc_AN-1)*3+2] = 
-                      Frac[1]*tv[1][3]
-                    + Frac[2]*tv[2][3]
-                    + Frac[3]*tv[3][3] + Grid_Origin[3];
-	}
-
-        /* update GxyzHistoryIn */ 
-
-        for (k=0; k<(M_GDIIS_HISTORY+1); k++){
-
-	  Cxyz[1] = GxyzHistoryIn[k][Gc_AN][1] - Grid_Origin[1];
-	  Cxyz[2] = GxyzHistoryIn[k][Gc_AN][2] - Grid_Origin[2];
-	  Cxyz[3] = GxyzHistoryIn[k][Gc_AN][3] - Grid_Origin[3];
-
-	  Frac[1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	  Frac[2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	  Frac[3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-          Frac[i] = Frac[i] + (double)(abs(itmp)+1);
-
-          GxyzHistoryIn[k][Gc_AN][1] = 
-                      Frac[1]*tv[1][1]
-                    + Frac[2]*tv[2][1]
-                    + Frac[3]*tv[3][1] + Grid_Origin[1];
-
-          GxyzHistoryIn[k][Gc_AN][2] = 
-                      Frac[1]*tv[1][2]
-                    + Frac[2]*tv[2][2]
-                    + Frac[3]*tv[3][2] + Grid_Origin[2];
-
-          GxyzHistoryIn[k][Gc_AN][3] = 
-                      Frac[1]*tv[1][3]
-                    + Frac[2]*tv[2][3]
-                    + Frac[3]*tv[3][3] + Grid_Origin[3];
-	}
-
-      }
+      /* Translate both histories by the same lattice vector as the atom. */
+      for (k=0; k<Extrapolated_Charge_History; k++)
+        shift_history(His_Gxyz[k]+(Gc_AN-1)*3, i, shift);
+      for (k=0; k<=M_GDIIS_HISTORY; k++)
+        shift_history(GxyzHistoryIn[k][Gc_AN]+1, i, shift);
     }
-
-    Gxyz[Gc_AN][1] =  Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-    Gxyz[Gc_AN][2] =  Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-    Gxyz[Gc_AN][3] =  Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
+    Cell_Cartesian(frac, Grid_Origin, Gxyz[Gc_AN]+1);
   }
 
   /****************
@@ -1420,48 +1258,10 @@ void Cell_Opt_SD(int iter, int SD_scaling_flag)
 
     /* update coordinates while keeping the fractional coordinates */
 
-    if (  cellopt_switch==1 
-       || cellopt_switch==2
-       || cellopt_switch==3
-       || cellopt_switch==4
-       ){
-
+    if (1<=cellopt_switch && cellopt_switch<=7){
       for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-	Gxyz[Gc_AN][1] = Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-	Gxyz[Gc_AN][2] = Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-	Gxyz[Gc_AN][3] = Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
-      }
-    }
-
-    /* no constraint for atomic coordinates */
-
-    else if ( cellopt_switch==5
-           || cellopt_switch==6
-           || cellopt_switch==7 
-           ){
-
-      for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-	Gxyz[Gc_AN][1] = Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-	Gxyz[Gc_AN][2] = Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-	Gxyz[Gc_AN][3] = Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                       + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                       + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
-
+        Cell_Cartesian(Cell_Gxyz[Gc_AN], Grid_Origin, Gxyz[Gc_AN]+1);
+        if (cellopt_switch<5) continue;
 	for (j=1; j<=3; j++){
 	  if (atom_Fixed_XYZ[Gc_AN][j]==0){
 	    Gxyz[Gc_AN][j] = Gxyz[Gc_AN][j] - 0.2*scale*SD_scaling*Gxyz[Gc_AN][16+j];
@@ -4167,17 +3967,7 @@ void RFC5(int iter, int iter0, double dE_da[4][4], double itv[4][4])
     
     for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
 
-      Gxyz[Gc_AN][1] = Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                     + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-	             + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-      Gxyz[Gc_AN][2] = Cell_Gxyz[Gc_AN][1]*tv[1][2]
-	             + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-	             + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-      Gxyz[Gc_AN][3] = Cell_Gxyz[Gc_AN][1]*tv[1][3]
-	             + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-	             + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
+      Cell_Cartesian(Cell_Gxyz[Gc_AN], Grid_Origin, Gxyz[Gc_AN]+1);
     }
 
     /************************************************************
@@ -7471,17 +7261,7 @@ static void Delta_Factor(int iter)
 
     for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
 
-      Gxyz[Gc_AN][1] =  Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                      + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                      + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-      Gxyz[Gc_AN][2] =  Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                      + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                      + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-      Gxyz[Gc_AN][3] =  Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                      + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                      + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
+      Cell_Cartesian(Cell_Gxyz[Gc_AN], Grid_Origin, Gxyz[Gc_AN]+1);
     }
   }
 
@@ -7546,17 +7326,7 @@ static void EvsLC(int iter)
 
   for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
 
-    Gxyz[Gc_AN][1] =  Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][1] + Grid_Origin[1];
-
-    Gxyz[Gc_AN][2] =  Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][2] + Grid_Origin[2];
-
-    Gxyz[Gc_AN][3] =  Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][3] + Grid_Origin[3];
+    Cell_Cartesian(Cell_Gxyz[Gc_AN], Grid_Origin, Gxyz[Gc_AN]+1);
   }
 }
 
