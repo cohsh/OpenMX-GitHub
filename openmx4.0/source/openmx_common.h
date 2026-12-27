@@ -3121,6 +3121,11 @@ void Simple_Mixing_DM(int Change_switch,
                       double *****RDM,
                       double *****iRDM);
 
+enum DM_Pulay_Method { DM_DIIS, DM_ADIIS, DM_GR_PULAY };
+void Pulay_Mixing_DM(int step, double ******residual, double ******imaginary,
+                     enum DM_Pulay_Method method);
+void ADIIS_Weights(int m, const double *terms, double *coeff, double *work);
+double GR_Pulay_Weight(double norm);
 void DIIS_Mixing_DM(int SCF_iter, double ******ResidualDM, double ******iResidualDM);
 void ADIIS_Mixing_DM(int SCF_iter, double ******ResidualDM, double ******iResidualDM);
 void GR_Pulay_DM(int SCF_iter, double ******ResidualDM);
@@ -3428,6 +3433,7 @@ void Calc_NAO_Krylov(double *****Hks, double ****OLP0, double *****CDM);
 
 double readfile(char *argv[]);
 void Input_std(char *filename);
+void Validate_Mixing_Parameters(int rank);
 
 double truncation(int MD_iter, int UCell_flag);
 double truncation_FEF(int MD_iter, int UCell_flag);
@@ -4033,6 +4039,7 @@ void Make_InputFile_with_FinalCoord(char *file, int MD_iter);
 void Eigen_lapack(double **a, double *ko, int n, int EVmax);
 void Eigen_lapack2(double *a, int csize, double *ko, int n, int EVmax);
 void Eigen_lapack3(double *a, double *ko, int n, int EVmax);
+int Eigen_lapack3_checked(double *a, double *ko, int n, int EVmax);
 void EigenBand_lapack(dcomplex **A, double *W, int N0, int MaxN, int ev_flag);
 void Eigen_PReHH(MPI_Comm MPI_Current_Comm_WD, 
                  double **ac, double *ko, int n, int EVmax, int bcast_flag);

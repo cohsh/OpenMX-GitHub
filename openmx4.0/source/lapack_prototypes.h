@@ -97,12 +97,9 @@ void zheevx_(char *JOBZ, char *RANGE, char *UPLO, INTEGER *N, dcomplex *A, INTEG
                         INTEGER *IWORK, INTEGER *IFAIL, INTEGER *INFO);
 
 
-void zheev_(char *JOBZ, char *UPLO, int *N, dcomplex *A, int *LDA, double *W, dcomplex *WORK, int *LWORK, double *RWORK,
-                       int *INFO);
-void zheevx_(char *JOBZ, char *RANGE, char *UPLO, int *N, dcomplex *A, int *LDA, double *VL, double *VU, int *IL, int *IU,
-                        double *ABSTOL, int *M, double *W, dcomplex *Z, int *LDZ, dcomplex *WORK, int *LWORK, double *RWORK,
-                        int *IWORK, int *IFAIL, int *INFO);
-
+void F77_NAME(dsyrk,DSYRK)(char *uplo, char *trans, INTEGER *n, INTEGER *k,
+                           double *alpha, double *a, INTEGER *lda, double *beta,
+                           double *c, INTEGER *ldc);
 int dgemm_(char *transa, char *transb, int *m, int *n, int *k, 
            double *alpha, double *a, int *lda,
 	   double *b, int *ldb, double *beta, double *c__,
