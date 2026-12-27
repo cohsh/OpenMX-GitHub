@@ -14,6 +14,8 @@ cases with longer elapsed times and changes in SCF iteration counts.
 Run `make -C openmx4.0/source check` with the build settings used for OpenMX.
 This target requires the numerical libraries but no PAO or VPS data.
 
+- `test-dos` checks cumulative integration and tetrahedron interpolation.
+  For the compiled converter, see the [DOS checks](../../docs/dos-validation.md).
 - `test-fft` enumerates the modes of a periodic grid independently of the
   index conversion. It also checks the direction and sign of a wave vector
   for a skew reciprocal basis. The Nyquist mode of an even grid is negative.

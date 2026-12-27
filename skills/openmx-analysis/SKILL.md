@@ -58,3 +58,5 @@ Check the integrated columns against an independent quadrature of the
 printed density over the same interval. In particular, older DosMain
 versions can use incorrect endpoint values in the PDOS integral. Test
 the energy spacing and window before interpreting electron counts.
+Consult the [DOS checks](../../docs/dos-validation.md) for the integration
+rule, flat-band limitation and a worked carbon example.
