@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "openmx_common.h"
+#include "mixing_grid.h"
 #include "Inputtools.h"
 #include "mpi.h"
 #include "tran_prototypes.h"
@@ -2632,36 +2633,10 @@ double DFT(int MD_iter, int Cnt_Now)
           check if the calculation finished normally. 
   *********************************************************/
 
-  char nanchar[300];
-
-  /* check NormRD */
-
-  sprintf(nanchar,"%8.4f",NormRD[0]);
-
-  if (strstr(nanchar,"nan")!=NULL || strstr(nanchar,"NaN")!=NULL 
-   || strstr(nanchar,"inf")!=NULL || strstr(nanchar,"Inf")!=NULL){
-
-    if (myid0==Host_ID){
-      printf("The calculation was terminated due to the illegal SCF calculation.\n"); 
-    }
-
-    MPI_Finalize();
-    exit(0);
-  }
-
-  /* check Utot */
-
-  sprintf(nanchar,"%8.4f",Utot);
-
-  if (strstr(nanchar,"nan")!=NULL || strstr(nanchar,"NaN")!=NULL 
-   || strstr(nanchar,"inf")!=NULL || strstr(nanchar,"Inf")!=NULL){
-
-    if (myid0==Host_ID){
-      printf("The calculation was terminated due to the illegal SCF calculation.\n"); 
-    }
-
-    MPI_Finalize();
-    exit(0);
+  if (!isfinite(NormRD[0]) || !isfinite(Utot)){
+    fprintf(stderr, "Nonfinite SCF residual or total energy at MD step %d.\n", MD_iter);
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
   }
 
   /* show a message about the SCF convergence */  
@@ -2709,25 +2684,15 @@ double DFT(int MD_iter, int Cnt_Now)
 void Read_SCF_keywords()
 {
   int po,myid;
-  char fname[YOUSO10];
-  FILE *fp;
+  char fname[2*YOUSO10 + sizeof("_SCF_keywords")];
 
   MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  sprintf(fname,"%s%s_SCF_keywords",filepath,filename);
-
   if (myid==Host_ID){
-
-    if ((fp = fopen(fname,"r")) != NULL)  po = 1;
-    else                                  po = 0;
-  
-    if (po==1){
-
-      printf("\n The keywords for SCF iteration are renewed by %s.\n",fname);fflush(stdout);
-
-      /* open the file */
-
-      input_open(fname);
+    snprintf(fname, sizeof(fname), "%s%s_SCF_keywords", filepath, filename);
+    po = input_open_optional(fname);
+    if (po){
+      printf("\n The keywords for SCF iteration are renewed by %s.\n",fname);
+      fflush(stdout);
 
       /* scf.maxIter */
 
@@ -2747,7 +2712,12 @@ void Read_SCF_keywords()
 
       /* scf.Mixing.StartPulay */
 
-      input_int("scf.Mixing.StartPulay",&Pulay_SCF, Pulay_SCF);
+      int start;
+      input_int("scf.Mixing.StartPulay", &start, Pulay_SCF);
+      /* The GR predictor and corrector must remain paired. */
+      if (Mixing_switch==2 && start!=Pulay_SCF)
+        fprintf(stderr, "Cannot change scf.Mixing.StartPulay during GR-Pulay.\n");
+      else Pulay_SCF = start;
 
       /* scf.criterion */
 
@@ -2770,6 +2740,7 @@ void Read_SCF_keywords()
     MPI_Bcast(&Max_Mixing_weight, 1, MPI_DOUBLE, Host_ID, mpi_comm_level1);
     MPI_Bcast(&Kerker_factor, 1, MPI_DOUBLE, Host_ID, mpi_comm_level1);
     MPI_Bcast(&Pulay_SCF, 1, MPI_INT, Host_ID, mpi_comm_level1);
+    Validate_Mixing_Parameters(myid);
     MPI_Bcast(&SCF_Criterion, 1, MPI_DOUBLE, Host_ID, mpi_comm_level1);
   }
 }
@@ -4631,7 +4602,9 @@ void Allocate_Free_NEGF_NonCol(int todo_flag)
 void Allocate_Free_GridData(int todo_flag)
 {
   static int firsttime=1;
-  int i,m,spinmax,spin;
+  int i,m,spin;
+  const int mix_density = Mixing_switch==3 || Mixing_switch==4;
+  const int spinmax = Mixing_Grid_Channels();
 
   MPI_Barrier(mpi_comm_level1);
 
@@ -4647,11 +4620,7 @@ void Allocate_Free_GridData(int todo_flag)
     ImVk = (double*)malloc(sizeof(double)*My_Max_NumGridB); 
     for (i=0; i<My_Max_NumGridB; i++) ImVk[i] = 0.0;
 
-    if ( Mixing_switch==3 || Mixing_switch==4 ){
-
-      if      (SpinP_switch==0)  spinmax = 1;
-      else if (SpinP_switch==1)  spinmax = 2;
-      else if (SpinP_switch==3)  spinmax = 3;
+    if (mix_density){
 
       ReRhoAtomk = (double*)malloc(sizeof(double)*My_Max_NumGridB);
       for (i=0; i<My_Max_NumGridB; i++) ReRhoAtomk[i] = 0.0;
@@ -4695,12 +4664,14 @@ void Allocate_Free_GridData(int todo_flag)
     if (firsttime && memoryusage_fileout) {
       PrintMemory("Allocate_Free_GridData: ReVk",sizeof(double)*My_Max_NumGridB,NULL);
       PrintMemory("Allocate_Free_GridData: ImVk",sizeof(double)*My_Max_NumGridB,NULL);
-      PrintMemory("Allocate_Free_GridData: ReRhoAtomk",sizeof(double)*My_Max_NumGridB,NULL);
-      PrintMemory("Allocate_Free_GridData: ImRhoAtomk",sizeof(double)*My_Max_NumGridB,NULL);
-      PrintMemory("Allocate_Free_GridData: ReRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_Max_NumGridB,NULL);
-      PrintMemory("Allocate_Free_GridData: ImRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_Max_NumGridB,NULL);
-      PrintMemory("Allocate_Free_GridData: Residual_ReRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_NumGridB_CB,NULL);
-      PrintMemory("Allocate_Free_GridData: Residual_ImRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_NumGridB_CB,NULL);
+      if (mix_density){
+        PrintMemory("Allocate_Free_GridData: ReRhoAtomk",sizeof(double)*My_Max_NumGridB,NULL);
+        PrintMemory("Allocate_Free_GridData: ImRhoAtomk",sizeof(double)*My_Max_NumGridB,NULL);
+        PrintMemory("Allocate_Free_GridData: ReRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_Max_NumGridB,NULL);
+        PrintMemory("Allocate_Free_GridData: ImRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_Max_NumGridB,NULL);
+        PrintMemory("Allocate_Free_GridData: Residual_ReRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_NumGridB_CB,NULL);
+        PrintMemory("Allocate_Free_GridData: Residual_ImRhok",sizeof(double)*List_YOUSO[38]*spinmax*My_NumGridB_CB,NULL);
+      }
     }
     firsttime = 0;
 
@@ -4715,11 +4686,7 @@ void Allocate_Free_GridData(int todo_flag)
     free(ReVk);
     free(ImVk);
 
-    if ( Mixing_switch==3 || Mixing_switch==4 ){
-
-      if      (SpinP_switch==0)  spinmax = 1;
-      else if (SpinP_switch==1)  spinmax = 2;
-      else if (SpinP_switch==3)  spinmax = 3;
+    if (mix_density){
 
       free(ReRhoAtomk);
       free(ImRhoAtomk);
