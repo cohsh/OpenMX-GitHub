@@ -42,6 +42,15 @@ void Get_Euler_Rotation_Angle(
 
 
 
+static void md_control_error(const char *message)
+{
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  if (rank==Host_ID) fprintf(stderr, "%s\n", message);
+  MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  exit(EXIT_FAILURE);
+}
+
 void Input_std(char *file)
 {
   FILE *fp,*fp_check,*fp1;
@@ -636,10 +645,12 @@ void Input_std(char *file)
       TempNum = MD_ReadSchedule(fp, TempPara, sizeof(TempPara)/sizeof(TempPara[0]),
                                 npt && !scale ? MD_IterNumber : 0,
                                 scale ? IntScale : NULL, scale ? RatScale : NULL);
-      if (!TempNum || !input_last("MD.TempControl>")){
-        if (myid==Host_ID) fprintf(stderr, "Invalid or incomplete MD.TempControl schedule.\n");
-        MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
-        exit(EXIT_FAILURE);
+      if (!TempNum || !input_last("MD.TempControl>"))
+        md_control_error("Invalid or incomplete MD.TempControl schedule.");
+      for (i=1; i<=TempNum; i++){
+        if (TempPara[i][2]<0.0) md_control_error("Negative temperature in MD.TempControl.");
+        if (scale && (RatScale[i]<0.0 || RatScale[i]>1.0))
+          md_control_error("Velocity scaling requires a fraction between zero and one.");
       }
       if (scale){
         for (i=0; i<=TempNum; i++){
@@ -655,10 +666,7 @@ void Input_std(char *file)
                              MD_IterNumber, NULL, NULL);
     if (!PreNum || !input_last("MD.CellPressureControl>")
         || MD_Current_Iter<0 || MD_Current_Iter>=MD_IterNumber){
-      if (myid==Host_ID)
-        fprintf(stderr, "Check MD.CellPressureControl coverage from MD.Current.Iter + 1 through MD.maxIter.\n");
-      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
-      exit(EXIT_FAILURE);
+      md_control_error("Check MD.CellPressureControl coverage from MD.Current.Iter + 1 through MD.maxIter.");
     }
     for (i=0; i<=PreNum; i++) PrePara[i][2] = PrePara[i][2]*0.3398827*0.0001;  /* GPa to Ha/Bohr^3 */
   }
@@ -670,6 +678,10 @@ void Input_std(char *file)
   input_double("NPT.Mass.Barostat",&PresW,(double)0.0);
   PresW = PresW*(unified_atomic_mass_unit/electron_mass);   
   input_double("MD.TempTolerance", &TempTol,(double)100.0);
+  if (npt && (!isfinite(PresW) || PresW<0.0))
+    md_control_error("NPT.Mass.Barostat must be finite and nonnegative.");
+  if ((MD_switch==9 || (npt && !scale)) && (!isfinite(TempQ) || TempQ<=0.0))
+    md_control_error("NH.Mass.HeatBath must be finite and positive.");
   i=0;
   s_vec[i]="none"; i_vec[i]=i;  i++;  // 0
   s_vec[i]="cubic"; i_vec[i]=i;  i++; // 1
@@ -680,7 +692,10 @@ void Input_std(char *file)
   if ( (fp=input_find("<NPT.WV.F0")) !=NULL ) {
 
     for (i=1; i<=3; i++){
-      fscanf(fp,"%lf %lf %lf",&NPT_WV_F0[i][1],&NPT_WV_F0[i][2],&NPT_WV_F0[i][3]);
+      for (j=1; j<=3; j++){
+        if (fscanf(fp,"%lf",&NPT_WV_F0[i][j])!=1 || !isfinite(NPT_WV_F0[i][j]))
+          md_control_error("Invalid NPT.WV.F0 entry.");
+      }
     }
     if ( ! input_last("NPT.WV.F0>") ) {
       /* format error */
@@ -688,6 +703,9 @@ void Input_std(char *file)
       po++;
     }
   }
+
+  else if ((MD_switch==28 || MD_switch==30) && MD_Current_Iter>0)
+    md_control_error("A Wentzcovitch restart requires the initial NPT.WV.F0 metric.");
 
   /* LNO_flag */
 

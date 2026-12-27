@@ -33,6 +33,10 @@ Check velocities along fixed directions and any center-of-mass correction.
   steps increase, that scaling intervals are positive integers and
   that the row count matches the table. For NPT with Nosé–Hoover,
   extend the temperature schedule through the last step as well.
+  On a Wentzcovitch restart preserve the initial `NPT.WV.F0` metric
+  and set the original barostat mass explicitly. The default mass
+  depends on cell volume. Restore the lattice velocities and any
+  thermostat variables from the same step.
 
 ## Interpret the trajectory
 
@@ -48,6 +52,10 @@ when identifying columns. Indices below start at one.
 | --- | --- |
 | `.ene` | Step 1, time 2 (fs), nuclear kinetic energy 14, DFT energy 15, sum 16 (Ha), target and measured temperatures 18 and 19 (K), Nosé–Hoover Hamiltonian 22 (Ha) |
 | [`.npt.ene`](https://www.openmx-square.org/openmx_man4.0/s20_6_npt-vs-pr.html) for NPT_VS_PR | Read the file header. Time 2 (fs), volume 3 (Bohr³), temperature 4 (K), mean diagonal stress 5 (GPa) |
+
+For NPT with Nosé–Hoover, inspect the header separately. These tables
+omit the time column. The volume precedes the cell update and the
+velocity-scaling temperature precedes the rescaling operation.
 
 For NVE, inspect the range and fitted drift of column 16 over the chosen
 interval. Report Ha per atom per ps and the printed precision. Repeat
