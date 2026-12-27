@@ -21,6 +21,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(result["status"], "unconverged")
         self.assertEqual([s["samples"] for s in result["steps"]], [1, 1])
 
+    def test_band_counts_are_local(self):
+        lines = ["<Band_DFT> rank=0 points=3 vectors=1 overlap=1 cache_bytes=768",
+                 "<Band_DFT> rank=0 solves=6 solver_seconds=1.25",
+                 "<Band_DFT> rank=1 solves=4 solver_seconds=1",
+                 "<Band_DFT> rank=0 solves=3 solver_seconds=0.25"]
+        ranks = summarize(lines + [OK, FINISH])["band_by_rank"]
+        self.assertEqual(ranks["0"], dict(solves=9, solver_seconds=1.5, peak_cache_bytes=768))
+        self.assertEqual(ranks["1"]["solves"], 4)
+        self.assertNotIn("peak_cache_bytes", ranks["1"])
+        self.assertNotIn("band_by_rank", summarize([OK, FINISH]))
+
     def test_missing_evidence(self):
         self.assertEqual(summarize([STEP, OK])["status"], "incomplete")
         self.assertEqual(summarize([STEP, FINISH])["status"], "unknown")

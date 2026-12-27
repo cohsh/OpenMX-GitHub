@@ -11,11 +11,16 @@ RESIDUAL = re.compile(r"^\s*<DFT>.*?\bNormRD\s*=\s*(\S+)\s+Criterion\s*=\s*(\S+)
 MD = re.compile(r"\bMD=\s*(\d+)")
 ENERGY = re.compile(r"^\s*Utot\s*=\s*(\S+)")
 OUTCOME = re.compile(r"^\s*The SCF was (not fully )?achieved at MD=\s*(\d+)")
+SOLVES = re.compile(r"^\s*<Band_DFT> rank=(\d+) solves=(\d+) solver_seconds=(\S+)")
+STORAGE = re.compile(r"^\s*<Band_DFT> rank=(\d+) points=\d+ vectors=[01] overlap=[01] cache_bytes=(\d+)")
 FINISH = "The calculation was normally finished."
 
 
 def number(token):
-    value = float(token.replace("D", "E").replace("d", "e"))
+    return finite(float(token.replace("D", "E").replace("d", "e")))
+
+
+def finite(value):
     if not math.isfinite(value):
         raise ValueError("nonfinite number")
     return value
@@ -24,6 +29,7 @@ def number(token):
 def summarize(lines):
     """Preserve failed MD steps even when subsequent steps converge."""
     steps = []
+    band = {}
     samples = 0
     finished = False
     pending_md = None
@@ -33,9 +39,24 @@ def summarize(lines):
         outcome = OUTCOME.match(line)
         total = ENERGY.match(line)
         done = line.strip() == FINISH
-        if finished and (match or outcome or total or done):
+        timing = SOLVES.match(line)
+        storage = STORAGE.match(line)
+        if finished and (match or outcome or total or done or timing or storage):
             raise ValueError("multiple calculations in one stream")
         try:
+            if timing or storage:
+                rank = (timing or storage).group(1)
+                counts = band.setdefault(rank, {})
+                if timing:
+                    seconds = number(timing.group(3))
+                    if seconds < 0:
+                        raise ValueError("negative solver time")
+                    counts["solves"] = counts.get("solves", 0) + int(timing.group(2))
+                    counts["solver_seconds"] = finite(counts.get("solver_seconds", 0.0) + seconds)
+                else:
+                    counts["peak_cache_bytes"] = max(counts.get("peak_cache_bytes", 0),
+                                                     int(storage.group(2)))
+                continue
             if match or outcome:
                 md = MD.search(line)
                 if md:
@@ -72,8 +93,11 @@ def summarize(lines):
         status = "unconverged"
     else:
         status = "converged"
-    return dict(status=status, finished=finished, last_energy_hartree=energy,
-                steps=steps, pending_samples=samples, pending_last=last)
+    result = dict(status=status, finished=finished, last_energy_hartree=energy,
+                  steps=steps, pending_samples=samples, pending_last=last)
+    if band:
+        result["band_by_rank"] = band
+    return result
 
 
 def main():
