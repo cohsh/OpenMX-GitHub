@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -23,7 +24,7 @@ void Set_Cluster_UnitCell(double tv[4][4],int unitflag);
 
 int OrbPol2int(char OrbPol[YOUSO10]);
 char *ToCapital(char *s);
-int divisible_cheker(int N);
+static int valid_grid_dimension(int n);
 static void Set_In_First_Cell();
 static void Remake_RestartFile(int numprocs_new, int numprocs_old, int N1, int N2, int N3, int SpinFlag_old);
 
@@ -156,22 +157,16 @@ void Input_std(char *file)
     Ngrid_fixed_flag = 1;
 
   if (Ngrid_fixed_flag==1){
-    i = divisible_cheker(Ngrid1);
-    j = divisible_cheker(Ngrid2);
-    k = divisible_cheker(Ngrid3);
-   
-    if ( (i*j*k)==0 ) {
-
-      printf("scf.Ngrid must be divisible by \n");
-
-      printf("    ");
-      for (i=0; i<NfundamentalNum; i++){
-        printf("%3d ",fundamentalNum[i]);
-      } 
-      printf("\n");
-
-      MPI_Finalize(); 
-      exit(0);
+    for (i=0; i<3; i++){
+      if (!valid_grid_dimension(i_vec[i])){
+        if (myid==Host_ID){
+          fprintf(stderr, "scf.Ngrid requires positive dimensions with factors drawn from");
+          for (j=0; j<NfundamentalNum; j++) fprintf(stderr, " %d", fundamentalNum[j]);
+          fprintf(stderr, ". Use 0 0 0 for automatic selection.\n");
+        }
+        MPI_Finalize();
+        exit(EXIT_FAILURE);
+      }
     }
   }
 
@@ -1170,13 +1165,7 @@ void Input_std(char *file)
   input_int("scf.Mixing.EveryPulay",&EveryPulay_SCF,1);
   input_int("scf.ExtCharge.History",&Extrapolated_Charge_History,3);
   
-  if (Pulay_SCF<4 && Mixing_switch==1){
-    if (myid==Host_ID){
-      printf("For RMM-DIIS, scf.Mixing.StartPulay should be set to larger than 3.\n");
-    }
-    MPI_Finalize();
-    exit(0);
-  }
+  Validate_Mixing_Parameters(myid);
 
   /* increase electric temperature in case of SCF oscillation, default=off */
   input_logical("scf.Mixing.Control.Temp", &SCF_Control_Temp, 0); 
@@ -6352,45 +6341,15 @@ void Set_Cluster_UnitCell(double tv[4][4], int unitflag)
 
 
 
-int divisible_cheker(int N)
+static int valid_grid_dimension(int n)
 {
-  /************************
-   return 0; non-divisible 
-   return 1; divisible 
-  ************************/
-
-  int i,po;
-
-  if (N!=1){
-    po = 1; 
-    for (i=0; i<NfundamentalNum; i++){
-      if ( N!=1 && (N % fundamentalNum[i])==0 ){
-	po = 0;
-	N = N/fundamentalNum[i];
-      }
-    }
+  if (n <= 0) return 0;
+  for (int i=0; i<NfundamentalNum; ++i){
+    int factor = fundamentalNum[i];
+    while (n % factor == 0) n /= factor;
   }
-  else{
-    po = 0;
-  }
-
-  if (po==0 && N!=1){
-    divisible_cheker(N);
-  }
-
-  if (po==0) return 1;
-  else       return 0;
+  return n == 1;
 }
-
-
-
-
-
-
-
-
-
-
 
 /* hmweng */
 void Get_Euler_Rotation_Angle(
@@ -6906,3 +6865,23 @@ void Get_Rotational_Matrix(double alpha, double beta, double gamma, int L, doubl
 
 
 
+
+/* Use the same bounds for initial input and live SCF keyword updates. */
+void Validate_Mixing_Parameters(int rank)
+{
+  const char *error = NULL;
+  if (Mixing_switch==0 || Mixing_switch==3) return;
+  if (Num_Mixing_pDM<=0 || Num_Mixing_pDM>INT_MAX-3)
+    error = "Invalid scf.Mixing.History.";
+  else if ((Mixing_switch==4 || Mixing_switch==7) && EveryPulay_SCF<=0)
+    error = "scf.Mixing.EveryPulay must be positive.";
+  else if (Pulay_SCF<=0)
+    error = "scf.Mixing.StartPulay must be positive.";
+  else if (Mixing_switch==1 && Pulay_SCF<4)
+    error = "RMM-DIIS requires scf.Mixing.StartPulay of at least 4.";
+  if (error){
+    if (rank==Host_ID) fprintf(stderr, "%s\n", error);
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+}
