@@ -117,6 +117,18 @@ outcome and a `Force replay` line for each case. The reported
 the forces, in Ha/Bohr. Nonfinite differences and values above 1e-9 fail
 the test. The two times are separate maxima across ranks in seconds.
 
+Keep the host's stdout next to the generated `input_example` directory.
+Use one distinct `System.Name` per file. From the repository root,
+check the records, case order, embedded inputs and SCF outcomes with
+
+```sh
+python3 tools/openmx_results.py replay suite/rank-0.std --force-tol 1e-9
+```
+
+The reader expects the standard `-maketest` completion line. A smaller
+limit can reject a completed run. A larger one cannot recover a run
+that the executable stopped.
+
 Use fixed structures with uncontracted orbitals. Avoid Hubbard U,
 constraints, Zeeman terms and core holes. The test runs both derivatives
 in one process and retains extra state. Use ordinary paired runs for

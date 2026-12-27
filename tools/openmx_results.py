@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from openmx_cli import actions, digest, finite, json_main, number, require
-from openmx_scf import summarize
+from openmx_scf import FINISH, summarize
 from openmx_profile import check_stage_times, read_profile
 
 
@@ -142,6 +142,15 @@ def unique(folder, pattern):
     return options[0]
 
 
+def read_history(result, lines):
+    scf = summarize(with_stress(lines, result))
+    result.update(status=scf["status"], finished=scf["finished"],
+                  scf_samples=[s["samples"] for s in scf["steps"]])
+    energy = scf["last_energy_hartree"]
+    if energy is not None:
+        require(result["energy_hartree"] == energy, "stdout and merged energies disagree")
+
+
 def read_run(path):
     path = Path(path)
     if path.suffix == ".out" and path.is_file():
@@ -156,12 +165,7 @@ def read_run(path):
     if expected is not None:
         result["input_sha256"] = digest(expected.encode("utf-8"))
     with stdout.open(encoding="utf-8") as lines:
-        scf = summarize(with_stress(lines, result))
-    result.update(status=scf["status"], finished=scf["finished"],
-                  scf_samples=[s["samples"] for s in scf["steps"]])
-    energy = scf["last_energy_hartree"]
-    if energy is not None:
-        require(result["energy_hartree"] == energy, "stdout and merged energies disagree")
+        read_history(result, lines)
     metrics = folder / "metrics.json"
     if metrics.exists():
         meta = json.loads(metrics.read_text(encoding="utf-8"))
@@ -304,6 +308,57 @@ def consistency(directory, tolerance=None):
                 difference=delta, max_abs_difference=largest, tolerance=tolerance)
 
 
+def replay_sample(lines, observation):
+    """Consume exactly one complete case from the host rank's output."""
+    for line in lines:
+        row = line.strip()
+        if row.startswith("Force replay "):
+            match = re.fullmatch(r"Force replay (.+) reverse=([01]) max_delta=(\S+) base=(\S+) candidate=(\S+)", row)
+            require(match and not observation, "invalid or duplicate replay record")
+            delta, baseline, candidate = map(number, match.groups()[2:])
+            require(min(delta, baseline, candidate) >= 0, "negative replay result")
+            observation.update(system=match.group(1), candidate_first=bool(int(match.group(2))),
+                               max_delta_ha_bohr=delta, baseline_seconds=baseline,
+                               candidate_seconds=candidate)
+        yield line
+        if row == FINISH:
+            return
+
+
+def replay(stdout, tolerance):
+    """Associate each force comparison with its input, SCF history and final energy."""
+    from openmx_input import OpenMXInput
+
+    validate_tolerances(dict(force_ha_bohr=tolerance))
+    directory = stdout.parent / "input_example"
+    sources = sorted(directory.glob("*.dat"), key=lambda p: p.name.encode("utf-8"))
+    outputs = {path.stem: path for path in directory.glob("*.out")}
+    require(sources and len(sources) == len(outputs), "expected matching inputs and outputs")
+    cases = []
+    with stdout.open(encoding="utf-8") as lines:
+        for index, source in enumerate(sources):
+            text = source.read_text(encoding="utf-8")
+            system = OpenMXInput(text).value("System.Name", "default")
+            require(system in outputs, "missing output or repeated system name")
+            row = {}
+            run = read_output(outputs.pop(system), text)
+            read_history(run, replay_sample(lines, row))
+            require(has_energy(run) and run["forces_ha_bohr"] and len(run["scf_samples"]) == 1,
+                    "expected a converged single point with final forces")
+            require(row.get("system") == system and row["candidate_first"] == bool(index%2),
+                    "missing or misordered force replay record")
+            row.update(scf_samples=run["scf_samples"][0], energy_hartree=run["energy_hartree"],
+                       mpi_ranks=run["mpi_ranks"], omp_threads=run["omp_threads"],
+                       passed=row["max_delta_ha_bohr"] <= tolerance)
+            cases.append(row)
+        require([line.strip() for line in lines if line.strip()] ==
+                ["Generated out files are stored in the directory 'input_example'."],
+                "unexpected trailing output or incomplete test suite")
+    largest = max(row["max_delta_ha_bohr"] for row in cases)
+    return dict(status="passed" if largest <= tolerance else "failed",
+                max_delta_ha_bohr=largest, tolerance_ha_bohr=tolerance, cases=cases)
+
+
 def add_tolerances(check):
     check.add_argument("--energy-tol", type=float, required=True, help="total energy in Ha")
     check.add_argument("--force-tol", type=float, help="force component in Ha/Bohr")
@@ -329,10 +384,16 @@ def main():
     derivative = commands.add_parser("consistency", help="check a single force or stress diagnostic")
     derivative.add_argument("directory", type=Path)
     derivative.add_argument("--tol", type=float, help="absolute limit in Ha/Bohr (force) or Ha (strain derivative)")
+    replay_check = commands.add_parser("replay", help="check a force replay suite")
+    replay_check.add_argument("stdout", type=Path, help="host rank stdout next to input_example")
+    replay_check.add_argument("--force-tol", required=True, type=float, help="absolute limit in Ha/Bohr")
     args = parser.parse_args()
     if args.action == "show":
         result = read_run(args.run)
         ok = has_energy(result)
+    elif args.action == "replay":
+        result = replay(args.stdout, args.force_tol)
+        ok = result["status"] == "passed"
     elif args.action == "consistency":
         result = consistency(args.directory, args.tol)
         ok = result["status"] != "failed"

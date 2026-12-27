@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openmx_results import compare, consistency, read_run, same_structure
+from openmx_results import compare, consistency, read_run, replay, same_structure
 from openmx_scf import FINISH
 from test_openmx_scf import OK, STEP
 
@@ -100,6 +100,31 @@ class ResultTests(unittest.TestCase):
         report.write_text(report.read_text()[:-6])
         with self.assertRaises(ValueError):
             consistency(self.folder)
+
+    def test_force_replay(self):
+        suite = self.folder / "input_example"
+        suite.mkdir()
+        records = []
+        for index, name in enumerate(("first", "second")):
+            (suite / (name+".dat")).write_text(f"System.Name {name}\n")
+            (suite / (name+".out")).write_text(OUTPUT.replace("sample", name))
+            records.append(f"Force replay {name} reverse={index} max_delta=2e-12 base=1.0 candidate=0.5\n"
+                           + STDOUT + "\n")
+        text = "".join(records) + "Generated out files are stored in the directory 'input_example'.\n"
+        self.stdout.write_text(text)
+        result = replay(self.stdout, 2e-12)
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual([row["candidate_first"] for row in result["cases"]], [False, True])
+        self.assertEqual(replay(self.stdout, 1e-12)["status"], "failed")
+        for old, new in (("reverse=1", "reverse=0"), ("2e-12", "nan"),
+                         ("first", "second"), ("achieved", "not fully achieved"),
+                         ("Utot = -5", "Utot = -6"), ("Generated out", "Incomplete")):
+            self.stdout.write_text(text.replace(old, new, 1))
+            with self.subTest(change=old), self.assertRaises(ValueError):
+                replay(self.stdout, 1e-9)
+        self.stdout.write_text(records[1]+text)
+        with self.assertRaises(ValueError):
+            replay(self.stdout, 1e-9)
 
     def test_observables(self):
         row = read_run(self.folder)
