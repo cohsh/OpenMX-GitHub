@@ -17,7 +17,7 @@ The [OpenMX download page](https://www.openmx-square.org/download.html) links bo
 | [openmx4.0.tar.gz](https://www.openmx-square.org/openmx4.0.tar.gz) | `8d5338faf70885f276352bbd2826cdfed2ffd08f33eca58752666d79a7d0c3bf` |
 | [patch4.0.1.tar.gz](https://www.openmx-square.org/bugfixed/26May08/patch4.0.1.tar.gz) | `c5312eeee13e17e0123beeb4eb2379bcf7c7cafa1815b1dcf6846452f9620bef` |
 
-Git tracks 488 files in `source/` and 524 in `work/`, including 510 text inputs with the `.dat` extension. The patch is already applied in the 4.0.1 snapshot.
+The 4.0.1 snapshot tracks 488 files in `source/` and 524 in `work/`, including 510 text inputs with the `.dat` extension. The patch is already applied in the 4.0.1 snapshot.
 
 ## Restore additional files
 

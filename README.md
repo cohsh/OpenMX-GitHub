@@ -10,7 +10,18 @@ The same framework treats isolated molecules and clusters, solids, surfaces, int
 
 **[OpenMX 4.0 source](openmx4.0/source/)** · [Example inputs](openmx4.0/work/) · [Build instructions](docs/openmx4.md)
 
-This repository contains the CPU version with [patch 4.0.1](https://www.openmx-square.org/bugfixed/26May08/README.txt) applied. The program still displays `4.0` at startup.
+This is an unofficial development fork based on the OpenMX CPU version with [patch 4.0.1](https://www.openmx-square.org/bugfixed/26May08/README.txt) applied. The program still displays `4.0` at startup.
+
+## CPU development and reproducibility
+
+For changes on this branch, record the exact Git revision with the build and input.
+The [CPU checks](openmx4.0/tests/README.md) cover signed FFT indices, SCF mixing
+coefficients and the C API. Run `python3 tools/openmx_scf.py run.std` to summarize
+one calculation, including any unconverged steps.
+
+Optional [OpenMX skills](skills/README.md) support source navigation, builds,
+input preparation, SCF diagnosis and validation in Codex and Claude Code.
+All checks can also be run directly from the command line.
 
 ## What's new in Ver. 4.0
 
