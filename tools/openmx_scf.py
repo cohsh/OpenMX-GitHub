@@ -1,13 +1,13 @@
 """Summarize a single OpenMX CPU calculation from its standard output."""
 
 import argparse
-import json
-import math
 import re
 import sys
 from collections import deque
 from itertools import islice
 from pathlib import Path
+
+from openmx_cli import finite, json_main, number
 
 RESIDUAL = re.compile(r"^\s*<DFT>.*?\bNormRD\s*=\s*(\S+)\s+Criterion\s*=\s*(\S+)")
 MD = re.compile(r"\bMD=\s*(\d+)")
@@ -30,16 +30,6 @@ ADVICE = {
     "oscillation": "Inspect alternating band energies and test a later Pulay start if applicable.",
     "inconclusive": "Inspect the full history and check for changes in SCF parameters.",
 }
-
-
-def number(token):
-    return finite(float(token.replace("D", "E").replace("d", "e")))
-
-
-def finite(value):
-    if not math.isfinite(value):
-        raise ValueError("nonfinite number")
-    return value
 
 
 def diagnose_tail(values):
@@ -174,14 +164,10 @@ def main():
     parser.add_argument("--history", action="store_true", help="include each printed residual")
     parser.add_argument("--diagnose", action="store_true", help="describe recent residual trends")
     args = parser.parse_args()
-    try:
-        with args.stdout.open(encoding="utf-8", errors="replace") as stream:
-            result = summarize(stream, history=args.history, diagnose=args.diagnose)
-    except (ValueError, OSError) as exc:
-        parser.error(str(exc))
-    print(json.dumps(result, allow_nan=False, separators=(",", ":")))
-    return 0 if result["status"] == "converged" else 1
+    with args.stdout.open(encoding="utf-8", errors="replace") as stream:
+        result = summarize(stream, history=args.history, diagnose=args.diagnose)
+    return result, int(result["status"] != "converged")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(json_main(main, error_exit=2))

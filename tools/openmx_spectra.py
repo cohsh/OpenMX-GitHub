@@ -1,11 +1,11 @@
 """Summarize and plot one bandgnu13 or DosMain table with energies relative to mu."""
 
 import argparse
-import json
+import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from openmx_scf import number
+from openmx_cli import json_main, number
 
 
 def read_blocks(lines, widths):
@@ -155,24 +155,21 @@ def main():
     parser.add_argument("--data", action="store_true", help="include the sample blocks in JSON")
     parser.add_argument("--svg", type=Path, help="create a new SVG file")
     args = parser.parse_args()
-    try:
-        if args.table.name.lower().endswith((".dos.val", ".dos.vec", ".band", ".gnuband",
-                                             ".histgram", ".pdos.tetrahedron")):
-            raise ValueError("supply a bandgnu13 table or a DosMain total or atom-resolved table")
-        reader = bands if args.kind == "band" else densities
-        with args.table.open(encoding="utf-8") as stream:
-            summary, blocks = reader(stream)
-        summary.update(kind=args.kind, energy_reference="chemical potential")
-        if args.svg:
-            svg = plot_svg(args.kind, summary, blocks)
-            with args.svg.open("x", encoding="utf-8") as output:
-                output.write(svg+"\n")
-        if args.data:
-            summary["blocks"] = blocks
-        print(json.dumps(summary, allow_nan=False, separators=(",", ":")))
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
+    if args.table.name.lower().endswith((".dos.val", ".dos.vec", ".band", ".gnuband",
+                                         ".histgram", ".pdos.tetrahedron")):
+        raise ValueError("supply a bandgnu13 table or a DosMain total or atom-resolved table")
+    reader = bands if args.kind == "band" else densities
+    with args.table.open(encoding="utf-8") as stream:
+        summary, blocks = reader(stream)
+    summary.update(kind=args.kind, energy_reference="chemical potential")
+    if args.svg:
+        svg = plot_svg(args.kind, summary, blocks)
+        with args.svg.open("x", encoding="utf-8") as output:
+            output.write(svg+"\n")
+    if args.data:
+        summary["blocks"] = blocks
+    return summary, 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(json_main(main, error_exit=2))

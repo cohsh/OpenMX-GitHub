@@ -6,8 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-from openmx_input import OpenMXInput, assignments, grid, prepare_case, real, require
-from openmx_scf import finite
+from openmx_cli import actions, finite, json_main, require
+from openmx_input import OpenMXInput, assignments, grid, prepare_case, real
 
 
 def case_name(index):
@@ -144,8 +144,7 @@ def compare(directory, energy_tol=None, force_tol=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action")
-    commands.required = True
+    commands = actions(parser)
     prepare = commands.add_parser("plan")
     prepare.add_argument("input", type=Path)
     prepare.add_argument("destination", type=Path)
@@ -159,18 +158,16 @@ def main():
     evaluate.add_argument("--energy-tol", type=float, help="absolute total energy tolerance in Hartree")
     evaluate.add_argument("--force-tol", type=float, help="absolute force component tolerance in Ha/Bohr")
     args = parser.parse_args()
-    try:
-        if args.action == "plan":
-            axis = next(key for key in ("cutoff", "kgrid", "basis") if getattr(args, key))
-            result = plan(args.input, args.destination, axis, getattr(args, axis), args.data)
-        else:
+    if args.action == "plan":
+        axis = next(key for key in ("cutoff", "kgrid", "basis") if getattr(args, key))
+        result = plan(args.input, args.destination, axis, getattr(args, axis), args.data)
+    else:
+        try:
             result = compare(args.directory, args.energy_tol, args.force_tol)
-        print(json.dumps(result, allow_nan=False))
-    except (KeyError, TypeError, ValueError, OSError) as exc:
-        print(json.dumps(dict(status="invalid", error=str(exc))))
-        return 1
-    return int(result.get("status", "compared") != "compared")
+        except (KeyError, TypeError) as exc:
+            raise ValueError("invalid sweep manifest") from exc
+    return result, int(result.get("status", "compared") != "compared")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(json_main(main))

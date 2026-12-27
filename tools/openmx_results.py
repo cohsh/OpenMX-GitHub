@@ -6,8 +6,8 @@ import re
 import sys
 from pathlib import Path
 
-from openmx_input import require
-from openmx_scf import finite, number, summarize
+from openmx_cli import actions, finite, json_main, number, require
+from openmx_scf import summarize
 
 
 def vector(row):
@@ -196,8 +196,7 @@ def compare(a, b, tolerances):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action")
-    commands.required = True
+    commands = actions(parser)
     commands.add_parser("show").add_argument("run", type=Path)
     check = commands.add_parser("compare")
     check.add_argument("reference", type=Path)
@@ -207,21 +206,16 @@ def main():
     check.add_argument("--stress-tol", type=float, help="stress component in Ha/Bohr^3")
     check.add_argument("--spin-tol", type=float, help="total spin moment in Bohr magnetons")
     args = parser.parse_args()
-    try:
-        if args.action == "show":
-            result = read_run(args.run)
-            ok = result["status"] == "converged" and result["energy_hartree"] is not None
-        else:
-            limits = dict(energy_hartree=args.energy_tol, force_ha_bohr=args.force_tol,
-                          stress_ha_bohr3=args.stress_tol, spin_moment_muB=args.spin_tol)
-            result = compare(read_run(args.reference), read_run(args.candidate), limits)
-            ok = result["status"] == "passed"
-        print(json.dumps(result, allow_nan=False))
-    except (ValueError, OSError, OverflowError) as exc:
-        print(json.dumps(dict(status="invalid", error=str(exc))))
-        return 1
-    return int(not ok)
+    if args.action == "show":
+        result = read_run(args.run)
+        ok = result["status"] == "converged" and result["energy_hartree"] is not None
+    else:
+        limits = dict(energy_hartree=args.energy_tol, force_ha_bohr=args.force_tol,
+                      stress_ha_bohr3=args.stress_tol, spin_moment_muB=args.spin_tol)
+        result = compare(read_run(args.reference), read_run(args.candidate), limits)
+        ok = result["status"] == "passed"
+    return result, int(not ok)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(json_main(main))

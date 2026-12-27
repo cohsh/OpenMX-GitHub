@@ -9,8 +9,8 @@ import subprocess
 import sys
 import time
 
-from openmx_input import OpenMXInput, prepare_case, require
-from openmx_scf import finite
+from openmx_cli import actions, finite, json_main, require
+from openmx_input import OpenMXInput, prepare_case
 
 
 def peak_kib(rss, platform):
@@ -122,8 +122,7 @@ def compare(paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action")
-    commands.required = True
+    commands = actions(parser)
     single = commands.add_parser("measure", help="run one OpenMX process in a new directory")
     single.add_argument("directory", type=Path)
     single.add_argument("--exe", type=Path, required=True)
@@ -134,16 +133,12 @@ def main():
     paired.add_argument("--pair", type=Path, nargs=2, action="append", required=True,
                         metavar=("BASELINE", "CANDIDATE"))
     args = parser.parse_args()
-    try:
-        if args.action == "measure":
-            report = measure(args.directory, args.exe, args.input, args.threads, args.data)
-        else:
-            report = compare(args.pair)
-        print(json.dumps(report, allow_nan=False, separators=(",", ":")))
-        return int(report.get("returncode", 0) != 0)
-    except (ValueError, OSError, OverflowError) as exc:
-        parser.error(str(exc))
+    if args.action == "measure":
+        report = measure(args.directory, args.exe, args.input, args.threads, args.data)
+    else:
+        report = compare(args.pair)
+    return report, int(report.get("returncode", 0) != 0)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(json_main(main, error_exit=2))

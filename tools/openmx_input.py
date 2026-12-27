@@ -1,14 +1,13 @@
 """Check or derive a conventional OpenMX 4.0 input without running OpenMX."""
 
 import argparse
-import json
 import math
 import os
 import re
 import sys
 from pathlib import Path
 
-from openmx_scf import number
+from openmx_cli import actions, json_main, number, require
 
 
 SPECIES = "definition.of.atomic.species"
@@ -20,11 +19,6 @@ def keyword(name):
     # Input_std.c supports both the current spelling and its legacy alias.
     key = name.lower()
     return "system.currentdirectory" if key == "system.currrentdirectory" else key
-
-
-def require(condition, reason):
-    if not condition:
-        raise ValueError(reason)
 
 
 def integer(value, field):
@@ -293,8 +287,7 @@ def prepare_case(doc, source, directory, data=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action")
-    commands.required = True
+    commands = actions(parser)
     for action in ("check", "derive"):
         sub = commands.add_parser(action)
         sub.add_argument("input", type=Path)
@@ -304,23 +297,18 @@ def main():
             sub.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
             sub.add_argument("--basis", action="append", default=[], metavar="SPECIES=BASIS")
     args = parser.parse_args()
-    try:
-        doc = OpenMXInput(args.input.read_text(encoding="utf-8"))
-        if args.action == "derive":
-            settings = assignments(args.set, keyword)
-            bases = assignments(args.basis)
-            require(settings or bases, "no changes requested")
-            doc = doc.derive(settings, bases)
-        report = doc.check(args.data)
-        if args.action == "derive":
-            with args.output.open("x", encoding="utf-8") as stream:
-                stream.write(doc.text)
-    except (ValueError, OSError) as exc:
-        print(json.dumps(dict(status="invalid", error=str(exc))))
-        return 1
-    print(json.dumps(report, allow_nan=False))
-    return 0
+    doc = OpenMXInput(args.input.read_text(encoding="utf-8"))
+    if args.action == "derive":
+        settings = assignments(args.set, keyword)
+        bases = assignments(args.basis)
+        require(settings or bases, "no changes requested")
+        doc = doc.derive(settings, bases)
+    report = doc.check(args.data)
+    if args.action == "derive":
+        with args.output.open("x", encoding="utf-8") as stream:
+            stream.write(doc.text)
+    return report, 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(json_main(main))
