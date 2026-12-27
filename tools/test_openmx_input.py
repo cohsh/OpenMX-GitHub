@@ -31,6 +31,19 @@ MD.Type Nomd
 
 
 class InputTests(unittest.TestCase):
+    def test_bundled_starting_points(self):
+        work = Path(__file__).resolve().parents[1] / "openmx4.0" / "work"
+        for name, atoms, solver, spin in [
+                ("Methane", 5, "cluster", "off"), ("Cdia", 2, "band", "off"),
+                ("GaAs", 2, "band", "nc"), ("Si_NPT_VS_PR", 8, "band", "off")]:
+            with self.subTest(name=name):
+                doc = OpenMXInput((work / (name + ".dat")).read_text(encoding="utf-8"))
+                report = doc.check()
+                self.assertEqual((report["atoms"], report["solver"], report["spin"]),
+                                 (atoms, solver, spin))
+                with self.assertRaisesRegex(ValueError, "Atoms.Number"):
+                    doc.derive({"Atoms.Number": str(atoms + 1)}).check()
+
     def test_derive(self):
         base = OpenMXInput(SAMPLE)
         doc = base.derive({"SCF.KGRID": "5 5 5", "scf.maxIter": "80"}, {"H_a": "H5.0-s2p1"})
