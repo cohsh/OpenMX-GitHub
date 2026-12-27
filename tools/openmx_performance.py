@@ -79,7 +79,7 @@ def metric(pairs, extract):
 
 def compare(paths):
     """Require fixed sampling and a stable rank/thread layout on each side."""
-    from openmx_results import differences, read_run, same_structure
+    from openmx_results import differences, has_energy, read_run, same_structure
 
     require(paths, "supply at least one pair")
     pairs = []
@@ -95,8 +95,7 @@ def compare(paths):
         pairs.append(pair)
         reference = pairs[0][0]
         for side, run in zip(("baseline", "candidate"), pair):
-            require(run["status"] == "converged" and run.get("finished", True),
-                    "a calculation did not finish with confirmed convergence")
+            require(has_energy(run), "a calculation lacks confirmed convergence or a final energy")
             require(run["grid"] and run["grid"] == reference["grid"], "missing or different FFT grid")
             require(same_structure(reference, run), "different or missing structures")
             layout = {k: run[k] for k in ("mpi_ranks", "omp_threads")}
@@ -134,10 +133,15 @@ def main():
                         metavar=("BASELINE", "CANDIDATE"))
     args = parser.parse_args()
     if args.action == "measure":
+        from openmx_results import has_energy, read_run
         report = measure(args.directory, args.exe, args.input, args.threads, args.data)
-    else:
-        report = compare(args.pair)
-    return report, int(report.get("returncode", 0) != 0)
+        if report["returncode"]:
+            return dict(report, status="process_failed"), 1
+        record = read_run(args.directory)
+        report.update(status=record["status"], energy_hartree=record["energy_hartree"],
+                      scf_samples=record["scf_samples"])
+        return report, int(not has_energy(record))
+    return compare(args.pair), 0
 
 
 if __name__ == "__main__":

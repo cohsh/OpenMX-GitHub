@@ -68,7 +68,7 @@ def plan(source, destination, axis, values, data=None):
 
 
 def compare(directory, energy_tol=None, force_tol=None):
-    from openmx_results import differences, read_run, same_structure
+    from openmx_results import differences, has_energy, read_run, same_structure
 
     for tol in (energy_tol, force_tol):
         if tol is not None:
@@ -91,10 +91,11 @@ def compare(directory, energy_tol=None, force_tol=None):
             record = read_run(folder)
             row["status"] = record["status"]
             row["grid"] = record["grid"]
-            if not record["finished"] or record["status"] != "converged":
+            if not has_energy(record):
+                if record["status"] == "converged":
+                    row.update(status="unavailable", reason="missing energy or completion marker")
                 records.append(None)
                 continue
-            require(record["energy_hartree"] is not None, "missing energy")
             row["energy_hartree"] = finite(record["energy_hartree"])
             records.append(record)
         except (OSError, ValueError) as exc:

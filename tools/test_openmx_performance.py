@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from openmx_performance import compare, measure, peak_kib
+from openmx_performance import compare, main, measure, peak_kib
 from test_openmx_convergence import run_record
 from test_openmx_input import SAMPLE
 
@@ -55,6 +55,16 @@ class PerformanceTests(unittest.TestCase):
                 compare([(a, b)])
         with self.assertRaises(ValueError):
             compare([(a, a)])
+
+    def test_zero_exit_with_failed_scf(self):
+        args = ["measure.py", "measure", "run", "--exe", "openmx", "--input", "case.dat"]
+        record = dict(observation(2, 100), status="unconverged", scf_samples=[25])
+        with patch.object(sys, "argv", args), patch("openmx_performance.measure",
+                return_value=dict(returncode=0)), patch("openmx_results.read_run", return_value=record):
+            report, status = main()
+        self.assertEqual(status, 1)
+        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(report["status"], "unconverged")
 
     def test_rss_units(self):
         self.assertEqual(peak_kib(8192, "darwin"), 8)

@@ -149,6 +149,12 @@ def read_run(path):
     return result
 
 
+def has_energy(record):
+    """Require explicit electronic convergence and a final total energy."""
+    return (record["finished"] and record["status"] == "converged"
+            and record["energy_hartree"] is not None)
+
+
 def max_delta(left, right):
     if not left or not right or len(left) != len(right):
         return None
@@ -179,7 +185,7 @@ def differences(a, b):
 
 
 def compare(a, b, tolerances):
-    require(a["status"] == b["status"] == "converged", "both SCF histories must converge")
+    require(has_energy(a) and has_energy(b), "both runs need converged SCF histories and energies")
     require(same_structure(a, b), "structures differ or are missing")
     require(a["grid"] and a["grid"] == b["grid"], "different or missing grids")
     delta = differences(a, b)
@@ -208,7 +214,7 @@ def main():
     args = parser.parse_args()
     if args.action == "show":
         result = read_run(args.run)
-        ok = result["status"] == "converged" and result["energy_hartree"] is not None
+        ok = has_energy(result)
     else:
         limits = dict(energy_hartree=args.energy_tol, force_ha_bohr=args.force_tol,
                       stress_ha_bohr3=args.stress_tol, spin_moment_muB=args.spin_tol)

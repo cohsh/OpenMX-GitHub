@@ -26,8 +26,9 @@ Each fresh directory receives a relocated `input.dat`, a combined
 `run.std` log and `metrics.json`. Relative database paths are resolved
 from the input directory. Use `--data` for another location and
 `--threads` for the OpenMP count, which defaults to one. Keep the
-numerical library threading policy fixed. A successful process exit
-alone cannot establish SCF convergence.
+numerical library threading policy fixed. The measurement command
+checks the SCF history and final energy even after a successful process
+exit. The original process exit code is retained in `metrics.json`.
 
 The wall clock includes startup and I/O. Peak RSS is the direct child's
 high-water mark in KiB. Do not pass an MPI launcher or shell wrapper.
