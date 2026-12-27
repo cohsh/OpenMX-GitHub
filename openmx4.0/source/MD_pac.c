@@ -26,6 +26,7 @@
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
 #include "md_schedule.h"
+#include "md_cell.h"
 
 
 #define Criterion_Max_Step            0.50
@@ -9287,12 +9288,7 @@ static void npt_step(int iter)
     }
   }
 
-  // dG[i][j] = sum_al dL[i][al] * L[j][al] +  L[i][al] * dL[j][al]
-  for( i=1; i<=3; i++ ){
-    for( j=1; j<=3; j++ ){
-      dG[i][j] = Dot_Product( dL[i], L[j] ) + Dot_Product( L[i], dL[j] );
-    }
-  }
+  MD_MetricRate(L, dL, dG);
 
   // (1/G)[i][j] = sum_al Sigma[i][al] * Sigma[j][al] /Omega^2
   for( i=1; i<=3; i++ ){
@@ -9319,8 +9315,8 @@ static void npt_step(int iter)
     // Preserve the initial cofactor metric across steps and restarts.
     if (iter==1){
       for (i=1; i<=3; i++)
-      for (j=1; j<=3; j++)
-      NPT_WV_F0[i][j] = Dot_Product(Sigma[i], Sigma[j]);
+        for (j=1; j<=3; j++)
+          NPT_WV_F0[i][j] = Dot_Product(Sigma[i], Sigma[j]);
     }
 
     // invF[i][j] = sum_al L[i][al] * L[j][al] / Omega^2
@@ -9354,13 +9350,7 @@ static void npt_step(int iter)
       }
     }
 
-    // dF[i][j] = sum_al dSigma[i][al] * Sigma[j][al] + Sigma[i][al] * dSigma[j][al]
-    for( i=1; i<=3; i++ ){
-      for( j=1; j<=3; j++ ){
-        dF[i][j] = Dot_Product( dSigma[i], Sigma[j] )
-          + Dot_Product( dSigma[i], Sigma[j] );
-      }
-    }
+    MD_MetricRate(Sigma, dSigma, dF);
 
     // FP[i][al][j][k] = sum_be SigmaP[i][al][j][be] * Sigma[k][be] + Sigma[j][be]*SigmaP[i][al][k][be]
     for( i=1; i<=3; i++ ){
@@ -9518,20 +9508,13 @@ static void npt_step(int iter)
     }
   }
 
-  double trace = 0.0;
-  for (i=1; i<=3; i++){
-    double speed2 = Dot_Product(dL[i], dL[i]);
-    if (wv){
-      for (j=1; j<=3; j++) trace += speed2*NPT_WV_F0[i][j];
-    }
-    else trace += speed2;
-  }
+  double trace = MD_CellSpeedSquared(dL, wv ? NPT_WV_F0 : NULL);
   double Ubaro = 0.5*PresW*trace;
   double Wbaro = GivenPres*Omega;
   double Ham = Utot + Ukc;
-  if (nh && !wv){
+  if (nh){
     Ham += 0.5*NH_czeta*NH_czeta*TempQ*Wscale
-    + 3.0*atomnum*(kB/eV2Hartree)*GivenTemp*NH_R;
+         + 3.0*atomnum*(kB/eV2Hartree)*GivenTemp*NH_R;
   }
   Ham += Ubaro;
   Ham += Wbaro;

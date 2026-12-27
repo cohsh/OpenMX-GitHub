@@ -259,6 +259,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Band_DFT_Col_Optical_ScaLAPACK.o Cluster_DFT_Col_Optical_ScaLAPACK.o Set_Allocate_Atom2CPU.o \
     TRAN_Channel_Output.o: openmx_common.h
 Input_std.o MD_pac.o: md_schedule.h
+MD_pac.o: md_cell.h
 Input_std.o: Inputtools.h openmx_common.h tran_prototypes.h
 truncation.o DFT.o: openmx_common.h tran_prototypes.h
 # FUKUDA LPQ
@@ -304,16 +305,18 @@ TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
+test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-band test-dos test-schedule:
+test-pulay test-api test-fft test-band test-dos test-schedule test-cell:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-fft test-pulay test-dos test-schedule
+check: test-fft test-pulay test-dos test-schedule test-cell
+	./test-cell
 	./test-schedule
 	./test-dos
 	./test-fft
@@ -454,7 +457,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band test-dos test-schedule *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band test-dos test-schedule test-cell *.o *.mod *.dbg
 
 #
 #
