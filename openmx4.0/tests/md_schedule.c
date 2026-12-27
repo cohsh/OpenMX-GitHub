@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <string.h>
 #include "../source/md_schedule.h"
+#include "../source/md_velocity.h"
 
 static double table[4][3];
 static int interval[4];
@@ -37,6 +38,15 @@ int main(void)
     if (read_table(invalid[i], 8, 0)!=0) return 1;
   }
   if (read_table("1 8 0 300.0 0.5", 8, 1)!=0) return 1;
-  puts("MD schedule checks passed");
+  double atom[30] = {0.0}, velocity[3];
+  atom[24] = 4.571028e-5;
+  atom[29] = -9.142056e-5;
+  for (int mode=27; mode<=30; mode++) if (!MD_HasVelocity(mode)) return 1;
+  if (MD_HasVelocity(0) || MD_HasVelocity(3)) return 1;
+  MD_VelocityInMeters(atom, 0, velocity);
+  if (fabs(velocity[0]-100.0)>1e-12 || velocity[2]!=0.0) return 1;
+  MD_VelocityInMeters(atom, 1, velocity);
+  if (fabs(velocity[2]+200.0)>1e-12 || velocity[0]!=0.0) return 1;
+  puts("MD schedule and velocity checks passed");
   return 0;
 }

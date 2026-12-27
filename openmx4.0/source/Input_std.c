@@ -5,6 +5,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "openmx_common.h"
+#include "md_velocity.h"
 #include "Inputtools.h"
 #include "md_schedule.h"
 #include "mpi.h"
@@ -2712,78 +2713,25 @@ void Input_std(char *file)
 
   MD_Init_Velocity = 0;
 
-  /* at this moment */
-
-  if ( (fp=input_find("<MD.Init.Velocity")) != NULL ) {
-
+  for (int previous=0; previous<=1; previous++){
+    const char *start = previous ? "<MD.Init.Velocity.Prev" : "<MD.Init.Velocity";
+    const char *end = previous ? "MD.Init.Velocity.Prev>" : "MD.Init.Velocity>";
+    fp = input_find(start);
+    if (!fp) continue;
     MD_Init_Velocity = 1;
-
-    for (i=1; i<=atomnum; i++){  
-
-      fscanf(fp,"%d %lf %lf %lf",&j,&Gxyz[i][24],&Gxyz[i][25],&Gxyz[i][26]);
-
-      /***********************************************
-          5.291772083*10^{-11} m / 2.418884*10^{-17} s 
-          = 2.1876917*10^6 m/s                         
-          = 1 a.u. for velocity 
-
-          1 m/s = 0.4571028 * 10^{-6} a.u.
-      ***********************************************/
-         
-      for (j=1; j<=3; j++){        
-	if (atom_Fixed_XYZ[i][j]==0){
-	  Gxyz[i][23+j] = Gxyz[i][23+j]*0.4571028*0.000001;
-	  Gxyz[i][26+j] = Gxyz[i][23+j];
-	}
-
-	else{
-	  Gxyz[i][23+j] = 0.0;
-	  Gxyz[i][26+j] = 0.0;
-	}
+    for (i=1; i<=atomnum; i++){
+      int index;
+      double v[3];
+      if (fscanf(fp,"%d%lf%lf%lf",&index,&v[0],&v[1],&v[2])!=4 || index!=i)
+        md_control_error("Expected one velocity row per atom in input order.");
+      for (j=1; j<=3; j++){
+        if (!isfinite(v[j-1])) md_control_error("Nonfinite initial velocity.");
+        double value = atom_Fixed_XYZ[i][j] ? 0.0 : v[j-1]*MD_METERS_PER_SECOND_TO_AU;
+        if (!previous) Gxyz[i][23+j] = value;
+        Gxyz[i][26+j] = value;
       }
-    }  
-
-    if ( ! input_last("MD.Init.Velocity>") ) {
-      /* format error */
-      printf("Format error for MD.Init.Velocity\n");
-      po++;
     }
-  }
-
-  /* one step before */
-
-  if ( (fp=input_find("<MD.Init.Velocity.Prev")) != NULL ) {
-
-    MD_Init_Velocity = 1;
-
-    for (i=1; i<=atomnum; i++){  
-
-      fscanf(fp,"%d %lf %lf %lf",&j,&Gxyz[i][27],&Gxyz[i][28],&Gxyz[i][29]);
-
-      /***********************************************
-          5.291772083*10^{-11} m / 2.418884*10^{-17} s 
-          = 2.1876917*10^6 m/s                         
-          = 1 a.u. for velocity 
-
-          1 m/s = 0.4571028 * 10^{-6} a.u.
-      ***********************************************/
-         
-      for (j=1; j<=3; j++){        
-	if (atom_Fixed_XYZ[i][j]==0){
-	  Gxyz[i][26+j] = Gxyz[i][26+j]*0.4571028*0.000001;
-	}
-
-	else{
-	  Gxyz[i][26+j] = 0.0;
-	}
-      }
-    }  
-
-    if ( ! input_last("MD.Init.Velocity.Prev>") ) {
-      /* format error */
-      printf("Format error for MD.Init.Velocity.Prev\n");
-      po++;
-    }
+    if (!input_last(end)) md_control_error("Incomplete velocity block.");
   }
 
   /* parameters for the Nose-Hoover thermostat */

@@ -45,6 +45,12 @@ restart segments, ramps and equilibration from the interval being analyzed.
 Check step and time continuity and inspect periodic wrapping before
 inferring jumps in position.
 
+The [trajectory writer](../../openmx4.0/source/iterout.c) records positions
+in Å in atom columns 2–4, forces in Ha/Bohr in 5–7 and velocities in m/s
+in 8–10. Earlier builds can write zero placeholders for NPT velocities.
+Compare the first frame with known initial velocities before interpreting
+kinetic data. Use the restart file for full-precision state transfer.
+
 For OpenMX 4.0, read [the energy writer](../../openmx4.0/source/iterout_md.c)
 when identifying columns. Indices below start at one.
 

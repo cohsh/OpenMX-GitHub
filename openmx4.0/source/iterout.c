@@ -14,13 +14,14 @@
 
 #include <stdio.h>
 #include "openmx_common.h"
+#include "md_velocity.h"
 
 void iterout(int iter,double drctime,char filepath[YOUSO10],char filename[YOUSO10])
 {
   int i,j,k,kk,myid;
-  double dt,itermax,aa,dx,dy,dz,xido,yido,zido;
+  const int has_velocity = MD_HasVelocity(MD_switch);
   double angle0,angle1;
-  char fileXYZ[YOUSO10];
+  char fileXYZ[YOUSO10+2];
   char fileSDRC[YOUSO10] = ".md";
   FILE *fp;
   char buf[fp_bsize];          /* setvbuf */
@@ -38,140 +39,46 @@ void iterout(int iter,double drctime,char filepath[YOUSO10],char filename[YOUSO1
      cartesian coordinates for MD or geometry opt.
   ****************************************************/
 
-  if ( ((iter-1) % 1)==0 ){
-
-    if ((fp = fopen(fileSDRC,"a")) != NULL){
-
-      setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-      fprintf(fp,"%i \n",atomnum);
-
-      /* header: molecular dynamics */
-
-      if (    MD_switch==1  // NVE 
-           || MD_switch==2  // NVT_VS
-           || MD_switch==9  // NVT_NH
-	   || MD_switch==11 // NVT_VS2
-           || MD_switch==15 // NVT_Langevin
-           || MD_switch==27 // NPT_VS_PR
-           || MD_switch==28 // NPT_VS_WV
-           || MD_switch==29 // NPT_NH_PR
-           || MD_switch==30 // NPT_NH_WV
-          ) {
-
-        fprintf(fp,"time= %8.3f (fs) Energy= %8.5f (Hartree) Temperature= %8.3f (Given Temp.= %8.3f) ",drctime,Utot,Temp,GivenTemp);
-
-        fprintf(fp,"Cell_Vectors= ");
-        for (i=1; i<=3; i++){
-          for (j=1; j<=3; j++){
-            fprintf(fp,"%8.5f ",tv[i][j]*BohrR);
-          }
-        }
- 
-        fprintf(fp," scf_conv=%d\n",scf_convergence_flag);
-      }
-
-      /* header: NVT_VS4 */
-
-      else if (MD_switch==14) {
-
-	fprintf(fp,"time= %8.3f (fs) Energy= %8.5f (Hartree) ",drctime,Utot);
-        for (kk=1; kk<=num_AtGr; kk++){
-          fprintf(fp,"Temperature[%d]= %8.3f ",kk,Temp_AtGr[kk]);
-        }
-
-        fprintf(fp,"Cell_Vectors= ");
-        for (i=1; i<=3; i++){
-          for (j=1; j<=3; j++){
-            fprintf(fp,"%8.5f ",tv[i][j]*BohrR);
-          }
-        }
-
-        fprintf(fp," scf_conv=%d\n",scf_convergence_flag);
-      }
-
-      /* header: Geometry optimization and others */
-
-      else {
-        fprintf(fp,"   time= %8.3f (fs)  Energy= %8.5f (Hartree) ",drctime,Utot);
-
-        fprintf(fp,"Cell_Vectors= ");
-        for (i=1; i<=3; i++){
-          for (j=1; j<=3; j++){
-            fprintf(fp,"%8.5f ",tv[i][j]*BohrR);
-          }
-        }
-
-        fprintf(fp," scf_conv=%d\n",scf_convergence_flag);
-      } 
-
-      /* coordinates and other information */
-
-      for (k=1; k<=atomnum; k++){
-        i = WhatSpecies[k];
-        j = Spe_WhatAtom[i];
-
-        if (SpinP_switch==3){
-          angle0 = Angle0_Spin[k]/PI*180.0;
-          angle1 = Angle1_Spin[k]/PI*180.0;
-        }
-        else {
-          angle0 = 0.0;
-          angle1 = 0.0;
-        }
-
-        /* molecular dynamics */
-
-        if ( MD_switch==1 || 
-             MD_switch==2 ||  
-             MD_switch==9 ||
-             MD_switch==11||
-             MD_switch==14||
-             MD_switch==15
-            ) {
-
-          /***********************************************
-             5.291772083*10^{-11} m / 2.418884*10^{-17} s 
-             = 2.1876917*10^6 m/s                         
-             = 1 a.u. for velocity 
-
-             1 m/s = 0.4571028 * 10^{-6} a.u.
-          ***********************************************/
-
-          fprintf(fp,"%4s   %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f\n",
-                  Atom_Symbol[j],                                                     /* 1: */
-	   	  Gxyz[k][1]*BohrR,Gxyz[k][2]*BohrR,Gxyz[k][3]*BohrR,                 /* 2,3,4: */ 
-	         -Gxyz[k][17],-Gxyz[k][18],-Gxyz[k][19],                              /* 5,6,7: force */
-		  Gxyz[k][24]/(0.4571028*0.000001),                                   /* 8: x-component of velocity */
-                  Gxyz[k][25]/(0.4571028*0.000001),                                   /* 9: y-component of velocity */
-                  Gxyz[k][26]/(0.4571028*0.000001),                                   /* 10: z-component of velocity */
-                  Spe_Core_Charge[i]-(InitN_USpin[k]+InitN_DSpin[k]),                 /* 11: Net charge, electron charge is defined to be negative. */
-                  InitN_USpin[k]-InitN_DSpin[k],                                      /* 12: magnetic moment (muB) */
-                  angle0,angle1);                                                     /* 13,14: angles of spin */     
-                  
-        }
-
-        /* geometry optimization and others */
-
-        else {
-
-          fprintf(fp,"%4s   %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f\n",
-                  Atom_Symbol[j],                                            /* 1: */
-                  Gxyz[k][1]*BohrR,Gxyz[k][2]*BohrR,Gxyz[k][3]*BohrR,        /* 2,3,4: */
-	         -Gxyz[k][17],-Gxyz[k][18],-Gxyz[k][19],                     /* 5,6,7: force */
-                  0.0, 0.0, 0.0,                                             /* 8,9,10: velocity */
-                  Spe_Core_Charge[i]-(InitN_USpin[k]+InitN_DSpin[k]),        /* 11: Net charge, electron charge is defined to be negative. */
-                  InitN_USpin[k]-InitN_DSpin[k],                             /* 12: magnetic moment (muB) */
-                  angle0,angle1);                                            /* 13,14: angles of spin */
-        }
-
-      }
-      fclose(fp);
+  if ((fp = fopen(fileSDRC,"a")) != NULL){
+    setvbuf(fp,buf,_IOFBF,fp_bsize);
+    fprintf(fp,"%i \n",atomnum);
+    if (MD_switch==14){
+      fprintf(fp,"time= %8.3f (fs) Energy= %8.5f (Hartree) ",drctime,Utot);
+      for (kk=1; kk<=num_AtGr; kk++)
+        fprintf(fp,"Temperature[%d]= %8.3f ",kk,Temp_AtGr[kk]);
     }
-    else{
-      printf("failure of saving md file\n");
-      fclose(fp);
+    else if (has_velocity){
+      fprintf(fp,"time= %8.3f (fs) Energy= %8.5f (Hartree) Temperature= %8.3f (Given Temp.= %8.3f) ",
+              drctime,Utot,Temp,GivenTemp);
     }
+    else fprintf(fp,"   time= %8.3f (fs)  Energy= %8.5f (Hartree) ",drctime,Utot);
+
+    fprintf(fp,"Cell_Vectors= ");
+    for (i=1; i<=3; i++){
+      for (j=1; j<=3; j++) fprintf(fp,"%8.5f ",tv[i][j]*BohrR);
+    }
+    fprintf(fp," scf_conv=%d\n",scf_convergence_flag);
+
+    for (k=1; k<=atomnum; k++){
+      double velocity[3] = {0.0};
+      if (has_velocity) MD_VelocityInMeters(Gxyz[k], 0, velocity);
+      i = WhatSpecies[k];
+      j = Spe_WhatAtom[i];
+      angle0 = SpinP_switch==3 ? Angle0_Spin[k]/PI*180.0 : 0.0;
+      angle1 = SpinP_switch==3 ? Angle1_Spin[k]/PI*180.0 : 0.0;
+
+      /* Position in Angstrom, force in Ha/Bohr and velocity in m/s,
+         followed by net charge, spin moment and polar angles. */
+      fprintf(fp,"%4s   %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f %8.5f %8.5f  %8.5f %8.5f %8.5f %8.5f\n",
+              Atom_Symbol[j], Gxyz[k][1]*BohrR,Gxyz[k][2]*BohrR,Gxyz[k][3]*BohrR,
+              -Gxyz[k][17],-Gxyz[k][18],-Gxyz[k][19],
+              velocity[0],velocity[1],velocity[2],
+              Spe_Core_Charge[i]-(InitN_USpin[k]+InitN_DSpin[k]),
+              InitN_USpin[k]-InitN_DSpin[k], angle0,angle1);
+    }
+    fclose(fp);
   }
+  else perror(fileSDRC);
 
   /****************************************************
       cartesian coordinates of the last structure
@@ -202,9 +109,6 @@ void iterout(int iter,double drctime,char filepath[YOUSO10],char filename[YOUSO1
     }
     fclose(fp);
   }
-  else{
-    printf("failure of saving md file\n");
-    fclose(fp);
-  }
+  else perror(fileXYZ);
 
 }

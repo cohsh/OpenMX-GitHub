@@ -260,6 +260,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     TRAN_Channel_Output.o: openmx_common.h
 Input_std.o MD_pac.o: md_schedule.h
 MD_pac.o: md_cell.h
+Input_std.o Make_InputFile_with_FinalCoord.o iterout.o: md_velocity.h
 Input_std.o: Inputtools.h openmx_common.h tran_prototypes.h
 truncation.o DFT.o: openmx_common.h tran_prototypes.h
 # FUKUDA LPQ
@@ -306,7 +307,7 @@ TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
-test-schedule: ../tests/md_schedule.c md_schedule.h
+test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a

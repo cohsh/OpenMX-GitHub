@@ -23,65 +23,87 @@
 #include <unistd.h>
 /*  end stat section */
 #include "openmx_common.h"
+#include "md_velocity.h"
 #include "tran_variables.h"
 #include "mpi.h"
 
 
-void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter);
-void Make_InputFile_with_FinalCoord_NEGF(char *file, int MD_iter);
-
-
-
-void Make_InputFile_with_FinalCoord(char *file, int MD_iter)
+static FILE *open_restart_input(const char *file)
 {
-
-  if (Solver!=4)
-    Make_InputFile_with_FinalCoord_Normal(file, MD_iter);
-  else 
-    Make_InputFile_with_FinalCoord_NEGF(file, MD_iter);
-
+  char path[2*YOUSO10+2];
+  int length = snprintf(path, sizeof(path), "%s%s#", filepath, file);
+  if (length<0 || (size_t)length>=sizeof(path)){
+    fprintf(stderr, "Restart file name too long.\n");
+    return NULL;
+  }
+  FILE *fp = fopen(path, "w");
+  if (!fp) perror(path);
+  return fp;
 }
 
+static void write_velocity_block(FILE *fp, int previous)
+{
+  const char *key = previous ? "MD.Init.Velocity.Prev" : "MD.Init.Velocity";
+  fprintf(fp, "<%s\n", key);
+  for (int i=1; i<=atomnum; i++){
+    double v[3];
+    MD_VelocityInMeters(Gxyz[i], previous, v);
+    fprintf(fp, " %4d    %20.14f  %20.14f  %20.14f\n", i, v[0], v[1], v[2]);
+  }
+  fprintf(fp, "%s>\n", key);
+}
 
+/* Regenerate these fields once for each restart format. */
+static int replace_restart_field(FILE *fp, const char *line)
+{
+  char row[800];
+  if (strncmp(line,"scf.restart",11)==0 || strncmp(line,"scf.fixed.grid",14)==0) return 1;
+  if (!MD_HasVelocity(MD_switch) || strncmp(line, "<md.init.velocity", 17)!=0) return 0;
+  for (int i=0; i<=atomnum; i++){
+    if (!fgets(row, sizeof(row), fp)) break;
+  }
+  return 1;
+}
 
+static void append_restart_fields(FILE *fp)
+{
+  fprintf(fp,"\nscf.restart    on\nscf.fixed.grid   %.14f  %.14f  %.14f\n",
+            Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
+  if (!MD_HasVelocity(MD_switch)) return;
+  fputc('\n', fp);
+  write_velocity_block(fp, 0);
+  if (Solver==4) return;
 
-void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
+  int thermostat = MD_switch==9 || MD_switch==29 || MD_switch==30;
+  if (thermostat || MD_switch==1 || MD_switch==15){
+    fputc('\n', fp);
+    write_velocity_block(fp, 1);
+  }
+  if (thermostat){
+    fprintf(fp,"\nNH.R      %20.15f\n",NH_R);
+    fprintf(fp,"NH.nzeta  %20.15f\n",NH_nzeta);
+    fprintf(fp,"NH.czeta  %20.15f\n",NH_czeta);
+  }
+}
+
+static void write_structure(FILE *fp1, FILE *fp2, int MD_iter)
 {
   int i,j,Gc_AN,c,n1,k;
-  int restart_flag,fixed_flag;
   int geoopt_restart_flag;
-  int velocity_flag;
   int MD_Current_Iter_flag;
   int Atoms_UnitVectors_flag;
   int Atoms_UnitVectors_Velocity_flag;
   int Atoms_UnitVectors_Unit_flag;
   int NPT_WV_F0_flag;
-  int rstfile_num;
   double c1,c2,c3;
-  double vx,vy,vz;
   double tmpxyz[4];
   char st[800];
   char st1[800];
-  char rm_operate[YOUSO10];
-  char fname[YOUSO10];
-  char fname1[YOUSO10];
-  char fname2[YOUSO10];
-  FILE *fp1,*fp2;
   char *tp;
-  int numprocs,myid;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  if (myid==Host_ID){
 
     /* initialize */
 
-    restart_flag = 0;
     geoopt_restart_flag = 0;
-    fixed_flag = 0;
-    velocity_flag = 0; 
     MD_Current_Iter_flag = 0;
     Atoms_UnitVectors_flag = 0;
     Atoms_UnitVectors_Unit_flag = 0;
@@ -111,18 +133,6 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
     rtv[3][2] = 2.0*PI*tmp[2]/CellV;
     rtv[3][3] = 2.0*PI*tmp[3]/CellV;
  
-    /* the new input file */    
-
-    sprintf(fname1,"%s%s#",filepath,file);
-    fp1 = fopen(fname1,"w");
-    fseek(fp1,0,SEEK_END);
-
-    /* the original input file */    
-
-    fp2 = fopen(file,"r");
-
-    if (fp2!=NULL){
-
       while (fgets(st,800,fp2)!=NULL){
 
         string_tolower(st,st1); 
@@ -215,12 +225,6 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
 
         }
 
-        /* scf.restart */
-
-        else if (strncmp(st1,"scf.restart",11)==0){
-          fprintf(fp1,"scf.restart    on\n");
-          restart_flag = 1;
-	}
 
         /* geoopt.restart */
 
@@ -229,95 +233,7 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
           geoopt_restart_flag = 1;
 	}
 
-        /* scf.fixed.grid */
-
-        else if (strncmp(st1,"scf.fixed.grid",14)==0){
-          fprintf(fp1,"scf.fixed.grid   %18.14f  %18.14f  %18.14f\n",
-                  Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-          fixed_flag = 1;
-        }  
-
-        /* MD.Init.Velocity && VerletXYZ (NEV) */
-
-        else if ( velocity_flag==0 &&
-                 strncmp(st1,"<md.init.velocity",17)==0
-		 && ( MD_switch==1   ||  // NVE
-                      MD_switch==2   ||  // NVT_VS 
-                      MD_switch==9   ||  // NVT_NH
-                      MD_switch==11  ||  // NVT_VS2 
-                      MD_switch==14  ||  // NVT_VS4
-                      MD_switch==15  ||  // NVT_Langevin
-                      MD_switch==27  ||  // NPT_VS_PR
-                      MD_switch==28  ||  // NPT_VS_WV
-                      MD_switch==29  ||  // NPT_NH_PR
-                      MD_switch==30      // NPT_NH_WV
-	         )){
-
-          for (i=1; i<=(atomnum+1); i++){
-            fgets(st,800,fp2);
-	  }
-
-          /* velocity at this moment */ 
-
-          fprintf(fp1,"<MD.Init.Velocity\n");
-
-          for (i=1; i<=atomnum; i++){
-
-            vx = Gxyz[i][24]/(0.4571028*0.000001);
-            vy = Gxyz[i][25]/(0.4571028*0.000001);
-            vz = Gxyz[i][26]/(0.4571028*0.000001);
-            fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n", i, vx, vy, vz);
-	  }
-
-          fprintf(fp1,"MD.Init.Velocity>\n");
-
-          /* velocity one step before */ 
-
-          if ( MD_switch==1  || // NVE
-               MD_switch==9  || // NVT_NH
-               MD_switch==15 || // NVT_Langevin
-               MD_switch==29 || // NPT_NH_PR
-               MD_switch==30    // NPT_NH_WV
-	       ){
-
-	    fprintf(fp1,"\n<MD.Init.Velocity.Prev\n");
-
-	    for (i=1; i<=atomnum; i++){
-
-	      vx = Gxyz[i][27]/(0.4571028*0.000001);
-	      vy = Gxyz[i][28]/(0.4571028*0.000001);
-	      vz = Gxyz[i][29]/(0.4571028*0.000001);
-	      fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n", i, vx, vy, vz);
-	    }
-
-	    fprintf(fp1,"MD.Init.Velocity.Prev>\n");
-	  }
-
-          /* parameters for the Nose-Hoover thermostat */
-
-          if ( MD_switch==9  || // NVT_NH
-               MD_switch==29 || // NPT_NH_PR 
-               MD_switch==30    // NPT_NH_WV
-             ){
-
-            fprintf(fp1,"\nNH.R      %20.15f\n",NH_R);
-            fprintf(fp1,"NH.nzeta  %20.15f\n",NH_nzeta);
-            fprintf(fp1,"NH.czeta  %20.15f\n",NH_czeta);
-	  }
-
-          /* velocity_flag */
-
-          velocity_flag = 1;
-        }  
-
-        /* MD.Init.Velocity.Prev */
-
-        else if (strncmp(st1,"<md.init.velocity.prev",22)==0){
-
-          for (i=1; i<=(atomnum+1); i++){
-            fgets(st,800,fp2);
-	  }
-	}
+        else if (replace_restart_field(fp2, st1)) continue;
 
         /* NH.R, NH.nzeta, and NH.czeta */
 
@@ -430,17 +346,6 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
 	}
       }
 
-      fclose(fp2); 
-    }
-
-    /*****************************************************
-          add the restart flag if it was not found. 
-    *****************************************************/
-
-    if (restart_flag==0){
-      fprintf(fp1,"\nscf.restart    on\n");
-    }
-
     /* add the restart flag for geometry optimization if it was not found. */
 
     if (geoopt_restart_flag==0 &&
@@ -448,66 +353,6 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
       fprintf(fp1,"\ngeoopt.restart    on\n");
     }
 
-    /* add scf.fixed.grid if it was not found. */
-
-    if (fixed_flag==0){
-      fprintf(fp1,"\nscf.fixed.grid   %18.14f  %18.14f  %18.14f\n",
-                   Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-    }
-
-    /* add velocity frag if it was not found. */
-
-    if ( velocity_flag==0 && 
-         ( MD_switch==1  || // NVE
-           MD_switch==2  || // NVT_VS
-           MD_switch==9  || // NVT_NH
-           MD_switch==11 || // NVT_VS2
-           MD_switch==14 || // NVT_VS4
-           MD_switch==15 || // NVT_Langevin
-           MD_switch==27 || // NPT_VS_PR
-           MD_switch==28 || // NPT_VS_WV
-           MD_switch==29 || // NPT_NH_PR
-           MD_switch==30    // NPT_NH_WV
-      )){
-
-      /* velocity at this moment */ 
-
-      fprintf(fp1,"\n<MD.Init.Velocity\n");
-
-      for (i=1; i<=atomnum; i++){
-	fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n",
-		i,
-		Gxyz[i][24]/(0.4571028*0.000001),
-		Gxyz[i][25]/(0.4571028*0.000001),
-		Gxyz[i][26]/(0.4571028*0.000001));
-      }
-
-      fprintf(fp1,"MD.Init.Velocity>\n");
-
-      /* velocity one step before */ 
-
-      fprintf(fp1,"\n<MD.Init.Velocity.Prev\n");
-
-      for (i=1; i<=atomnum; i++){
-	fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n",
-		i,
-		Gxyz[i][27]/(0.4571028*0.000001),
-		Gxyz[i][28]/(0.4571028*0.000001),
-		Gxyz[i][29]/(0.4571028*0.000001));
-      }
-
-      fprintf(fp1,"MD.Init.Velocity.Prev>\n");
-
-      /* parameters for the Nose-Hoover thermostat */
-
-      if ( MD_switch==9 || MD_switch==29 || MD_switch==30 ){
-
-	fprintf(fp1,"\n");
-	fprintf(fp1,"NH.R      %20.15f\n",NH_R);
-	fprintf(fp1,"NH.nzeta  %20.15f\n",NH_nzeta);
-	fprintf(fp1,"NH.czeta  %20.15f\n",NH_czeta);
-      }
-    }
 
     /* add MD.Current.Iter if it was not found. */
 
@@ -601,56 +446,15 @@ void Make_InputFile_with_FinalCoord_Normal(char *file, int MD_iter)
 
       fprintf(fp1,"NPT.WV.F0>\n");
     }
-
-    /* fclose */
-    fclose(fp1); 
-
-  } /* if (myid==Host_ID) */
-
 }
 
-
-
-void Make_InputFile_with_FinalCoord_NEGF(char *file, int MD_iter)
+static void write_device(FILE *fp1, FILE *fp2)
 {
   int i,Gc_AN,c,n1,k;
-  int restart_flag,fixed_flag;
-  int velocity_flag;
-  int rstfile_num;
   double c1,c2,c3;
   char st[800];
   char st1[800];
-  char rm_operate[YOUSO10];
-  char fname[YOUSO10];
-  char fname1[YOUSO10];
-  char fname2[YOUSO10];
-  FILE *fp1,*fp2;
   char *tp;
-  int numprocs,myid;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  if (myid==Host_ID){
-
-    /* initialize */
-
-    restart_flag = 0;
-    fixed_flag = 0;
-    velocity_flag = 0; 
-
-    /* the new input file */    
-
-    sprintf(fname1,"%s%s#",filepath,file);
-    fp1 = fopen(fname1,"w");
-    fseek(fp1,0,SEEK_END);
-
-    /* the original input file */    
-
-    fp2 = fopen(file,"r");
-
-    if (fp2!=NULL){
 
       while (fgets(st,800,fp2)!=NULL){
 
@@ -839,118 +643,33 @@ void Make_InputFile_with_FinalCoord_NEGF(char *file, int MD_iter)
 
         }
 
-        /* scf.restart */
 
-        else if (strncmp(st1,"scf.restart",11)==0){
-          fprintf(fp1,"scf.restart    on\n");
-          restart_flag = 1;
-	}
-
-        /* scf.fixed.grid */
-
-        else if (strncmp(st1,"scf.fixed.grid",14)==0){
-
-          fprintf(fp1,"scf.fixed.grid   %18.14f  %18.14f  %18.14f\n",
-                       Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-          fixed_flag = 1;
-        }  
-
-        /* MD.Init.Velocity && VerletXYZ (NEV) */
-
-        else if (strncmp(st1,"<md.init.velocity",16)==0
-		 && ( MD_switch==1    // NVE
-                   || MD_switch==2    // NVT_VS
-                   || MD_switch==9    // NVT_NH
-                   || MD_switch==11   // NVT_VS2
-		   || MD_switch==14   // NVT_VS4
-                   || MD_switch==15   // NVT_Langevin
-                   || MD_switch==27   // NPT_VS_PR
-                   || MD_switch==28   // NPT_VS_WV
-                   || MD_switch==29   // NPT_NH_PR
-                   || MD_switch==30   // NPT_NH_WV
-                  )){
-
-          for (i=1; i<=(atomnum+1); i++){
-            fgets(st,800,fp2);
-	  }
-
-          fprintf(fp1,"<MD.Init.Velocity\n");
-
-          for (i=1; i<=atomnum; i++){
-            fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n",
-                    i,
-                    Gxyz[i][24]/(0.4571028*0.000001),
-                    Gxyz[i][25]/(0.4571028*0.000001),
-                    Gxyz[i][26]/(0.4571028*0.000001));
-	  }
-
-          fprintf(fp1,"MD.Init.Velocity>\n");
-
-          velocity_flag = 1;
-        }  
+        else if (replace_restart_field(fp2, st1)) continue;
 
         else{
           fprintf(fp1,"%s",st);
 	}
       }
-
-      fclose(fp2); 
-    }
-
-    /* add the restart flag if it was not found. */
-
-    if (restart_flag==0){
-      fprintf(fp1,"\nscf.restart    on\n");
-    }
-
-    /* add scf.fixed.grid if it was not found. */
-
-    if (fixed_flag==0){
-      fprintf(fp1,"\nscf.fixed.grid   %18.14f  %18.14f  %18.14f\n",
-                   Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-    }
-
-    /* add md.init.velocity if it was not found. */
-
-    if (velocity_flag==0 
-	&& ( MD_switch==1  ||  // NVE
-             MD_switch==2  ||  // NVT_VS
-             MD_switch==9  ||  // NVT_NH
-             MD_switch==11 ||  // NVT_VS2
-             MD_switch==14 ||  // NVT_VS4
-             MD_switch==15 ||  // NVT_Langevin
-             MD_switch==27 ||  // NPT_VS_PR
-             MD_switch==28 ||  // NPT_VS_WV
-             MD_switch==29 ||  // NPT_NH_PR
-             MD_switch==30)    // NPT_NH_WV    
-            ){ 
-
-      fprintf(fp1,"\n<MD.Init.Velocity\n");
-
-      for (i=1; i<=atomnum; i++){
-	fprintf(fp1," %4d    %20.14f  %20.14f  %20.14f\n",
-		i,
-		Gxyz[i][24]/(0.4571028*0.000001),
-		Gxyz[i][25]/(0.4571028*0.000001),
-		Gxyz[i][26]/(0.4571028*0.000001));
-      }
-
-      fprintf(fp1,"MD.Init.Velocity>\n");
-    }
-
-    /* fclose */
-    fclose(fp1); 
-
-  } /* if (myid==Host_ID) */
-
 }
 
+void Make_InputFile_with_FinalCoord(char *file, int MD_iter)
+{
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  if (rank!=Host_ID) return;
 
-
-
-
-
-
-
-
-
+  FILE *input = fopen(file, "r");
+  if (!input){
+    perror(file);
+    return;
+  }
+  FILE *output = open_restart_input(file);
+  if (output){
+    if (Solver==4) write_device(output, input);
+    else write_structure(output, input, MD_iter);
+    append_restart_fields(output);
+    int failed = ferror(input) || ferror(output);
+    if (fclose(output) || failed) fprintf(stderr, "Error writing the restart input.\n");
+  }
+  fclose(input);
+}
