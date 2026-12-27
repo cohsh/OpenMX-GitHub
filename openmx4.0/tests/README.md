@@ -14,6 +14,11 @@ cases with longer elapsed times and changes in SCF iteration counts.
 Run `make -C openmx4.0/source check` with the build settings used for OpenMX.
 This target requires the numerical libraries but no PAO or VPS data.
 
+- `test-schedule` checks MD interval boundaries, interpolation, invalid
+  row counts, zero scaling intervals and incomplete pressure coverage.
+- `test-cell` compares a skew cell metric rate with central differences.
+  It checks the velocity contraction against an independently factored
+  squared norm. Diagonal cells can conceal missing cross terms.
 - `test-dos` checks cumulative integration and tetrahedron interpolation.
   For the compiled converter, see the [DOS checks](../../docs/dos-validation.md).
 - `test-fft` enumerates the modes of a periodic grid independently of the
@@ -91,3 +96,31 @@ with one rank and then four, for example
 with no assigned states, an asymmetric memory requirement, a vector
 packing round trip, and the expected mesh weights. No database is needed
 for these checks.
+
+## NPT regression
+
+Start from `work/Si_NPT_VS_PR.dat` and `work/Si_NPT_VS_WV.dat`. The
+following short checks exercise time stepping. They cannot establish
+equilibration or the accuracy of an ensemble average.
+
+1. Use fresh directories and identical startup conditions. For a smoke
+   test, set `MD.maxIter` to 2, `scf.Kgrid` to `2 2 2` and
+   `level.of.fileout` to 1. Keep the pressure and temperature controls.
+2. Test the corresponding `NPT_NH_PR` and `NPT_NH_WV` methods using the
+   same initial structures. Change the temperature schedule to a row
+   count of 1 followed by `500 1000` for step and target temperature.
+   Omit the velocity-scaling interval and ratio for these two methods.
+3. Check both SCF outcomes, finite step records in `.npt.ene`, cell
+   volumes, temperatures, energy and forces. The velocity-scaling and
+   Nosé–Hoover tables have different headers. See the
+   [trajectory checks](../../skills/openmx-md/SKILL.md).
+4. For an invalid case, change `MD.maxIter` to 501 on the unmodified
+   Parrinello–Rahman example. Its pressure schedule ends at 500.
+   The executable should reject this before the first electronic solve.
+
+A Wentzcovitch trajectory can change when the time derivative of the
+cofactor metric has off-diagonal components. The kinetic term in the
+energy report includes the corresponding cross terms in the lattice
+velocities. Both Nosé–Hoover variants include the thermostat contribution
+in the reported Hamiltonian. Compare the individual terms when examining
+differences with earlier builds.
