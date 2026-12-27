@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "openmx_common.h"
+#include "openmx_profile.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -108,9 +109,15 @@ double OutData(char *inputfile)
   out_atomxyz();
 
   if (1<=level_fileout){
-    out_density(); 
+    double start = OpenMX_StartTimer(0);
+    out_density();
+    OpenMX_StopTimer(PROFILE_DENSITY, start, 0);
+    start = OpenMX_StartTimer(0);
     out_Veff();
-    out_Vhart(); 
+    OpenMX_StopTimer(PROFILE_VEFF, start, 0);
+    start = OpenMX_StartTimer(0);
+    out_Vhart();
+    OpenMX_StopTimer(PROFILE_VHART, start, 0);
   }
 
   if (2<=level_fileout){

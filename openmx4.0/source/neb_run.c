@@ -45,7 +45,7 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
 
   dtime(&TStime);
 
-  OpenMX_ResetTimes();
+  OpenMX_ResetTimes(0);
   Init_List_YOUSO();
   remake_headfile = 0;
   ScaleSize = 1.2; 

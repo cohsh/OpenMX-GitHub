@@ -56,6 +56,7 @@ static void calculate(int argc, char *argv[], int myid)
     /* EvsLC and cell optimization rebuild the grid for each cell. */
     int rebuild = MD_switch==12 || MD_cellopt_flag==1;
     CompTime[2] += truncation(rebuild ? 1 : MD_iter, 1);
+    OpenMX_ProfileMemory(PROFILE_TRUNCATION);
 
     if (ML_flag==1 && myid==Host_ID) Get_VSZ(MD_iter);
 
@@ -69,6 +70,7 @@ static void calculate(int argc, char *argv[], int myid)
     if (Solver!=4 || TRAN_SCF_skip==0){
 
       CompTime[3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
+      OpenMX_ProfileMemory(PROFILE_DFT);
       iterout(MD_iter+MD_Current_Iter,MD_TimeStep*(MD_iter+MD_Current_Iter-1),filepath,filename);
 
       /* MD or geometry optimization */
@@ -177,7 +179,7 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   Runtest_flag = files!=NULL;
   if (!Runtest_flag && neb_check(argv)) neb(argc,argv);
 
-  OpenMX_ResetTimes();
+  OpenMX_ResetTimes(!diagnostic);
   OpenMX_PrintBanner();
 
   Init_List_YOUSO();
@@ -191,6 +193,7 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   init_alloc_first();
 
   CompTime[1] = readfile(argv);
+  OpenMX_ProfileMemory(PROFILE_INPUT);
   MPI_Barrier(MPI_COMM_WORLD1);
 
   /* Use the paths resolved by Input_std, before opening any result files. */
@@ -209,12 +212,14 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   /* initialize */
 
   init();
+  OpenMX_ProfileMemory(PROFILE_INIT);
 
   if (ForceConsistency_flag) Check_Force(argv);
   else if (StressConsistency_flag) Check_Stress(argv);
   else calculate(argc, argv, myid);
 
   CompTime[20] = OutData(argv[1]);
+  OpenMX_ProfileMemory(PROFILE_OUTPUT);
   if (!diagnostic){
     if (HS_fileout==1) SCF2File("write",argv[1]);
     dtime(&end);

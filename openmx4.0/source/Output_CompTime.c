@@ -11,6 +11,10 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 #include "openmx_common.h"
 #include "openmx_profile.h"
 
@@ -41,9 +45,99 @@ static const int dft_rows[] = {
 };
 enum { DFTCount = sizeof(dft_rows)/sizeof(dft_rows[0]) };
 
-void OpenMX_ResetTimes(void)
+/* Use one contiguous message per rank. Call counts and cache sizes fit
+   exactly in a double for the supported solver dimensions and memory budget. */
+enum {
+  Seconds = ReportSize,
+  Calls = Seconds + PROFILE_KERNELS,
+  Resident = Calls + PROFILE_KERNELS,
+  Cache = Resident + PROFILE_POINTS,
+  SampleSize = Cache + 1
+};
+static int profiling;
+static double sample[SampleSize];
+
+void OpenMX_ProfileMemory(enum ProfilePoint point)
+{
+#if defined(__linux__) || defined(__APPLE__)
+  if (profiling){
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage)==0 && usage.ru_maxrss>0){
+      long peak = usage.ru_maxrss;
+#ifdef __APPLE__
+      peak = 1 + (peak-1)/1024;
+#endif
+      sample[Resident+point] = (double)peak;
+    }
+  }
+#else
+  (void)point;
+#endif
+}
+
+void OpenMX_ResetTimes(int allow_profile)
 {
   memset(CompTime, 0, sizeof(CompTime));
+  profiling = 0;
+  if (!allow_profile) return;
+
+  /* The host selects the mode for the complete calculation communicator. */
+  if (MYID_MPI_COMM_WORLD==Host_ID){
+    const char *option = getenv("OPENMX_PROFILE");
+    profiling = option && strcmp(option, "1")==0;
+  }
+  MPI_Bcast(&profiling, 1, MPI_INT, Host_ID, mpi_comm_level1);
+  if (profiling){
+    memset(sample, 0, sizeof(sample));
+    for (int i=0; i<PROFILE_POINTS; i++) sample[Resident+i] = -1.0;
+    OpenMX_ProfileMemory(PROFILE_START);
+  }
+}
+
+void OpenMX_ProfileCache(size_t bytes)
+{
+  if (profiling && bytes>sample[Cache]) sample[Cache] = (double)bytes;
+}
+
+double OpenMX_StartTimer(int verbose)
+{
+  return profiling || verbose ? MPI_Wtime() : 0.0;
+}
+
+double OpenMX_StopTimer(enum ProfileKernel kernel, double start, int verbose)
+{
+  if (!profiling && !verbose) return 0.0;
+  double elapsed = MPI_Wtime()-start;
+  if (profiling){
+    sample[Seconds+kernel] += elapsed;
+    sample[Calls+kernel] += 1.0;
+  }
+  return elapsed;
+}
+
+static void write_profile(FILE *fp, const double *all, int ranks)
+{
+  static const char *const kernels[PROFILE_KERNELS] = {
+    "Band_Assemble", "Band_OverlapSolve", "Band_HamiltonianSolve", "Band_Transform",
+    "Band_BackTransform", "Band_Pack", "Band_Redistribute", "Band_Exchange",
+    "Output_Density", "Output_Veff", "Output_Vhart"
+  };
+  static const char *const points[PROFILE_POINTS] = {
+    "Start", "Input", "Init", "Truncation", "DFT", "Output"
+  };
+  fprintf(fp, "\n<OpenMX.Profile\nversion 1\n");
+  for (int rank=0; rank<ranks; rank++){
+    const double *row = all+(size_t)rank*SampleSize;
+    fprintf(fp, "rank %d\n", rank);
+    for (int i=0; i<ReportSize; i++)
+      fprintf(fp, "stage %.17g %s\n", row[i], names[i]);
+    for (int i=0; i<PROFILE_KERNELS; i++)
+      fprintf(fp, "kernel %.0f %.17g %s\n", row[Calls+i], row[Seconds+i], kernels[i]);
+    for (int i=0; i<PROFILE_POINTS; i++)
+      fprintf(fp, "rss %.0f %s\n", row[Resident+i], points[i]);
+    fprintf(fp, "cache_bytes %.0f\n", row[Cache]);
+  }
+  fprintf(fp, "OpenMX.Profile>\n");
 }
 
 /* The per-step listing is local to the host rank. Accumulate the same
@@ -123,6 +217,22 @@ void Output_CompTime(void)
   MPI_Reduce(local, lo, ReportSize, MPI_DOUBLE_INT, MPI_MINLOC, Host_ID, mpi_comm_level1);
   MPI_Reduce(local, hi, ReportSize, MPI_DOUBLE_INT, MPI_MAXLOC, Host_ID, mpi_comm_level1);
 
+  double *all = NULL;
+  int ranks = 0;
+  if (profiling){
+    MPI_Comm_size(mpi_comm_level1, &ranks);
+    if (rank==Host_ID){
+      all = calloc((size_t)ranks, sizeof(sample));
+      if (!all){
+        fprintf(stderr, "Cannot allocate the rank profile.\n");
+        MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+        exit(EXIT_FAILURE);
+      }
+    }
+    for (int i=0; i<ReportSize; i++) sample[i] = local[i].seconds;
+    MPI_Gather(sample, SampleSize, MPI_DOUBLE, all, SampleSize, MPI_DOUBLE, Host_ID, mpi_comm_level1);
+  }
+
   FILE *fp = NULL;
   if (rank==Host_ID){
     char path[2*YOUSO10 + sizeof(".CompTime")];
@@ -130,9 +240,11 @@ void Output_CompTime(void)
     fp = fopen(path, "w");
     if (fp){
       write_table(fp, lo, hi);
+      if (all) write_profile(fp, all, ranks);
       if (MYID_MPI_COMM_WORLD==Host_ID && level_stdout>0) write_table(stdout, lo, hi);
     }
     else fprintf(stderr, "Could not save the CompTime file.\n");
   }
-  if (fp) fclose(fp);
+  free(all);
+  if (fp && fclose(fp)) fprintf(stderr, "Cannot close the CompTime file.\n");
 }
