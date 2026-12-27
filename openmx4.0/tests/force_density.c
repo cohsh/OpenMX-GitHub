@@ -49,6 +49,24 @@ static int verify(double *****view, Fixture *f, int channels, int offset)
   return 0;
 }
 
+/* Two active workers in a larger allocation. Keep the incoming tensor
+   and the scalar prefactor when reducing all nine components. */
+static int check_stress(void)
+{
+  StressPart *parts = Thread_Stress(5);
+  double total[9];
+  for (int i=0; i<9; i++){
+    total[i] = -1.0;
+    parts[0][i] = i;
+    parts[1][i] = i+2;
+  }
+  Sum_Thread_Stress(parts, 5, 0.5, total);
+  Sum_Thread_Stress(parts, 5, 1.0, total);
+  free(parts);
+  for (int i=0; i<9; i++) if (total[i]!=i) return 1;
+  return 0;
+}
+
 int main(int argc, char **argv)
 {
   int rank, ranks;
@@ -94,7 +112,7 @@ int main(int argc, char **argv)
   prepare(&imag, rank+1, 4);
   double *****history[] = {imag.channel};
   iDM = history;
-  int failed = 0;
+  int failed = check_stress();
   const int modes[] = {0, 1, 3};
   for (int i=0; i<3; i++){
     SpinP_switch = modes[i];

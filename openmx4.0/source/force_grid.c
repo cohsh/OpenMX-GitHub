@@ -3,21 +3,28 @@
 #include <stdlib.h>
 #include <omp.h>
 #include "openmx_common.h"
-#include <stdint.h>
+#include "force_density.h"
+
+/* Use the CA-LDA energy for Total_Energy and its potential for the
+   derivatives. Only the latter need the B-to-C grid exchange. */
+void Prepare_Reference_Grid(int derivative)
+{
+  for (int point=0; point<My_NumGridB_AB; point++){
+    double density = ADensity_Grid_B[point]+ADensity_Grid_B[point];
+    if (PCC_switch==1)
+      density += PCCDensity_Grid_B[0][point]+PCCDensity_Grid_B[1][point];
+    RefVxc_Grid_B[point] = XC_Ceperly_Alder(density, derivative);
+  }
+  if (derivative){
+    Data_Grid_Copy_B2C_1(RefVxc_Grid_B, RefVxc_Grid);
+    Data_Grid_Copy_B2C_1(dVHart_Grid_B, dVHart_Grid);
+    Data_Grid_Copy_B2C_2(Vxc_Grid_B, Vxc_Grid);
+    Data_Grid_Copy_B2C_2(Density_Grid_B, Density_Grid);
+  }
+}
 
 /* Force and stress term 3 use the same derivative of the density. */
 typedef double GridGradient[3];
-
-static void *grid_derivative_storage(size_t count, size_t bytes)
-{
-  void *data = count && bytes && count<=SIZE_MAX/bytes ? malloc(count*bytes) : NULL;
-  if (count && !data){
-    fprintf(stderr, "Cannot allocate the orbital gradient workspace.\n");
-    /* MPI_Init permits MPI calls only on the initializing thread. */
-    abort();
-  }
-  return data;
-}
 
 /* Include the spin multiplicity and the sign of the imaginary channel.
    Points outside the local potential grid have zero weight. */
@@ -137,9 +144,9 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
   const size_t orbitals = List_YOUSO[7];
   const size_t channels = SpinP_switch+1;
   const size_t points = Max_GridN_Atom;
-  GridGradient *gradient = grid_derivative_storage(points, orbitals*sizeof(*gradient));
-  double *potential = grid_derivative_storage(points, channels*sizeof(*potential));
-  GridGradient *offset = stress ? grid_derivative_storage(points, sizeof(*offset)) : NULL;
+  GridGradient *gradient = Force_Buffer(points, orbitals*sizeof(*gradient), 0);
+  double *potential = Force_Buffer(points, channels*sizeof(*potential), 0);
+  GridGradient *offset = stress ? Force_Buffer(points, sizeof(*offset), 0) : NULL;
   GridGradient *terms = NULL;
   double t0=0, t1=0, t2=0, t3=0, t4=0, t5=0, t6=0, t7=0, t8=0;
 
@@ -147,7 +154,7 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
   {
     struct WORK_DORBITAL work;
     Get_dOrbitals_init(&work);
-    double *scratch = grid_derivative_storage(orbitals, 5*sizeof(double));
+    double *scratch = Force_Buffer(orbitals, 5*sizeof(double), 0);
     double *dchi[4];
     for (int i=0; i<4; i++) dchi[i] = scratch+i*orbitals;
     double *values = scratch+4*orbitals;
@@ -156,7 +163,7 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
 #pragma omp master
     {
       if (!stress && omp_get_num_threads()>1)
-        terms = grid_derivative_storage(Max_NumOLG, channels*sizeof(*terms));
+        terms = Force_Buffer(Max_NumOLG, channels*sizeof(*terms), 0);
     }
 
     for (int atom=1; atom<=Matomnum; atom++){

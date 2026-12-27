@@ -17,7 +17,7 @@
 #include <string.h>
 #include "openmx_common.h"
 #include "force_density.h"
-#include "force_vna.h"
+#include "force_projector.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -34,24 +34,6 @@ static void force_barrier(void)
 }
 
 
-static void dH_U_full(int Mc_AN, int h_AN, int q_AN,
-		      double *****OLP, double ****v_eff,
-		      double ***Hx, double ***Hy, double ***Hz);
-
-static void dH_U_NC_full(int Mc_AN, int h_AN, int q_AN,
-			 double *****OLP, dcomplex *****NC_v_eff,
-			 dcomplex ****Hx, dcomplex ****Hy, dcomplex ****Hz);
-		
-static void dHNL(int where_flag,
-		 int Mc_AN, int h_AN, int q_AN,
-		 double ******DS_NL1,
-		 SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz);
-
-static void dHCH(int where_flag,
-                 int Mc_AN, int h_AN, int q_AN,
-                 double *****OLP1,
-                 SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz);
-
 static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, double *sumz0r, double *sumz0i,
 		    double *sumx1r, double *sumx1i, double *sumy1r, double *sumy1i, double *sumz1r, double *sumz1i,
 		    double *sumx2r, double *sumx2i, double *sumy2r, double *sumy2i, double *sumz2r, double *sumz2i,
@@ -64,10 +46,6 @@ static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy
 
 static void Force4();
 
-static void Force_HNL(double *****CDM0, double *****iDM0);
-static void Force_CoreHole(double *****CDM0, double *****iDM0);
-
-
 double Force(double *****H0,
              double ******DS_NL,
              double *****OLP,
@@ -75,30 +53,23 @@ double Force(double *****H0,
              double *****EDM)
 {
   static int firsttime=1;
-  int Nc,GNc,GRc,Cwan,s1,s2,BN_AB;
+  int Nc,GNc,GRc,Cwan,s1,s2;
   int Mc_AN,Gc_AN,MNc,start_q_AN;
   double x,y,z,dx,dy,dz,tmp0,tmp1,tmp2,tmp3;
-  double xx,r2,tot_den;
+  double xx,r2;
   double sumx,sumy,sumz,r,dege,pref;
   int i,j,k,Hwan,Qwan,so,p0,q,q0;
   int h_AN,Gh_AN,q_AN,Gq_AN;
   int ian,jan,kl,spin,spinmax,al,be,p;
   int Mh_AN,Mq_AN,n;
-  int XC_P_switch;
   double time0;
   double dum;
   double dEx,dEy,dEz;
   double Cxyz[4];
   double *Fx,*Fy,*Fz;
-  dcomplex ***Hx;
-  dcomplex ***Hy;
-  dcomplex ***Hz;
   double ***HUx;
   double ***HUy;
   double ***HUz;
-  dcomplex ****NC_HUx;
-  dcomplex ****NC_HUy;
-  dcomplex ****NC_HUz;
   double Re00x,Re00y,Re00z;
   double Re11x,Re11y,Re11z;
   double Re01x,Re01y,Re01z;
@@ -109,7 +80,6 @@ double Force(double *****H0,
   int myid;
   double Stime_atom, Etime_atom;
   /* for OpenMP */
-  int OMPID,Nthrds,Nprocs;
   double stime;
 
 
@@ -125,19 +95,15 @@ double Force(double *****H0,
    allocation of arrays:
   ****************************************************/
 
-  Fx = (double*)malloc(sizeof(double)*(Matomnum+1));
-  Fy = (double*)malloc(sizeof(double)*(Matomnum+1));
-  Fz = (double*)malloc(sizeof(double)*(Matomnum+1));
+  Force_Components(&Fx, &Fy, &Fz);
 
+  const int needs_local_gradient =
+      (Hub_U_switch || Constraint_NCS_switch>=1 || Zeeman_NCS_switch || Zeeman_NCO_switch)
+      && F_U_flag && Hub_U_occupation==2 && Cnt_switch;
   ForceDensity density = Prepare_Force_Density(CDM, Constraint_NCS_switch>=1, firsttime);
   double *****CDM0 = density.real;
   double *****iDM0 = density.imag;
-  if (firsttime){
-    PrintMemory("Force: Hx",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
-    PrintMemory("Force: Hy",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
-    PrintMemory("Force: Hz",sizeof(dcomplex)*List_YOUSO[7]*List_YOUSO[7],NULL);
-    firsttime = 0;
-  }
+  firsttime = 0;
 
   /****************************************************
                       #1 of force
@@ -155,40 +121,15 @@ double Force(double *****H0,
   OpenMX_StopTimer(PROFILE_FORCE_SETUP, stime, 0);
   stime = OpenMX_StartTimer(0);
 
-  /*********************************************************
-   set RefVxc_Grid, where the CA-LDA exchange-correlation 
-   functional is alway used.
-  *********************************************************/
+  Prepare_Reference_Grid(1);
 
-  XC_P_switch = 1;
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-    tot_den = ADensity_Grid_B[BN_AB] + ADensity_Grid_B[BN_AB];
-    if (PCC_switch==1) {
-      tot_den += PCCDensity_Grid_B[0][BN_AB] + PCCDensity_Grid_B[1][BN_AB];
-    }
-    RefVxc_Grid_B[BN_AB] = XC_Ceperly_Alder(tot_den,XC_P_switch);
-  }
-  
-  Data_Grid_Copy_B2C_1( RefVxc_Grid_B,  RefVxc_Grid  );
-  Data_Grid_Copy_B2C_1( dVHart_Grid_B,  dVHart_Grid  );
-  Data_Grid_Copy_B2C_2( Vxc_Grid_B,     Vxc_Grid     );
-  Data_Grid_Copy_B2C_2( Density_Grid_B, Density_Grid );
-
-#pragma omp parallel shared(myid,Spe_OpenCore_flag,Spe_Atomic_PCC,Spe_VPS_RV,Spe_VPS_XV,Spe_Num_Mesh_VPS,Spe_PAO_RV,Spe_Atomic_Den,Spe_PAO_XV,Spe_Num_Mesh_PAO,time_per_atom,level_stdout,GridVol,Vxc_Grid,RefVxc_Grid,SpinP_switch,F_Vxc_flag,PCC_switch,dVHart_Grid,F_dVHart_flag,Gxyz,atv,MGridListAtom,CellListAtom,GridListAtom,GridN_Atom,WhatSpecies,M2G,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,Gc_AN,Cwan,sumx,sumy,sumz,Nc,GNc,GRc,MNc,Cxyz,x,y,z,dx,dy,dz,r,r2,tmp0,tmp1,tmp2,xx)
+#pragma omp parallel shared(myid,Spe_OpenCore_flag,Spe_Atomic_PCC,Spe_VPS_RV,Spe_VPS_XV,Spe_Num_Mesh_VPS,Spe_PAO_RV,Spe_Atomic_Den,Spe_PAO_XV,Spe_Num_Mesh_PAO,time_per_atom,level_stdout,GridVol,Vxc_Grid,RefVxc_Grid,SpinP_switch,F_Vxc_flag,PCC_switch,dVHart_Grid,F_dVHart_flag,Gxyz,atv,MGridListAtom,CellListAtom,GridListAtom,GridN_Atom,WhatSpecies,M2G,Matomnum) private(Mc_AN,Stime_atom,Etime_atom,Gc_AN,Cwan,sumx,sumy,sumz,Nc,GNc,GRc,MNc,Cxyz,x,y,z,dx,dy,dz,r,r2,tmp0,tmp1,tmp2,xx)
   {
 
-    /* get info. on OpenMP */ 
 
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
+    ForceRange range = Force_Range(Matomnum);
 
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      Gc_AN = M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
+    while (Next_Force_Atom(&range, &Mc_AN, &Gc_AN, &Cwan, &Stime_atom)){
 
       sumx = 0.0;
       sumy = 0.0;
@@ -277,10 +218,7 @@ double Force(double *****H0,
       Gxyz[Gc_AN][18] = -sumy*GridVol;
       Gxyz[Gc_AN][19] = -sumz*GridVol;
 
-      if (2<=level_stdout){
-	printf("<Force>  force(1) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	       myid,Mc_AN,Gc_AN,-sumx*GridVol,-sumy*GridVol,-sumz*GridVol);fflush(stdout);
-      }
+      Report_Force_Term("1", myid, Mc_AN, Gxyz[Gc_AN][17], Gxyz[Gc_AN][18], Gxyz[Gc_AN][19]);
 
       dtime(&Etime_atom);
       time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
@@ -363,537 +301,14 @@ double Force(double *****H0,
     printf("  Force calculation #2\n");fflush(stdout);
   }
 
-#pragma omp parallel shared(time_per_atom,Gxyz,myid,level_stdout,iDM0,CDM0,CntH0,H0,F_Kin_flag,NC_v_eff,v_eff,OLP,Hub_U_occupation,Cnt_switch,F_NL_flag,List_YOUSO,RMI1,Zeeman_NCO_switch,Zeeman_NCS_switch,Constraint_NCS_switch,F_U_flag,Hub_U_switch,SO_switch,SpinP_switch,Spe_Total_CNO,F_G2M,natn,FNAN,WhatSpecies,M2G,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,Gc_AN,Cwan,dEx,dEy,dEz,h_AN,Gh_AN,Mh_AN,Hwan,ian,start_q_AN,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,so,i,j,k,Hx,Hy,Hz,HUx,HUy,HUz,NC_HUx,NC_HUy,NC_HUz,s1,s2,pref,spinmax,spin)
-  {
-
-    /* allocation of arrays */
-
-    Hx = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hx[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hy = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hy[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hy[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hz = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hz[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hz[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	   && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	   && SpinP_switch!=3 ){
-
-      HUx = (double***)malloc(sizeof(double**)*3);
-      for (i=0; i<3; i++){
-	HUx[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	for (j=0; j<List_YOUSO[7]; j++){
-	  HUx[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	}
-      }
-
-      HUy = (double***)malloc(sizeof(double**)*3);
-      for (i=0; i<3; i++){
-	HUy[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	for (j=0; j<List_YOUSO[7]; j++){
-	  HUy[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	}
-      }
-
-      HUz = (double***)malloc(sizeof(double**)*3);
-      for (i=0; i<3; i++){
-	HUz[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	for (j=0; j<List_YOUSO[7]; j++){
-	  HUz[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	}
-      }
-    }
-
-    if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	   && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	   && SpinP_switch==3 ){
-
-      NC_HUx = (dcomplex****)malloc(sizeof(dcomplex***)*2);
-      for (i=0; i<2; i++){
-	NC_HUx[i] = (dcomplex***)malloc(sizeof(dcomplex**)*2);
-	for (j=0; j<2; j++){
-	  NC_HUx[i][j] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    NC_HUx[i][j][k] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-      }
-
-      NC_HUy = (dcomplex****)malloc(sizeof(dcomplex***)*2);
-      for (i=0; i<2; i++){
-	NC_HUy[i] = (dcomplex***)malloc(sizeof(dcomplex**)*2);
-	for (j=0; j<2; j++){
-	  NC_HUy[i][j] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    NC_HUy[i][j][k] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-      }
-
-      NC_HUz = (dcomplex****)malloc(sizeof(dcomplex***)*2);
-      for (i=0; i<2; i++){
-	NC_HUz[i] = (dcomplex***)malloc(sizeof(dcomplex**)*2);
-	for (j=0; j<2; j++){
-	  NC_HUz[i][j] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    NC_HUz[i][j][k] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-      }
-    }
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      Gc_AN = M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-
-      dEx = 0.0;
-      dEy = 0.0;
-      dEz = 0.0;
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Mh_AN = F_G2M[Gh_AN];
-	Hwan = WhatSpecies[Gh_AN];
-	ian = Spe_Total_CNO[Hwan];
-
-	if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
-	 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) )
-	  start_q_AN = 0;
-	else 
-	  start_q_AN = h_AN;
-
-	for (q_AN=start_q_AN; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	  Gq_AN = natn[Gc_AN][q_AN];
-	  Mq_AN = F_G2M[Gq_AN];
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-	  if (0<=kl){
-
-	    for (so=0; so<3; so++){
-	      for (i=0; i<List_YOUSO[7]; i++){
-		for (j=0; j<List_YOUSO[7]; j++){
-		  Hx[so][i][j] = Complex(0.0,0.0);
-		  Hy[so][i][j] = Complex(0.0,0.0);
-		  Hz[so][i][j] = Complex(0.0,0.0);
-		}
-	      }
-	    }
-
-	    /****************************************************
-             Contribution from LDA+U with 'full'treatment for
-             counting the occupation number  
-	    ****************************************************/
-
-	    if ( (Hub_U_switch==1 && F_U_flag==1) || 1<=Constraint_NCS_switch
-               || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1 ){
-
-	      /* full treatment and collinear case */
-
-	      if (Hub_U_occupation==1 && SpinP_switch!=3){
-
-		/* initialize HUx, HUy, and HUz */
-
-		for (so=0; so<3; so++){
-		  for (i=0; i<List_YOUSO[7]; i++){
-		    for (j=0; j<List_YOUSO[7]; j++){
-		      HUx[so][i][j] = 0.0;
-		      HUy[so][i][j] = 0.0;
-		      HUz[so][i][j] = 0.0;
-		    }
-		  }
-		}
-
-		dH_U_full(Mc_AN,h_AN,q_AN,OLP,v_eff,HUx,HUy,HUz);
-
-		/* add the contribution to Hx, Hy, and Hz */
-
-		if (SpinP_switch==0) spinmax = 0;
-		else                 spinmax = 1;
-
-		for (spin=0; spin<=spinmax; spin++){
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-		      Hx[spin][i][j].r += HUx[spin][i][j];
-		      Hy[spin][i][j].r += HUy[spin][i][j];
-		      Hz[spin][i][j].r += HUz[spin][i][j];
-		    }
-		  }
-		}
-	      }
-
-	      /* full treatment and non-collinear case */
-
-	      else if (Hub_U_occupation==1 && SpinP_switch==3){
-
-		/* initialize NC_HUx, NC_HUy, and NC_HUz */
-
-		for (s1=0; s1<2; s1++){
-		  for (s2=0; s2<2; s2++){
-		    for (i=0; i<List_YOUSO[7]; i++){
-		      for (j=0; j<List_YOUSO[7]; j++){
-			NC_HUx[s1][s2][i][j] = Complex(0.0,0.0);
-			NC_HUy[s1][s2][i][j] = Complex(0.0,0.0);
-			NC_HUz[s1][s2][i][j] = Complex(0.0,0.0);
-		      }
-		    }
-		  }
-		}
-
-		dH_U_NC_full(Mc_AN,h_AN,q_AN,OLP,NC_v_eff,NC_HUx,NC_HUy,NC_HUz);
-
-		/******************************************************
-                       add the contribution to Hx, Hy, and Hz
-
-                       Hx[0] 00
-                       Hx[1] 11
-                       Hx[2] 01
-		******************************************************/
-
-		for (i=0; i<ian; i++){
-		  for (j=0; j<jan; j++){
-
-		    Hx[0][i][j].r += NC_HUx[0][0][i][j].r;
-		    Hy[0][i][j].r += NC_HUy[0][0][i][j].r;
-		    Hz[0][i][j].r += NC_HUz[0][0][i][j].r;
-
-		    Hx[1][i][j].r += NC_HUx[1][1][i][j].r;
-		    Hy[1][i][j].r += NC_HUy[1][1][i][j].r;
-		    Hz[1][i][j].r += NC_HUz[1][1][i][j].r;
-
-		    Hx[2][i][j].r += NC_HUx[0][1][i][j].r;
-		    Hy[2][i][j].r += NC_HUy[0][1][i][j].r;
-		    Hz[2][i][j].r += NC_HUz[0][1][i][j].r;
-
-		    Hx[0][i][j].i += NC_HUx[0][0][i][j].i;
-		    Hy[0][i][j].i += NC_HUy[0][0][i][j].i;
-		    Hz[0][i][j].i += NC_HUz[0][0][i][j].i;
-
-		    Hx[1][i][j].i += NC_HUx[1][1][i][j].i;
-		    Hy[1][i][j].i += NC_HUy[1][1][i][j].i;
-		    Hz[1][i][j].i += NC_HUz[1][1][i][j].i;
-
-		    Hx[2][i][j].i += NC_HUx[0][1][i][j].i;
-		    Hy[2][i][j].i += NC_HUy[0][1][i][j].i;
-		    Hz[2][i][j].i += NC_HUz[0][1][i][j].i;
-		  }
-		}
-	      }
-
-	    }
-
-	    /****************************************************
-                               H0 = dKinetic
-	    ****************************************************/
-
-	    if (F_Kin_flag==1){  
-
-	      /* in case of no obital optimization */
-
-	      if (Cnt_switch==0){
-		if (h_AN==0){
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-		      Hx[0][i][j].r += H0[1][Mc_AN][q_AN][i][j];
-		      Hy[0][i][j].r += H0[2][Mc_AN][q_AN][i][j];
-		      Hz[0][i][j].r += H0[3][Mc_AN][q_AN][i][j];
-
-		      Hx[1][i][j].r += H0[1][Mc_AN][q_AN][i][j];
-		      Hy[1][i][j].r += H0[2][Mc_AN][q_AN][i][j];
-		      Hz[1][i][j].r += H0[3][Mc_AN][q_AN][i][j];
-		    }
-		  }
-		} 
-
-		else if (h_AN!=0 && q_AN==0){
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-		      Hx[0][i][j].r += H0[1][Mc_AN][h_AN][j][i];
-		      Hy[0][i][j].r += H0[2][Mc_AN][h_AN][j][i];
-		      Hz[0][i][j].r += H0[3][Mc_AN][h_AN][j][i];
-
-		      Hx[1][i][j].r += H0[1][Mc_AN][h_AN][j][i];
-		      Hy[1][i][j].r += H0[2][Mc_AN][h_AN][j][i];
-		      Hz[1][i][j].r += H0[3][Mc_AN][h_AN][j][i];
-		    }
-		  }
-		}
-	      }
-
-	      /* in case of obital optimization */
-
-	      else{
-
-		if (h_AN==0){
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-
-		      Hx[0][i][j].r += CntH0[1][Mc_AN][q_AN][i][j];
-		      Hy[0][i][j].r += CntH0[2][Mc_AN][q_AN][i][j];
-		      Hz[0][i][j].r += CntH0[3][Mc_AN][q_AN][i][j];
-
-		      Hx[1][i][j].r += CntH0[1][Mc_AN][q_AN][i][j];
-		      Hy[1][i][j].r += CntH0[2][Mc_AN][q_AN][i][j];
-		      Hz[1][i][j].r += CntH0[3][Mc_AN][q_AN][i][j];
-
-		    }
-		  }
-		} 
-
-		else if (h_AN!=0 && q_AN==0){
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-
-		      Hx[0][i][j].r += CntH0[1][Mc_AN][h_AN][j][i];
-		      Hy[0][i][j].r += CntH0[2][Mc_AN][h_AN][j][i];
-		      Hz[0][i][j].r += CntH0[3][Mc_AN][h_AN][j][i];
-
-		      Hx[1][i][j].r += CntH0[1][Mc_AN][h_AN][j][i];
-		      Hy[1][i][j].r += CntH0[2][Mc_AN][h_AN][j][i];
-		      Hz[1][i][j].r += CntH0[3][Mc_AN][h_AN][j][i];
-
-		    }
-		  }
-		}
-	      } 
-
-            } /* if F_Kin_flag */
-
-	    /****************************************************
-                              \sum rho*dH
-	    ****************************************************/
-
-	    /* non-spin polarization */
-
-	    if (SpinP_switch==0){
-
-              if (q_AN==h_AN) pref = 2.0;
-              else            pref = 4.0; 
-
-	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-		  dEx += pref*CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r;
-		  dEy += pref*CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r;
-		  dEz += pref*CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r;
-		}
-	      }
-	    }
-
-	    /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	    else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-		 && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-              if (q_AN==h_AN) pref = 1.0;
-              else            pref = 2.0; 
-
-	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		  dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-		               + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r);
-		  dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-		               + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r);
-		  dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-		               + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r);
-		}
-	      }
-	    }
-
-	    /* spin collinear with spin-orbit coupling */
-
-	    else if ( SpinP_switch==1 && SO_switch==1 ){
-	      printf("Spin-orbit coupling is not supported for collinear DFT calculations.\n");fflush(stdout);
-	      MPI_Finalize();
-	      exit(0);
-	    }
-
-	    /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	    else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-		  || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) ){
-
-	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		  dEx +=   CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-		         - iDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].i
-		         + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r
-		         - iDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].i
-		     + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx[2][i][j].r
-		     - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx[2][i][j].i;
-
-		  dEy +=   CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-		         - iDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].i
-		         + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r
-		         - iDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].i
-		     + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy[2][i][j].r
-		     - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy[2][i][j].i; 
-
-		  dEz +=   CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-		         - iDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].i
-		         + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r
-		         - iDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].i
-		     + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz[2][i][j].r
-		     - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz[2][i][j].i; 
-
-		}
-	      }
-	    }
-
-	  }  /* if (0<=kl) */
-	}  /* q_AN */
-      }  /* h_AN */
-
-      /****************************************************
-                        #2 of Force
-      ****************************************************/
-
-      if (2<=level_stdout){
-	printf("<Force>  force(2) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	       myid,Mc_AN,Gc_AN,dEx,dEy,dEz);fflush(stdout);
-      }
-
-      Gxyz[Gc_AN][17] += dEx;
-      Gxyz[Gc_AN][18] += dEy;
-      Gxyz[Gc_AN][19] += dEz;
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-    /* freeing of arrays */
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hx[i][j]);
-      }
-      free(Hx[i]);
-    }
-    free(Hx);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hy[i][j]);
-      }
-      free(Hy[i]);
-    }
-    free(Hy);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hz[i][j]);
-      }
-      free(Hz[i]);
-    }
-    free(Hz);
-
-    if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	   && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	   && SpinP_switch!=3 ){
-
-      for (i=0; i<3; i++){
-	for (j=0; j<List_YOUSO[7]; j++){
-	  free(HUx[i][j]);
-	}
-	free(HUx[i]);
-      }
-      free(HUx);
-
-      for (i=0; i<3; i++){
-	for (j=0; j<List_YOUSO[7]; j++){
-	  free(HUy[i][j]);
-	}
-	free(HUy[i]);
-      }
-      free(HUy);
-
-      for (i=0; i<3; i++){
-	for (j=0; j<List_YOUSO[7]; j++){
-	  free(HUz[i][j]);
-	}
-	free(HUz[i]);
-      }
-      free(HUz);
-    }
-
-    if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	   && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	   && SpinP_switch==3 ){
-
-      for (i=0; i<2; i++){
-	for (j=0; j<2; j++){
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    free(NC_HUx[i][j][k]);
-	  }
-	  free(NC_HUx[i][j]);
-	}
-	free(NC_HUx[i]);
-      }
-      free(NC_HUx);
-
-      for (i=0; i<2; i++){
-	for (j=0; j<2; j++){
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    free(NC_HUy[i][j][k]);
-	  }
-	  free(NC_HUy[i][j]);
-	}
-	free(NC_HUy[i]);
-      }
-      free(NC_HUy);
-
-      for (i=0; i<2; i++){
-	for (j=0; j<2; j++){
-	  for (k=0; k<List_YOUSO[7]; k++){
-	    free(NC_HUz[i][j][k]);
-	  }
-	  free(NC_HUz[i][j]);
-	}
-	free(NC_HUz[i]);
-      }
-      free(NC_HUz);
-    }
-
-  } /* #pragma omp parallel */
-
+  Kinetic_Derivatives(H0, OLP, density, NULL, myid);
   OpenMX_StopTimer(PROFILE_FORCE_KINETIC, stime, 0);
 
   /****************************************************
                       #3 of Force
 
                dn/dx * (VNA + dVH + Vxc)
-            or 
+            or
                dn/dx * (dVH + Vxc)
   ****************************************************/
 
@@ -924,7 +339,7 @@ double Force(double *****H0,
     Force4();
   }
   else if (ProExpn_VNA==1 && F_VNA_flag==1){
-    VNA_Derivatives(CDM0, NULL);
+    Projector_Derivatives(NEUTRAL_PROJECTOR, density, NULL);
   }
 
   OpenMX_StopTimer(PROFILE_FORCE_VNA, stime, 0);
@@ -941,68 +356,7 @@ double Force(double *****H0,
     printf("  Force calculation #5\n");fflush(stdout);
   }
 
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Fx[Mc_AN] = 0.0;
-    Fy[Mc_AN] = 0.0;
-    Fz[Mc_AN] = 0.0;
-  }
-
-#pragma omp parallel shared(Dis,time_per_atom,Fx,Fy,Fz,CntOLP,OLP,Cnt_switch,EDM,SpinP_switch,Spe_Total_CNO,natn,FNAN,WhatSpecies,M2G,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,Gc_AN,Cwan,h_AN,Gh_AN,Hwan,i,j,dum,dx,dy,dz)
-  {
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      Gc_AN = M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-
-      for (h_AN=1; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	  for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-
-	    if (SpinP_switch==0){
-	      dum = 2.0*EDM[0][Mc_AN][h_AN][i][j];
-	    }
-	    else if (SpinP_switch==1 || SpinP_switch==3){
-	      dum = EDM[0][Mc_AN][h_AN][i][j] + EDM[1][Mc_AN][h_AN][i][j];
-	    }
-
-	    if (Cnt_switch==0){
-
-	      dx = dum*OLP[1][Mc_AN][h_AN][i][j];
-	      dy = dum*OLP[2][Mc_AN][h_AN][i][j];
-	      dz = dum*OLP[3][Mc_AN][h_AN][i][j];
-	    }
-	    else{
-	      dx = dum*CntOLP[1][Mc_AN][h_AN][i][j];
-	      dy = dum*CntOLP[2][Mc_AN][h_AN][i][j];
-	      dz = dum*CntOLP[3][Mc_AN][h_AN][i][j];
-	    } 
-
-	    Fx[Mc_AN] = Fx[Mc_AN] - 2.0*dx;
-	    Fy[Mc_AN] = Fy[Mc_AN] - 2.0*dy;
-	    Fz[Mc_AN] = Fz[Mc_AN] - 2.0*dz;
-
-	  }
-	}
-      }
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-    }
-
-  } /* #pragma omp parallel */
+  Overlap_Derivatives(OLP, EDM, Fx, Fy, Fz, NULL);
 
   OpenMX_StopTimer(PROFILE_FORCE_OVERLAP, stime, 0);
 
@@ -1018,48 +372,21 @@ double Force(double *****H0,
     Gxyz[Gc_AN][18] += Fy[Mc_AN];
     Gxyz[Gc_AN][19] += Fz[Mc_AN];
 
-    if (2<=level_stdout){
-      printf("<Force>  force(5) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-             myid,Mc_AN,Gc_AN,Fx[Mc_AN],Fy[Mc_AN],Fz[Mc_AN]);fflush(stdout);
-    }
+    Report_Force_Term("5", myid, Mc_AN, Fx[Mc_AN], Fy[Mc_AN], Fz[Mc_AN]);
   }
 
   /****************************************************************
-   In case that the dual representation is used for evaluation of 
+   In case that the dual representation is used for evaluation of
    the occupation number in the LDA+U method, the following force
-   term is added.  
+   term is added.
   ****************************************************************/
 
-  if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	 && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	 && SpinP_switch!=3 ){
+  if (needs_local_gradient && SpinP_switch!=3){
 
-    HUx = (double***)malloc(sizeof(double**)*3);
-    for (i=0; i<3; i++){
-      HUx[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	HUx[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-      }
-    }
-
-    HUy = (double***)malloc(sizeof(double**)*3);
-    for (i=0; i<3; i++){
-      HUy[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	HUy[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-      }
-    }
-
-    HUz = (double***)malloc(sizeof(double**)*3);
-    for (i=0; i<3; i++){
-      HUz[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	HUz[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-      }
-    }
+    Allocate_Real_Gradient(&HUx, &HUy, &HUz);
   }
 
-  if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) 
+  if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
         && F_U_flag==1 && Hub_U_occupation==2){
 
     if (MYID_MPI_COMM_WORLD==Host_ID)  printf("  Force calculation for LDA_U with dual\n");fflush(stdout);
@@ -1093,7 +420,7 @@ double Force(double *****H0,
 
 	Gc_AN = M2G[Mc_AN];
 	Cwan = WhatSpecies[Gc_AN];
- 
+
 	for (spin=0; spin<=spinmax; spin++){
 
 	  for (h_AN=1; h_AN<=FNAN[Gc_AN]; h_AN++){
@@ -1109,9 +436,9 @@ double Force(double *****H0,
 	      for (i=0; i<Spe_Total_NO[Cwan]; i++){
 		for (j=0; j<Spe_Total_NO[Hwan]; j++){
 
-		  tmp1 = 0.0; 
-		  tmp2 = 0.0; 
-		  tmp3 = 0.0; 
+                  tmp1 = 0.0;
+                  tmp2 = 0.0;
+                  tmp3 = 0.0;
 
 		  for (k=0; k<Spe_Total_NO[Cwan]; k++){
 		    tmp1 += v_eff[spin][Mc_AN][i][k]*OLP[1][Mc_AN][h_AN][k][j];
@@ -1145,9 +472,9 @@ double Force(double *****H0,
 	      for (i=0; i<Spe_Total_NO[Cwan]; i++){
 		for (j=0; j<Spe_Total_NO[Hwan]; j++){
 
-		  tmp1 = 0.0; 
-		  tmp2 = 0.0; 
-		  tmp3 = 0.0; 
+                  tmp1 = 0.0;
+                  tmp2 = 0.0;
+                  tmp3 = 0.0;
 
 		  for (k=0; k<Spe_Total_NO[Cwan]; k++){
 		    tmp1 += v_eff[spin][Mc_AN][i][k]*OLP[1][Mc_AN][h_AN][k][j];
@@ -1172,15 +499,15 @@ double Force(double *****H0,
 	      for (al=0; al<Spe_Total_CNO[Cwan]; al++){
 		for (be=0; be<Spe_Total_CNO[Hwan]; be++){
 
-		  tmp1 = 0.0; 
-		  tmp2 = 0.0; 
-		  tmp3 = 0.0; 
+                  tmp1 = 0.0;
+                  tmp2 = 0.0;
+                  tmp3 = 0.0;
 
 		  for (p=0; p<Spe_Specified_Num[Cwan][al]; p++){
 		    p0 = Spe_Trans_Orbital[Cwan][al][p];
 		    for (q=0; q<Spe_Specified_Num[Hwan][be]; q++){
 		      q0 = Spe_Trans_Orbital[Hwan][be][q];
-		      tmp0 = CntCoes[Mc_AN][al][p]*CntCoes[Mh_AN][be][q]; 
+                      tmp0 = CntCoes[Mc_AN][al][p]*CntCoes[Mh_AN][be][q];
 		      tmp1 += tmp0*HUx[0][p0][q0];
 		      tmp2 += tmp0*HUy[0][p0][q0];
 		      tmp3 += tmp0*HUz[0][p0][q0];
@@ -1204,7 +531,7 @@ double Force(double *****H0,
 
 	dtime(&Etime_atom);
 	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-      } 
+      }
 
     }
 
@@ -1234,13 +561,13 @@ double Force(double *****H0,
 	  for (i=0; i<Spe_Total_NO[Cwan]; i++){
 	    for (j=0; j<Spe_Total_NO[Hwan]; j++){
 
-	      Re00x = 0.0;  Re00y = 0.0;   Re00z = 0.0; 
-	      Re11x = 0.0;  Re11y = 0.0;   Re11z = 0.0; 
-	      Re01x = 0.0;  Re01y = 0.0;   Re01z = 0.0; 
+              Re00x = 0.0;  Re00y = 0.0;   Re00z = 0.0;
+              Re11x = 0.0;  Re11y = 0.0;   Re11z = 0.0;
+              Re01x = 0.0;  Re01y = 0.0;   Re01z = 0.0;
 
-	      Im00x = 0.0;  Im00y = 0.0;   Im00z = 0.0; 
-	      Im11x = 0.0;  Im11y = 0.0;   Im11z = 0.0; 
-	      Im01x = 0.0;  Im01y = 0.0;   Im01z = 0.0; 
+              Im00x = 0.0;  Im00y = 0.0;   Im00z = 0.0;
+              Im11x = 0.0;  Im11y = 0.0;   Im11z = 0.0;
+              Im01x = 0.0;  Im01y = 0.0;   Im01z = 0.0;
 
 	      for (k=0; k<Spe_Total_NO[Cwan]; k++){
 
@@ -1303,33 +630,33 @@ double Force(double *****H0,
                   + 2.0*Re01x*CDM0[2][Mc_AN][h_AN][i][j]
                   -     Im00x*iDM0[0][Mc_AN][h_AN][i][j]
                   -     Im11x*iDM0[1][Mc_AN][h_AN][i][j]
-	  	  - 2.0*Im01x*CDM0[3][Mc_AN][h_AN][i][j];
+                  - 2.0*Im01x*CDM0[3][Mc_AN][h_AN][i][j];
 
 	      dy =      Re00y*CDM0[0][Mc_AN][h_AN][i][j]
                   +     Re11y*CDM0[1][Mc_AN][h_AN][i][j]
                   + 2.0*Re01y*CDM0[2][Mc_AN][h_AN][i][j]
                   -     Im00y*iDM0[0][Mc_AN][h_AN][i][j]
                   -     Im11y*iDM0[1][Mc_AN][h_AN][i][j]
-	  	  - 2.0*Im01y*CDM0[3][Mc_AN][h_AN][i][j];
+                  - 2.0*Im01y*CDM0[3][Mc_AN][h_AN][i][j];
 
 	      dz =      Re00z*CDM0[0][Mc_AN][h_AN][i][j]
                   +     Re11z*CDM0[1][Mc_AN][h_AN][i][j]
                   + 2.0*Re01z*CDM0[2][Mc_AN][h_AN][i][j]
                   -     Im00z*iDM0[0][Mc_AN][h_AN][i][j]
                   -     Im11z*iDM0[1][Mc_AN][h_AN][i][j]
-	  	  - 2.0*Im01z*CDM0[3][Mc_AN][h_AN][i][j];
+                  - 2.0*Im01z*CDM0[3][Mc_AN][h_AN][i][j];
 
 	      Fx[Mc_AN] += 0.5*dx;
 	      Fy[Mc_AN] += 0.5*dy;
 	      Fz[Mc_AN] += 0.5*dz;
 
-	      Re00x = 0.0;  Re00y = 0.0;   Re00z = 0.0; 
-	      Re11x = 0.0;  Re11y = 0.0;   Re11z = 0.0; 
-	      Re01x = 0.0;  Re01y = 0.0;   Re01z = 0.0; 
+              Re00x = 0.0;  Re00y = 0.0;   Re00z = 0.0;
+              Re11x = 0.0;  Re11y = 0.0;   Re11z = 0.0;
+              Re01x = 0.0;  Re01y = 0.0;   Re01z = 0.0;
 
-	      Im00x = 0.0;  Im00y = 0.0;   Im00z = 0.0; 
-	      Im11x = 0.0;  Im11y = 0.0;   Im11z = 0.0; 
-	      Im01x = 0.0;  Im01y = 0.0;   Im01z = 0.0; 
+              Im00x = 0.0;  Im00y = 0.0;   Im00z = 0.0;
+              Im11x = 0.0;  Im11y = 0.0;   Im11z = 0.0;
+              Im01x = 0.0;  Im01y = 0.0;   Im01z = 0.0;
 
 	      for (k=0; k<Spe_Total_NO[Hwan]; k++){
 
@@ -1392,33 +719,33 @@ double Force(double *****H0,
                   + 2.0*Re01x*CDM0[2][Mh_AN][kl][j][i]
                   -     Im00x*iDM0[0][Mh_AN][kl][j][i]
                   -     Im11x*iDM0[1][Mh_AN][kl][j][i]
-	  	  - 2.0*Im01x*CDM0[3][Mh_AN][kl][j][i];
+                  - 2.0*Im01x*CDM0[3][Mh_AN][kl][j][i];
 
 	      dy =      Re00y*CDM0[0][Mh_AN][kl][j][i]
                   +     Re11y*CDM0[1][Mh_AN][kl][j][i]
                   + 2.0*Re01y*CDM0[2][Mh_AN][kl][j][i]
                   -     Im00y*iDM0[0][Mh_AN][kl][j][i]
                   -     Im11y*iDM0[1][Mh_AN][kl][j][i]
-	  	  - 2.0*Im01y*CDM0[3][Mh_AN][kl][j][i];
+                  - 2.0*Im01y*CDM0[3][Mh_AN][kl][j][i];
 
 	      dz =      Re00z*CDM0[0][Mh_AN][kl][j][i]
                   +     Re11z*CDM0[1][Mh_AN][kl][j][i]
                   + 2.0*Re01z*CDM0[2][Mh_AN][kl][j][i]
                   -     Im00z*iDM0[0][Mh_AN][kl][j][i]
                   -     Im11z*iDM0[1][Mh_AN][kl][j][i]
-	  	  - 2.0*Im01z*CDM0[3][Mh_AN][kl][j][i];
+                  - 2.0*Im01z*CDM0[3][Mh_AN][kl][j][i];
 
 	      Fx[Mc_AN] += 0.5*dx;
 	      Fy[Mc_AN] += 0.5*dy;
 	      Fz[Mc_AN] += 0.5*dz;
-               
+
 	    }
 	  }
 	}
 
 	dtime(&Etime_atom);
 	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-      } 
+      }
     }
 
     /****************************************************
@@ -1433,13 +760,10 @@ double Force(double *****H0,
       Gxyz[Gc_AN][18] += Fy[Mc_AN];
       Gxyz[Gc_AN][19] += Fz[Mc_AN];
 
-      if (2<=level_stdout){
-	printf("<Force>  force(LDA_U_dual) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	       myid,Mc_AN,Gc_AN,Fx[Mc_AN],Fy[Mc_AN],Fz[Mc_AN]);fflush(stdout);
-      }
+      Report_Force_Term("LDA_U_dual", myid, Mc_AN, Fx[Mc_AN], Fy[Mc_AN], Fz[Mc_AN]);
     }
 
-  } /* if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) 
+  } /* if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
        && F_U_flag==1 && Hub_U_occupation==2) */
 
   /****************************************************
@@ -1447,17 +771,17 @@ double Force(double *****H0,
   ****************************************************/
 
   stime = OpenMX_StartTimer(0);
-  Force_HNL(CDM0, iDM0);
+  Projector_Derivatives(NONLOCAL_PROJECTOR, density, NULL);
   OpenMX_StopTimer(PROFILE_FORCE_NONLOCAL, stime, 0);
 
   /****************************************************
-        Force arising from the penalty functional 
-        to create a core hole 
+        Force arising from the penalty functional
+        to create a core hole
   ****************************************************/
 
   if (core_hole_state_flag==1){
     stime = OpenMX_StartTimer(0);
-    Force_CoreHole(CDM0, iDM0);
+    Projector_Derivatives(CORE_PROJECTOR, density, NULL);
     OpenMX_StopTimer(PROFILE_FORCE_COREHOLE, stime, 0);
   }
 
@@ -1465,38 +789,12 @@ double Force(double *****H0,
    freeing of arrays:
   ****************************************************/
 
-  if (   (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-	 && (Hub_U_occupation==1 || Hub_U_occupation==2)
-	 && SpinP_switch!=3 ){
+  if (needs_local_gradient && SpinP_switch!=3){
 
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(HUx[i][j]);
-      }
-      free(HUx[i]);
-    }
-    free(HUx);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(HUy[i][j]);
-      }
-      free(HUy[i]);
-    }
-    free(HUy);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(HUz[i][j]);
-      }
-      free(HUz[i]);
-    }
-    free(HUz);
+    Free_Real_Orbitals(HUx);
   }
 
   free(Fx);
-  free(Fy);
-  free(Fz);
 
   Free_Force_Density(density);
 
@@ -1532,13 +830,13 @@ void Force4()
   **********************************************************/
 
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    
+
     Gc_AN = M2G[Mc_AN];
     Cwan = WhatSpecies[Gc_AN];
     NO0 = Spe_Total_CNO[Cwan];
 
     /***********************************
-                 summation 
+                 summation
     ***********************************/
 
     sumx = 0.0;
@@ -1547,7 +845,7 @@ void Force4()
 
     for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
 
-      GNc = GridListAtom[Mc_AN][Nc]; 
+      GNc = GridListAtom[Mc_AN][Nc];
       GRc = CellListAtom[Mc_AN][Nc];
       MNc = MGridListAtom[Mc_AN][Nc];
 
@@ -1585,12 +883,6 @@ void Force4()
     Gxyz[Gc_AN][18] += sumy*GridVol;
     Gxyz[Gc_AN][19] += sumz*GridVol;
 
-    /*
-    if (2<=level_stdout){
-      printf("<Force>  force(4) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-              myid,Mc_AN,Gc_AN,sumx*GridVol,sumy*GridVol,sumz*GridVol);fflush(stdout);
-    }
-    */
 
   }
 }
@@ -1599,3970 +891,7 @@ void Force4()
 
 
 
-void Force_HNL(double *****CDM0, double *****iDM0)
-{
-  /****************************************************
-                  Force arising from HNL
-  ****************************************************/
-
-  int Mc_AN,Gc_AN,Cwan,i,j,h_AN,q_AN,Mq_AN,start_q_AN;
-  int jan,kl,km,kl1,Qwan,Gq_AN,Gh_AN,Mh_AN,Hwan,ian;
-  int l1,l2,l3,l,LL,Mul1,tno0,ncp,so;
-  int tno1,tno2,size1,size2,n,kk,num,po,po1,po2;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  int **S_array,**R_array;
-  int S_comm_flag,R_comm_flag;
-  int SA_num,q,Sc_AN,GSc_AN,smul;
-  int Sc_wan,Sh_AN,GSh_AN,Sh_wan;
-  int Sh_AN2,fan,jg,j0,jg0,Mj_AN0;
-  int Original_Mc_AN;
-
-  double rcutA,rcutB,rcut;
-  double dEx,dEy,dEz,ene,pref;
-  double Stime_atom, Etime_atom;
-  dcomplex ***Hx,***Hy,***Hz;
-  dcomplex ***Hx0,***Hy0,***Hz0;
-  dcomplex ***Hx1,***Hy1,***Hz1;
-  int *Snd_DS_NL_Size,*Rcv_DS_NL_Size;  
-  int *Indicator;
-  double *tmp_array;
-  double *tmp_array2;
-
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop,ODNloop;
-  int *OneD2h_AN,*OneD2q_AN;
-  double *dEx_threads;
-  double *dEy_threads;
-  double *dEz_threads;
-  double stime,etime;
-  double stime1,etime1;
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  dtime(&stime);
-
-  /****************************
-       allocation of arrays 
-  *****************************/
-
-  Indicator = (int*)malloc(sizeof(int)*numprocs);
-
-  S_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    S_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  R_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    R_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  Snd_DS_NL_Size = (int*)malloc(sizeof(int)*numprocs);
-  Rcv_DS_NL_Size = (int*)malloc(sizeof(int)*numprocs);
-
-  /* initialize the temporal array storing the force contribution */
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = F_M2G[Mc_AN];
-    Gxyz[Gc_AN][41] = 0.0;
-    Gxyz[Gc_AN][42] = 0.0;
-    Gxyz[Gc_AN][43] = 0.0;
-  }
-
-  /*************************************************************
-                    contraction of DS_NL
-     Note: DS_NL is overwritten by CntDS_NL in Cont_Matrix1().
-  *************************************************************/
-
-  if (Cnt_switch==1){
-    for (so=0; so<(SO_switch+1); so++){
-      Cont_Matrix1(DS_NL[so][0],CntDS_NL[so][0]);
-      Cont_Matrix1(DS_NL[so][1],CntDS_NL[so][1]);
-      Cont_Matrix1(DS_NL[so][2],CntDS_NL[so][2]);
-      Cont_Matrix1(DS_NL[so][3],CntDS_NL[so][3]);
-    }
-  }
-
-  /*****************************************}********************** 
-      THE FIRST CASE:
-      In case of I=i or I=j 
-      for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-  ****************************************************************/
-
-  /*******************************************************
-   *******************************************************
-       multiplying overlap integrals WITH COMMUNICATION
-
-       In case of I=i or I=j 
-       for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-   *******************************************************
-   *******************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  dtime(&stime);
-
-  Hx0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hx0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hx0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hy0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hy0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hy0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hz0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hz0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hz0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hx1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hx1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hx1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hy1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hy1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hy1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hz1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hz1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hz1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  for (ID=0; ID<numprocs; ID++){
-    F_Snd_Num_WK[ID] = 0;
-    F_Rcv_Num_WK[ID] = 0;
-  }
-
-  do {
-
-    /***********************************                                                            
-            set the size of data                                                                      
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /* find the data size to send the block data */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_NO[Cwan];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Hwan];
-	  size1 += (VPS_j_dependency[Hwan]+1)*tno1*tno2;
-	}
-
-	Snd_DS_NL_Size[IDS] = size1;
-	MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-      }
-      else{
-	Snd_DS_NL_Size[IDS] = 0;
-      }
-
-      /* receiving of the size of the data */
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-	MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	Rcv_DS_NL_Size[IDR] = size2;
-      }
-      else{
-	Rcv_DS_NL_Size[IDR] = 0;
-      }
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) )  MPI_Wait(&request,&stat);
-
-    } /* ID */
-
-    /***********************************
-               data transfer
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /******************************
-            sending of the data 
-      ******************************/
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = Snd_DS_NL_Size[IDS];
-
-	/* allocation of the array */
-
-	tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	/* multidimentional array to the vector array */
-
-	num = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN]; 
-	tno1 = Spe_Total_NO[Cwan];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];        
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Hwan];
-
-	  for (so=0; so<=VPS_j_dependency[Hwan]; so++){
-	    for (i=0; i<tno1; i++){
-	      for (j=0; j<tno2; j++){
-		tmp_array[num] = DS_NL[so][0][Mc_AN][h_AN][i][j];
-		num++;
-	      } 
-	    } 
-	  }
-	}
-
-	MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-      }
-
-      /******************************
-        receiving of the block data
-      ******************************/
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-        
-	size2 = Rcv_DS_NL_Size[IDR];
-	tmp_array2 = (double*)malloc(sizeof(double)*size2);
-	MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-	/* store */
-
-	num = 0;
-	n = F_Rcv_Num_WK[IDR];
-	Original_Mc_AN = F_TopMAN[IDR] + n;
-
-	Gc_AN = Rcv_GAN[IDR][n];
-	Cwan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_NO[Cwan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Hwan];
-
-	  for (so=0; so<=VPS_j_dependency[Hwan]; so++){
-	    for (i=0; i<tno1; i++){
-	      for (j=0; j<tno2; j++){
-		DS_NL[so][0][Matomnum+1][h_AN][i][j] = tmp_array2[num];
-		num++;
-	      }
-	    }
-	  }
-	}
-
-	/* free tmp_array2 */
-	free(tmp_array2);
-
-	/*****************************************************************
-                           multiplying overlap integrals
-	*****************************************************************/
-
-	for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-	  dtime(&Stime_atom);
-
-	  dEx = 0.0; 
-	  dEy = 0.0; 
-	  dEz = 0.0; 
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  fan = FNAN[Gc_AN];
-
-	  h_AN = 0;
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Mh_AN = F_G2M[Gh_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  ian = Spe_Total_CNO[Hwan];
-
-	  n = F_Rcv_Num_WK[IDR];
-	  jg = Rcv_GAN[IDR][n];
-
-	  for (j0=0; j0<=fan; j0++){
-
-	    jg0 = natn[Gc_AN][j0];
-	    Mj_AN0 = F_G2M[jg0];
-
-	    po2 = 0;
-	    if (Original_Mc_AN==Mj_AN0){
-	      po2 = 1;
-	      q_AN = j0;
-	    }
-
-	    if (po2==1){
-
-	      Gq_AN = natn[Gc_AN][q_AN];
-	      Mq_AN = F_G2M[Gq_AN];
-	      Qwan = WhatSpecies[Gq_AN];
-	      jan = Spe_Total_CNO[Qwan];
-	      kl = RMI1[Mc_AN][h_AN][q_AN];
-
- 	      dHNL(0,Mc_AN,h_AN,q_AN,DS_NL,Hx0,Hy0,Hz0);
-
-	      /* contribution of force = Trace(CDM0*dH) */
-	      /* spin non-polarization */
-
-	      if (SpinP_switch==0){
-
-                if (q_AN==h_AN) pref = 2.0;
-                else            pref = 4.0; 
-
-		for (i=0; i<ian; i++){
-		  for (j=0; j<jan; j++){
-
-		    dEx += pref*CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r;
-		    dEy += pref*CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r;
-		    dEz += pref*CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r;
-		  }
-		}
-	      }
-
-	      /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	      else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-		   && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-		if (q_AN==h_AN) pref = 1.0;
-		else            pref = 2.0; 
-
-		for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		  for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		    dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			         + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r);
-		    dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-				 + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r);
-		    dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-				 + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r);
-		  }
-		}
-	      }
-
-	      /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	      else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-                     || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-                if (q_AN==h_AN){
-
-		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		      dEx +=
-			  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
-
-		      dEz +=  
-			  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i; 
-
-		    }
-		  }
-		}
-
-                else {
-
-		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
-		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
-
-		      dEx += 
-			  CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
-
-		      dEz +=
-			  CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hz0[2][i][j].i;
-
-		    } /* j */
-		  } /* i */
-
-		  dHNL(0,Mc_AN,q_AN,h_AN,DS_NL,Hx1,Hy1,Hz1);
-		  kl1 = RMI1[Mc_AN][q_AN][h_AN];
-
-		  for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
-		    for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
-
-		      dEx += 
-			  CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
-
-		      dEz +=
-			  CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hz1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hz1[2][i][j].i;
-
-		    } /* j */
-		  } /* i */
-
-                }
-	      }
-
-	    } /* if (po2==1) */
-	  } /* j0 */             
-
-	  /* force from #4B */
-
-	  Gxyz[Gc_AN][41] += dEx;
-	  Gxyz[Gc_AN][42] += dEy;
-	  Gxyz[Gc_AN][43] += dEz;
-
-	  /* timing */
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-	} /* Mc_AN */
-
-	  /********************************************
-            increment of F_Rcv_Num_WK[IDR] 
-	  ********************************************/
-
-	F_Rcv_Num_WK[IDR]++;
-
-      } /* if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) {
-
-	MPI_Wait(&request,&stat);
-	free(tmp_array);  /* freeing of array */
-
-	/********************************************
-             increment of F_Snd_Num_WK[IDS]
-	********************************************/
-
-	F_Snd_Num_WK[IDS]++;
-      } 
-
-    } /* ID */
-
-    /*****************************************************
-      check whether all the communications have finished
-    *****************************************************/
-
-    po = 0;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) po += F_Snd_Num[IDS]-F_Snd_Num_WK[IDS];
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ) po += F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR];
-    }
-
-  } while (po!=0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hx0[i][j]);
-    }
-    free(Hx0[i]);
-  }
-  free(Hx0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hy0[i][j]);
-    }
-    free(Hy0[i]);
-  }
-  free(Hy0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hz0[i][j]);
-    }
-    free(Hz0[i]);
-  }
-  free(Hz0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hx1[i][j]);
-    }
-    free(Hx1[i]);
-  }
-  free(Hx1);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hy1[i][j]);
-    }
-    free(Hy1[i]);
-  }
-  free(Hy1);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hz1[i][j]);
-    }
-    free(Hz1[i]);
-  }
-  free(Hz1);
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part1 of force_NL=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HNL1) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-  }
-
-  /*******************************************************
-   *******************************************************
-     THE FIRST CASE:
-     multiplying overlap integrals WITHOUT COMMUNICATION
-
-     In case of I=i or I=j 
-     for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-   *******************************************************
-   *******************************************************/
-
-  dtime(&stime);
-
-#pragma omp parallel shared(time_per_atom,Gxyz,CDM0,SpinP_switch,SO_switch,Hub_U_switch,F_U_flag,Constraint_NCS_switch,Zeeman_NCS_switch,Zeeman_NCO_switch,DS_NL,RMI1,FNAN,Spe_Total_CNO,WhatSpecies,F_G2M,natn,M2G,Matomnum,List_YOUSO,F_NL_flag) private(Hx0,Hy0,Hz0,Hx1,Hy1,Hz1,OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,dEx,dEy,dEz,Gc_AN,h_AN,Gh_AN,Mh_AN,Hwan,ian,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,kl1,i,j,kk,pref)
-  {
-
-    /* allocation of array */
-
-    Hx0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hx0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hy0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hy0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hy0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hz0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hz0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hz0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hx1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hx1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hy1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hy1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hy1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hz1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hz1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hz1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      dEx = 0.0; 
-      dEy = 0.0; 
-      dEz = 0.0; 
-
-      Gc_AN = M2G[Mc_AN];
-      h_AN = 0;
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      ian = Spe_Total_CNO[Hwan];
-
-      for (q_AN=0; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	Gq_AN = natn[Gc_AN][q_AN];
-	Mq_AN = F_G2M[Gq_AN];
-
-	if (Mq_AN<=Matomnum){
-
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-          dHNL(0,Mc_AN,h_AN,q_AN,DS_NL,Hx0,Hy0,Hz0);
-
-	  if (SpinP_switch==0){
-
-            if (q_AN==h_AN) pref = 2.0;
-            else            pref = 4.0; 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-
-		dEx += pref*CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r;
-		dEy += pref*CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r;
-		dEz += pref*CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r;
-	      }
-	    }
-	  }
-
-          /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	  else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-	        && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-	    if (q_AN==h_AN) pref = 1.0;
-	    else            pref = 2.0; 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-
-		dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r);
-		dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r);
-		dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r);
-	      }
-	    }
-	  }
-
-	  /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	  else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-		|| 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-            if (q_AN==h_AN){
-
-	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		  dEx += 
-                      CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
-		- 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz0[2][i][j].r
-		- 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i;
-
-		}
-	      }
-            }
-
-            else{
-
-              for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
-
-		  dEx += 
-                      CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hz0[2][i][j].i;
-
-		} /* j */
-	      } /* i */
-
-              dHNL(0,Mc_AN,q_AN,h_AN,DS_NL,Hx1,Hy1,Hz1);
-
-       	      kl1 = RMI1[Mc_AN][q_AN][h_AN];
-	      for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
-		for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
-
-		  dEx += 
-		      CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].i
-		+ 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
-		- 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
-	        + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-	        - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].i
-	        + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hz1[2][i][j].r
-		- 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hz1[2][i][j].i;
-
-		} /* j */
-	      } /* i */
-
-	    } 
-	  }
-	}
-      }
-
-      /* force from #4B */
-
-      if (F_NL_flag==1){
-        Gxyz[Gc_AN][41] += dEx;
-        Gxyz[Gc_AN][42] += dEy;
-        Gxyz[Gc_AN][43] += dEz;
-      }
-
-      /* timing */
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-    /* freeing of array */
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hx0[i][j]);
-      }
-      free(Hx0[i]);
-    }
-    free(Hx0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hy0[i][j]);
-      }
-      free(Hy0[i]);
-    }
-    free(Hy0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hz0[i][j]);
-      }
-      free(Hz0[i]);
-    }
-    free(Hz0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hx1[i][j]);
-      }
-      free(Hx1[i]);
-    }
-    free(Hx1);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hy1[i][j]);
-      }
-      free(Hy1[i]);
-    }
-    free(Hy1);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hz1[i][j]);
-      }
-      free(Hz1[i]);
-    }
-    free(Hz1);
-
-  } /* #pragma omp parallel */
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part2 of force_NL=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HNL2) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-  }
-
-  /*************************************************************
-     THE SECOND CASE:
-     In case of I=k with I!=i and I!=j
-     d [ \sum_k <i|k>ek<k|j> ]/dRI  
-  *************************************************************/
-
-  /************************************************************ 
-     MPI communication of DS_NL whose basis part is not located 
-     on own site but projector part is located on own site. 
-  ************************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  dtime(&stime);
-
-  for (ID=0; ID<numprocs; ID++) Indicator[ID] = 0;
-
-  for (Mc_AN=1; Mc_AN<=Max_Matomnum; Mc_AN++){
-
-    if (Mc_AN<=Matomnum)  Gc_AN = M2G[Mc_AN];
-    else                  Gc_AN = 0;
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      i = Indicator[IDS]; 
-      po = 0;
-
-      Gh_AN = Pro_Snd_GAtom[IDS][i]; 
-
-      if (Gh_AN!=0){
-
-	/* find the range with the same global atomic number */
-
-	do {
-
-	  i++;
-	  if (Gh_AN!=Pro_Snd_GAtom[IDS][i]) po = 1;
-	} while(po==0);
-
-	i--;
-	SA_num = i - Indicator[IDS] + 1;
-
-	/* find the data size to send the block data */
-
-	size1 = 0;
-	for (q=Indicator[IDS]; q<=(Indicator[IDS]+SA_num-1); q++){
-
-	  Sc_AN = Pro_Snd_MAtom[IDS][q]; 
-	  GSc_AN = F_M2G[Sc_AN];
-	  Sc_wan = WhatSpecies[GSc_AN];
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  Sh_AN = Pro_Snd_LAtom[IDS][q]; 
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Sh_wan];
-          smul = (VPS_j_dependency[Sh_wan]+1);
-
-	  size1 += smul*4*tno1*tno2;
-	  size1 += 3;
-	}
-
-      } /* if (Gh_AN!=0) */
-
-      else {
-	SA_num = 0;
-	size1 = 0;
-      }
-        
-      S_array[IDS][0] = Gh_AN;
-      S_array[IDS][1] = SA_num;
-      S_array[IDS][2] = size1;
-
-      if (ID!=0){
-	MPI_Isend(&S_array[IDS][0], 3, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-	MPI_Recv( &R_array[IDR][0], 3, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	MPI_Wait(&request,&stat);
-      }
-      else {
-	R_array[myid][0] = S_array[myid][0];
-	R_array[myid][1] = S_array[myid][1];
-	R_array[myid][2] = S_array[myid][2];
-      }
-
-      if (R_array[IDR][0]==Gc_AN) R_comm_flag = 1;
-      else                        R_comm_flag = 0;
-
-      if (ID!=0){
-	MPI_Isend(&R_comm_flag, 1, MPI_INT, IDR, tag, mpi_comm_level1, &request);
-	MPI_Recv( &S_comm_flag, 1, MPI_INT, IDS, tag, mpi_comm_level1, &stat);
-	MPI_Wait(&request,&stat);
-      }
-      else{
-	S_comm_flag = R_comm_flag;
-      }
-
-      /*****************************************
-                    send the data
-      *****************************************/
-        
-      /* if (S_comm_flag==1) then, send data to IDS */
-         
-      if (S_comm_flag==1){
-
-	/* allocate tmp_array */
-
-	tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	/* multidimentional array to vector array */
-
-	num = 0;
-
-	for (q=Indicator[IDS]; q<=(Indicator[IDS]+SA_num-1); q++){
-
-	  Sc_AN = Pro_Snd_MAtom[IDS][q]; 
-	  GSc_AN = F_M2G[Sc_AN];
-	  Sc_wan = WhatSpecies[GSc_AN];
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  Sh_AN = Pro_Snd_LAtom[IDS][q]; 
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Sh_wan];
-	  Sh_AN2 = Pro_Snd_LAtom2[IDS][q]; 
-
-	  tmp_array[num] = (double)Sc_AN;  num++;
-	  tmp_array[num] = (double)Sh_AN;  num++; 
-	  tmp_array[num] = (double)Sh_AN2; num++; 
-
-	  for (so=0; so<=VPS_j_dependency[Sh_wan]; so++){
-	    for (kk=0; kk<=3; kk++){
-	      for (i=0; i<tno1; i++){
-		for (j=0; j<tno2; j++){
-		  tmp_array[num] = DS_NL[so][kk][Sc_AN][Sh_AN][i][j];
-		  num++;
-		}
-	      }
-	    }
-	  }
-	}
-
-	if (ID!=0){
-	  MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-	}
-
-	/* update Indicator[IDS] */
-
-	Indicator[IDS] += SA_num;
-
-      } /* if (S_comm_flag==1) */ 
-
-      /*****************************************
-                   receive the data
-      *****************************************/
-
-      /* if (R_comm_flag==1) then, receive the data from IDR */
-
-      if (R_comm_flag==1){
-
-	size2 = R_array[IDR][2]; 
-	tmp_array2 = (double*)malloc(sizeof(double)*size2);
-
-	if (ID!=0){
-	  MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-	}
-	else{
-	  for (i=0; i<size2; i++) tmp_array2[i] = tmp_array[i];
-	}
-
-	/* store */
-
-	num = 0;
-
-	for (n=0; n<R_array[IDR][1]; n++){
-            
-	  Sc_AN  = (int)tmp_array2[num]; num++;
-	  Sh_AN  = (int)tmp_array2[num]; num++;
-	  Sh_AN2 = (int)tmp_array2[num]; num++;
-
-	  GSc_AN = natn[Gc_AN][Sh_AN2]; 
-	  Sc_wan = WhatSpecies[GSc_AN]; 
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_VPS_Pro[Sh_wan];
-
-	  for (so=0; so<=VPS_j_dependency[Sh_wan]; so++){
-	    for (kk=0; kk<=3; kk++){
-	      for (i=0; i<tno1; i++){
-		for (j=0; j<tno2; j++){
-		  DS_NL[so][kk][Matomnum+1][Sh_AN2][i][j] = tmp_array2[num];
-		  num++;
-		}
-	      }
-	    }
-	  }
-	}
-      
-	/* free tmp_array2 */
-	free(tmp_array2);
- 
-      } /* if (R_comm_flag==1) */
-
-      if (S_comm_flag==1){
-	if (ID!=0) MPI_Wait(&request,&stat);
-	free(tmp_array);  /* freeing of array */
-      }
-      
-    } /* ID */
-
-    if (Mc_AN<=Matomnum){ 
-
-      /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-      {
-	Nthrds0 = omp_get_num_threads();
-      }
-
-      /* allocation of arrays */
-      dEx_threads = (double*)malloc(sizeof(double)*Nthrds0);
-      dEy_threads = (double*)malloc(sizeof(double)*Nthrds0);
-      dEz_threads = (double*)malloc(sizeof(double)*Nthrds0);
-
-      for (Nloop=0; Nloop<Nthrds0; Nloop++){
-	dEx_threads[Nloop] = 0.0;
-	dEy_threads[Nloop] = 0.0;
-	dEz_threads[Nloop] = 0.0;
-      }
-
-      /* one-dimensionalize the h_AN and q_AN loops */ 
-
-      OneD2h_AN = (int*)malloc(sizeof(int)*(FNAN[Gc_AN]+1)*(FNAN[Gc_AN]+2));
-      OneD2q_AN = (int*)malloc(sizeof(int)*(FNAN[Gc_AN]+1)*(FNAN[Gc_AN]+2));
-
-      ODNloop = 0;
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
-	 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) 
-         || (Solver==5 || Solver==8 || Solver==11) )
-	  start_q_AN = 0;
-	else
-	  start_q_AN = h_AN;
-
-	for (q_AN=start_q_AN; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-	  if (0<=kl){
-	    OneD2h_AN[ODNloop] = h_AN;
-	    OneD2q_AN[ODNloop] = q_AN; 
-	    ODNloop++;      
-	  }
-	}
-      }
-
-#pragma omp parallel shared(ODNloop,OneD2h_AN,OneD2q_AN,Mc_AN,Gc_AN,dEx_threads,dEy_threads,dEz_threads,CDM0,SpinP_switch,SO_switch,Hub_U_switch,Constraint_NCS_switch,Zeeman_NCS_switch,Zeeman_NCO_switch,DS_NL,RMI1,Spe_Total_CNO,WhatSpecies,F_G2M,natn,FNAN,List_YOUSO,Solver,F_NL_flag,F_U_flag) private(OMPID,Nthrds,Nprocs,Hx,Hy,Hz,i,j,h_AN,Gh_AN,Mh_AN,Hwan,ian,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,km,Nloop,pref)
-      {
-          
-	/* allocation of arrays */
-
-	Hx = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hx[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hx[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	Hy = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hy[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hy[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	Hz = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hz[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hz[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	/* get info. on OpenMP */ 
-          
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	for (Nloop=OMPID*ODNloop/Nthrds; Nloop<(OMPID+1)*ODNloop/Nthrds; Nloop++){
-
-	  /* get h_AN and q_AN */
-
-	  h_AN = OneD2h_AN[Nloop];
-	  q_AN = OneD2q_AN[Nloop];
-
-	  /* set informations on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Mh_AN = F_G2M[Gh_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  ian = Spe_Total_CNO[Hwan];
-
-	  /* set informations on q_AN */
-
-	  Gq_AN = natn[Gc_AN][q_AN];
-	  Mq_AN = F_G2M[Gq_AN];
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-          km = RMI1[Mc_AN][q_AN][h_AN];
-
-	  if (0<=kl){
-
-            dHNL(1,Mc_AN,h_AN,q_AN,DS_NL,Hx,Hy,Hz);
-
-	    /* contribution of force = Trace(CDM0*dH) */
-
-	    /* spin non-polarization */
-
-	    if (SpinP_switch==0){
-
-              if (Solver==5 || Solver==8 || Solver==11){
-	        pref = 2.0;
-              }
-              else {
-	        if (q_AN==h_AN) pref = 2.0;
-  	        else            pref = 4.0; 
-              }
-
-	      for (i=0; i<ian; i++){
-		for (j=0; j<jan; j++){
-		  dEx_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r;
-		  dEy_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r;
-		  dEz_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r;
-		}
-	      }
-
-	    }
-
-            /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	    else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-	          && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-              if (Solver==5 || Solver==8 || Solver==11){
-	        pref = 1.0;
-              }
-              else {
-	        if (q_AN==h_AN) pref = 1.0;
-  	        else            pref = 2.0; 
-              }
-
-	      for (i=0; i<ian; i++){
-		for (j=0; j<jan; j++){
-
-		  dEx_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r);
-		  dEy_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r);
-		  dEz_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r);
-
-		}
-	      }
-	    }
-
-	    /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	    else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
- 		   || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-	      pref = 1.0; 
-
-	      for (i=0; i<ian; i++){
-	        for (j=0; j<jan; j++){
-
-		  dEx_threads[OMPID] += 
-	        pref*(CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].i
- 	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx[2][i][j].i);
-
-		  dEy_threads[OMPID] += 
-		pref*(CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-	            - iDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy[2][i][j].i); 
-
-		  dEz_threads[OMPID] +=
-		pref*(CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz[2][i][j].i); 
-
-		}
-	      }
-	    }
-
-	  } /* if (0<=kl) */
-	} /* Nloop */
-
-        /* freeing of arrays */
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hx[i][j]);
-	  }
-	  free(Hx[i]);
-	}
-	free(Hx);
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hy[i][j]);
-	  }
-	  free(Hy[i]);
-	}
-	free(Hy);
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hz[i][j]);
-	  }
-	  free(Hz[i]);
-	}
-	free(Hz);
-
-      } /* #pragma omp parallel */
-
-      /* sum of dEx_threads */
-
-      dEx = 0.0;
-      dEy = 0.0;
-      dEz = 0.0;
-
-      if (F_NL_flag==1){
-        for (Nloop=0; Nloop<Nthrds0; Nloop++){
-	  dEx += dEx_threads[Nloop];
-	  dEy += dEy_threads[Nloop];
-	  dEz += dEz_threads[Nloop];
-        }
-
-        /* force from #4B */
-
-        Gxyz[Gc_AN][41] += dEx;
-        Gxyz[Gc_AN][42] += dEy;
-        Gxyz[Gc_AN][43] += dEz;
-      }
-
-      if (2<=level_stdout){
-        printf("<Force>  force(HNL3) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	       myid,Mc_AN,Gc_AN,dEx,dEy,dEz);fflush(stdout);
-      }
-
-      /* freeing of array */
-      free(OneD2q_AN);
-      free(OneD2h_AN);
-      free(dEx_threads);
-      free(dEy_threads);
-      free(dEz_threads);
-
-    } /* if (Mc_AN<=Matomnum) */
-
-  } /* Mc_AN */
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part3 of force_NL=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  /********************************************************
-    adding Gxyz[Gc_AN][41,42,43] to Gxyz[Gc_AN][17,18,19]
-  ********************************************************/
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HNL) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-
-    Gxyz[Gc_AN][17] += Gxyz[Gc_AN][41];
-    Gxyz[Gc_AN][18] += Gxyz[Gc_AN][42];
-    Gxyz[Gc_AN][19] += Gxyz[Gc_AN][43];
-  }
-
-  /***********************************
-            freeing of arrays 
-  ************************************/
-
-  free(Indicator);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(S_array[ID]);
-  }
-  free(S_array);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(R_array[ID]);
-  }
-  free(R_array);
-
-  free(Snd_DS_NL_Size);
-  free(Rcv_DS_NL_Size);
-}
-
-
-
-
-
-void dHNL(int where_flag,
-          int Mc_AN, int h_AN, int q_AN,
-          double ******DS_NL1,
-          SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz)
-{
-  int i,j,k,m,n,l,kg,kan,so,deri_kind;
-  int ig,ian,jg,jan,kl,kl1,kl2;
-  int wakg,l1,l2,l3,Gc_AN,Mi_AN,Mi_AN2,Mj_AN,Mj_AN2;
-  int Rni,Rnj,somax;
-  double PF[2],sumx,sumy,sumz,ene,dmp,deri_dmp;
-  double tmpx,tmpy,tmpz,tmp,r;
-  double x0,y0,z0,x1,y1,z1,dx,dy,dz;
-  double rcuti,rcutj,rcut;
-  double PFp,PFm,ene_p,ene_m;
-  dcomplex sumx0,sumy0,sumz0;
-  dcomplex sumx1,sumy1,sumz1;
-  dcomplex sumx2,sumy2,sumz2;
-
-  /****************************************************
-   start calc.
-  ****************************************************/
-
-  Gc_AN = M2G[Mc_AN];
-  ig = natn[Gc_AN][h_AN];
-  Rni = ncn[Gc_AN][h_AN];
-  Mi_AN = F_G2M[ig];
-  ian = Spe_Total_CNO[WhatSpecies[ig]];
-  rcuti = Spe_Atom_Cut1[WhatSpecies[ig]];
-
-  jg = natn[Gc_AN][q_AN];
-  Rnj = ncn[Gc_AN][q_AN];
-  Mj_AN = F_G2M[jg];
-  jan = Spe_Total_CNO[WhatSpecies[jg]];
-  rcutj = Spe_Atom_Cut1[WhatSpecies[jg]];
-
-  rcut = rcuti + rcutj;
-  kl = RMI1[Mc_AN][h_AN][q_AN];
-  dmp = dampingF(rcut,Dis[ig][kl]);
-
-  for (so=0; so<3; so++){
-    for (i=0; i<List_YOUSO[7]; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx[so][i][j] = Complex(0.0,0.0);
-	Hy[so][i][j] = Complex(0.0,0.0);
-	Hz[so][i][j] = Complex(0.0,0.0);
-      }
-    }
-  }
-
-  if (h_AN==0){
-
-    /****************************************************
-                          dH*ep*H
-    ****************************************************/
-
-    for (k=0; k<=FNAN[Gc_AN]; k++){
-
-      kg = natn[Gc_AN][k];
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_VPS_Pro[wakg];
-      kl = RMI1[Mc_AN][q_AN][k];
-
-      /****************************************************
-                   l-dependent non-local part
-      ****************************************************/
-
-      if (0<=kl && VPS_j_dependency[wakg]==0 && where_flag==0){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene = Spe_VNLE[0][wakg][l1-1];
-	      if      (Spe_VPS_List[wakg][l1]==0) l2 = 0;
-	      else if (Spe_VPS_List[wakg][l1]==1) l2 = 2;
-	      else if (Spe_VPS_List[wakg][l1]==2) l2 = 4;
-	      else if (Spe_VPS_List[wakg][l1]==3) l2 = 6;
-
-              if (Mj_AN<=Matomnum) Mj_AN2 = Mj_AN;
-              else                 Mj_AN2 = Matomnum + 1;
-
-	      for (l3=0; l3<=l2; l3++){
-		sumx += ene*DS_NL1[0][1][Mc_AN][k][m][l]*DS_NL1[0][0][Mj_AN2][kl][n][l];
-		sumy += ene*DS_NL1[0][2][Mc_AN][k][m][l]*DS_NL1[0][0][Mj_AN2][kl][n][l];
-		sumz += ene*DS_NL1[0][3][Mc_AN][k][m][l]*DS_NL1[0][0][Mj_AN2][kl][n][l];
-		l++;
-	      }
-	    }
-
-	    Hx[0][m][n].r += sumx;
-	    Hy[0][m][n].r += sumy;
-	    Hz[0][m][n].r += sumz;
-
-	    Hx[1][m][n].r += sumx;
-	    Hy[1][m][n].r += sumy;
-	    Hz[1][m][n].r += sumz;
-
-	  } /* n */
-	} /* m */
-
-      } /* if */
-
-      /****************************************************
-                   j-dependent non-local part
-      ****************************************************/
-
-      else if ( 0<=kl && VPS_j_dependency[wakg]==1 && where_flag==0 ){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx0 = Complex(0.0,0.0);
-	    sumy0 = Complex(0.0,0.0);
-	    sumz0 = Complex(0.0,0.0);
-
-	    sumx1 = Complex(0.0,0.0);
-	    sumy1 = Complex(0.0,0.0);
-	    sumz1 = Complex(0.0,0.0);
-
-	    sumx2 = Complex(0.0,0.0);
-	    sumy2 = Complex(0.0,0.0);
-	    sumz2 = Complex(0.0,0.0);
-
-            if (Mj_AN<=Matomnum) Mj_AN2 = Mj_AN;
-            else                 Mj_AN2 = Matomnum + 1;
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene_p = Spe_VNLE[0][wakg][l1-1];
-	      ene_m = Spe_VNLE[1][wakg][l1-1];
-
-              if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }
-	      else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-	      else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-	      else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-	      dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-                      &sumx1.r,&sumy1.r,&sumz1.r,
-                      &sumx2.r,&sumy2.r,&sumz2.r,
-                      &sumx0.i,&sumy0.i,&sumz0.i,
-                      &sumx1.i,&sumy1.i,&sumz1.i,
-                      &sumx2.i,&sumy2.i,&sumz2.i,
-                      1.0,
-                      PFp, PFm,
-                      ene_p,ene_m,
-                      l2, &l,
-                      Mc_AN ,k, m,
-                      Mj_AN2,kl,n,
-                      DS_NL1);
-	    }
-
-            if (q_AN==0){
-
-	      l = 0;
-	      for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-		ene_p = Spe_VNLE[0][wakg][l1-1];
-		ene_m = Spe_VNLE[1][wakg][l1-1];
-
-                if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }
-		else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-		else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-		else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-		dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-			&sumx1.r,&sumy1.r,&sumz1.r,
-			&sumx2.r,&sumy2.r,&sumz2.r,
-			&sumx0.i,&sumy0.i,&sumz0.i,
-			&sumx1.i,&sumy1.i,&sumz1.i,
-                        &sumx2.i,&sumy2.i,&sumz2.i,
-			-1.0,
-			PFp, PFm,
-			ene_p,ene_m,
-			l2, &l,
-			Mj_AN2, kl, n,
-			Mc_AN,  k,  m,
-			DS_NL1);
-
-	      }
-	    }
-
-	    Hx[0][m][n].r += sumx0.r;     /* up-up */
-	    Hy[0][m][n].r += sumy0.r;     /* up-up */
-	    Hz[0][m][n].r += sumz0.r;     /* up-up */
-
-	    Hx[1][m][n].r += sumx1.r;     /* dn-dn */
-	    Hy[1][m][n].r += sumy1.r;     /* dn-dn */
-	    Hz[1][m][n].r += sumz1.r;     /* dn-dn */
-
-	    Hx[2][m][n].r += sumx2.r;     /* up-dn */
-	    Hy[2][m][n].r += sumy2.r;     /* up-dn */
-	    Hz[2][m][n].r += sumz2.r;     /* up-dn */
-
-	    Hx[0][m][n].i += sumx0.i;     /* up-up */
-	    Hy[0][m][n].i += sumy0.i;     /* up-up */
-	    Hz[0][m][n].i += sumz0.i;     /* up-up */
-
-	    Hx[1][m][n].i += sumx1.i;     /* dn-dn */
-	    Hy[1][m][n].i += sumy1.i;     /* dn-dn */
-	    Hz[1][m][n].i += sumz1.i;     /* dn-dn */
-
-	    Hx[2][m][n].i += sumx2.i;     /* up-dn */
-	    Hy[2][m][n].i += sumy2.i;     /* up-dn */
-	    Hz[2][m][n].i += sumz2.i;     /* up-dn */
-
-	  }
-	}
-      }
-
-    } /* k */
-
-    /****************************************************
-                           H*ep*dH
-    ****************************************************/
-
-    /* h_AN==0 && q_AN==0 */
-
-    if (q_AN==0 && VPS_j_dependency[wakg]==0){
-
-      for (m=0; m<ian; m++){
-        for (n=m; n<jan; n++){
-
-          tmpx = Hx[0][m][n].r + Hx[0][n][m].r;
-          Hx[0][m][n].r = tmpx; 
-          Hx[0][n][m].r = tmpx;
-          Hx[1][m][n].r = tmpx; 
-          Hx[1][n][m].r = tmpx;
-
-          tmpy = Hy[0][m][n].r + Hy[0][n][m].r;
-          Hy[0][m][n].r = tmpy; 
-          Hy[0][n][m].r = tmpy;
-          Hy[1][m][n].r = tmpy; 
-          Hy[1][n][m].r = tmpy;
-
-          tmpz = Hz[0][m][n].r + Hz[0][n][m].r;
-          Hz[0][m][n].r = tmpz; 
-          Hz[0][n][m].r = tmpz;
-          Hz[1][m][n].r = tmpz; 
-          Hz[1][n][m].r = tmpz;
-        }
-      }
-    }
-
-    else if (where_flag==1){
-
-      kg = natn[Gc_AN][0];
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_VPS_Pro[wakg];
-      kl = RMI1[Mc_AN][q_AN][0];
-
-      /****************************************************
-                   l-dependent non-local part
-      ****************************************************/
-
-      if (VPS_j_dependency[wakg]==0){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-            if (Mj_AN<=Matomnum){
-              Mj_AN2 = Mj_AN;
- 	      kl2 = RMI1[Mc_AN][q_AN][0];
-	    }
-            else{
-              Mj_AN2 = Matomnum + 1; 
-	      kl2 = RMI1[Mc_AN][0][q_AN];
-	    }
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene = Spe_VNLE[0][wakg][l1-1];
-	      if      (Spe_VPS_List[wakg][l1]==0) l2 = 0;
-	      else if (Spe_VPS_List[wakg][l1]==1) l2 = 2;
-	      else if (Spe_VPS_List[wakg][l1]==2) l2 = 4;
-	      else if (Spe_VPS_List[wakg][l1]==3) l2 = 6;
-
-	      for (l3=0; l3<=l2; l3++){
-
-		sumx -= ene*DS_NL1[0][0][Mc_AN][0][m][l]*DS_NL1[0][1][Mj_AN2][kl2][n][l];
-		sumy -= ene*DS_NL1[0][0][Mc_AN][0][m][l]*DS_NL1[0][2][Mj_AN2][kl2][n][l];
-		sumz -= ene*DS_NL1[0][0][Mc_AN][0][m][l]*DS_NL1[0][3][Mj_AN2][kl2][n][l];
-		l++;
-	      }
-	    }
-
-	    Hx[0][m][n].r += sumx;
-	    Hy[0][m][n].r += sumy;
-	    Hz[0][m][n].r += sumz;
-
-	    Hx[1][m][n].r += sumx;
-	    Hy[1][m][n].r += sumy;
-	    Hz[1][m][n].r += sumz;
-	  }
-	}
-      }
-
-      /****************************************************
-                   j-dependent non-local part
-      ****************************************************/
-
-      else if ( VPS_j_dependency[wakg]==1 ){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx0 = Complex(0.0,0.0);
-	    sumy0 = Complex(0.0,0.0);
-	    sumz0 = Complex(0.0,0.0);
-
-	    sumx1 = Complex(0.0,0.0);
-	    sumy1 = Complex(0.0,0.0);
-	    sumz1 = Complex(0.0,0.0);
-
-	    sumx2 = Complex(0.0,0.0);
-	    sumy2 = Complex(0.0,0.0);
-	    sumz2 = Complex(0.0,0.0);
-
-            if (Mj_AN<=Matomnum){
-              Mj_AN2 = Mj_AN;
- 	      kl2 = RMI1[Mc_AN][q_AN][0];
-	    }
-            else{
-              Mj_AN2 = Matomnum + 1; 
-	      kl2 = RMI1[Mc_AN][0][q_AN];
-	    }
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene_p = Spe_VNLE[0][wakg][l1-1];
-	      ene_m = Spe_VNLE[1][wakg][l1-1];
-
-	      if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }  
-	      else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-	      else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-	      else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-       	      /* 1 */
-
-	      dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-                      &sumx1.r,&sumy1.r,&sumz1.r,
-                      &sumx2.r,&sumy2.r,&sumz2.r,
-                      &sumx0.i,&sumy0.i,&sumz0.i,
-                      &sumx1.i,&sumy1.i,&sumz1.i,
-                      &sumx2.i,&sumy2.i,&sumz2.i,
-                      -1.0,
-                      PFp, PFm,
-                      -ene_p,-ene_m,  
-                      l2, &l,
-                      Mj_AN2,kl2,n,
-                      Mc_AN, 0,  m,
-                      DS_NL1);
-	    }
-
-	    Hx[0][m][n].r += sumx0.r;     /* up-up */
-	    Hy[0][m][n].r += sumy0.r;     /* up-up */
-	    Hz[0][m][n].r += sumz0.r;     /* up-up */
-
-	    Hx[1][m][n].r += sumx1.r;     /* dn-dn */
-	    Hy[1][m][n].r += sumy1.r;     /* dn-dn */
-	    Hz[1][m][n].r += sumz1.r;     /* dn-dn */
-
-	    Hx[2][m][n].r += sumx2.r;     /* up-dn */
-	    Hy[2][m][n].r += sumy2.r;     /* up-dn */
-	    Hz[2][m][n].r += sumz2.r;     /* up-dn */
-
-	    Hx[0][m][n].i += sumx0.i;     /* up-up */
-	    Hy[0][m][n].i += sumy0.i;     /* up-up */
-	    Hz[0][m][n].i += sumz0.i;     /* up-up */
-
-	    Hx[1][m][n].i += sumx1.i;     /* dn-dn */
-	    Hy[1][m][n].i += sumy1.i;     /* dn-dn */
-	    Hz[1][m][n].i += sumz1.i;     /* dn-dn */
-
-	    Hx[2][m][n].i += sumx2.i;     /* up-dn */
-	    Hy[2][m][n].i += sumy2.i;     /* up-dn */
-	    Hz[2][m][n].i += sumz2.i;     /* up-dn */
-
-	  }
-	}
-      }
-
-    }
-
-  } /* if (h_AN==0) */
-
-
-  else if (where_flag==0){
-
-    /****************************************************
-       H*ep*dH
-
-       if (h_AN!=0 && where_flag==0)
-       This happens 
-       only if 
-       ( SpinP_switch==3
-         &&
-         (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-  	   || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1
-           || Zeeman_NCO_switch==1)
-         && 
-         q_AN==0
-       )
-    ****************************************************/
-
-    for (k=0; k<=FNAN[Gc_AN]; k++){
-
-      kg = natn[Gc_AN][k];
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_VPS_Pro[wakg];
-      kl = RMI1[Mc_AN][h_AN][k];
-
-      if (Mi_AN<=Matomnum) Mi_AN2 = Mi_AN;
-      else                 Mi_AN2 = Matomnum + 1; 
-
-      if (0<=kl && VPS_j_dependency[wakg]==1){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx0 = Complex(0.0,0.0);
-	    sumy0 = Complex(0.0,0.0);
-	    sumz0 = Complex(0.0,0.0);
-
-	    sumx1 = Complex(0.0,0.0);
-	    sumy1 = Complex(0.0,0.0);
-	    sumz1 = Complex(0.0,0.0);
-
-	    sumx2 = Complex(0.0,0.0);
-	    sumy2 = Complex(0.0,0.0);
-	    sumz2 = Complex(0.0,0.0);
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene_p = Spe_VNLE[0][wakg][l1-1];
-	      ene_m = Spe_VNLE[1][wakg][l1-1];
-
-	      if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }  
-	      else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-	      else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-	      else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-	      dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-                      &sumx1.r,&sumy1.r,&sumz1.r,
-                      &sumx2.r,&sumy2.r,&sumz2.r,
-                      &sumx0.i,&sumy0.i,&sumz0.i,
-                      &sumx1.i,&sumy1.i,&sumz1.i,
-                      &sumx2.i,&sumy2.i,&sumz2.i,
-                      -1.0,
-                      PFp, PFm,
-                      ene_p, ene_m,
-                      l2, &l,
-                      Mj_AN,  k,  n,
-                      Mi_AN2, kl, m,
-                      DS_NL1);
-	    }
-
-	    Hx[0][m][n].r += sumx0.r;     /* up-up */
-	    Hy[0][m][n].r += sumy0.r;     /* up-up */
-	    Hz[0][m][n].r += sumz0.r;     /* up-up */
-
-	    Hx[1][m][n].r += sumx1.r;     /* dn-dn */
-	    Hy[1][m][n].r += sumy1.r;     /* dn-dn */
-	    Hz[1][m][n].r += sumz1.r;     /* dn-dn */
-
-	    Hx[2][m][n].r += sumx2.r;     /* up-dn */
-	    Hy[2][m][n].r += sumy2.r;     /* up-dn */
-	    Hz[2][m][n].r += sumz2.r;     /* up-dn */
-
-	    Hx[0][m][n].i += sumx0.i;     /* up-up */
-	    Hy[0][m][n].i += sumy0.i;     /* up-up */
-	    Hz[0][m][n].i += sumz0.i;     /* up-up */
-
-	    Hx[1][m][n].i += sumx1.i;     /* dn-dn */
-	    Hy[1][m][n].i += sumy1.i;     /* dn-dn */
-	    Hz[1][m][n].i += sumz1.i;     /* dn-dn */
-
-	    Hx[2][m][n].i += sumx2.i;     /* up-dn */
-	    Hy[2][m][n].i += sumy2.i;     /* up-dn */
-	    Hz[2][m][n].i += sumz2.i;     /* up-dn */
-
-	  }
-	}
-      }
-
-    }     
-
-  }
-
-  /* if (h_AN!=0 && where_flag==1) */
-
-  else {
-
-    /****************************************************
-                           dH*ep*H
-    ****************************************************/
-
-    kg = natn[Gc_AN][0];
-    wakg = WhatSpecies[kg];
-    kan = Spe_Total_VPS_Pro[wakg];
-    kl1 = RMI1[Mc_AN][0][h_AN];
-    kl2 = RMI1[Mc_AN][0][q_AN];
-
-    /****************************************************
-                   l-dependent non-local part
-    ****************************************************/
-
-    if (VPS_j_dependency[wakg]==0){
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-	  sumx = 0.0;
-	  sumy = 0.0;
-	  sumz = 0.0;
-
-	  l = 0;
-	  for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	    ene = Spe_VNLE[0][wakg][l1-1];
-	    if      (Spe_VPS_List[wakg][l1]==0) l2 = 0;
-	    else if (Spe_VPS_List[wakg][l1]==1) l2 = 2;
-	    else if (Spe_VPS_List[wakg][l1]==2) l2 = 4;
-	    else if (Spe_VPS_List[wakg][l1]==3) l2 = 6;
-
-	    for (l3=0; l3<=l2; l3++){
-	      sumx -= ene*DS_NL1[0][1][Matomnum+1][kl1][m][l]*DS_NL1[0][0][Matomnum+1][kl2][n][l];
-	      sumy -= ene*DS_NL1[0][2][Matomnum+1][kl1][m][l]*DS_NL1[0][0][Matomnum+1][kl2][n][l];
-	      sumz -= ene*DS_NL1[0][3][Matomnum+1][kl1][m][l]*DS_NL1[0][0][Matomnum+1][kl2][n][l];
-	      l++;
-	    }
-	  }
-
-	  Hx[0][m][n].r = sumx;
-	  Hy[0][m][n].r = sumy;
-	  Hz[0][m][n].r = sumz;
-
-	  Hx[1][m][n].r = sumx;
-	  Hy[1][m][n].r = sumy;
-	  Hz[1][m][n].r = sumz;
-
-	  Hx[2][m][n].r = 0.0;         
-	  Hy[2][m][n].r = 0.0;         
-	  Hz[2][m][n].r = 0.0;         
-
-	  Hx[0][m][n].i = 0.0;
-	  Hy[0][m][n].i = 0.0;
-	  Hz[0][m][n].i = 0.0;
-
-	  Hx[1][m][n].i = 0.0;
-	  Hy[1][m][n].i = 0.0;
-	  Hz[1][m][n].i = 0.0;
-
-	  Hx[2][m][n].i = 0.0;
-	  Hy[2][m][n].i = 0.0;
-	  Hz[2][m][n].i = 0.0;
-
-	}
-      }
-    }
-
-    /****************************************************
-                 j-dependent non-local part
-    ****************************************************/
-
-    else if ( VPS_j_dependency[wakg]==1 ){
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-	  sumx0 = Complex(0.0,0.0);
-	  sumy0 = Complex(0.0,0.0);
-	  sumz0 = Complex(0.0,0.0);
-
-	  sumx1 = Complex(0.0,0.0);
-	  sumy1 = Complex(0.0,0.0);
-	  sumz1 = Complex(0.0,0.0);
-
-          sumx2 = Complex(0.0,0.0);
-	  sumy2 = Complex(0.0,0.0);
-	  sumz2 = Complex(0.0,0.0);
-
-	  l = 0;
-	  for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	    ene_p = Spe_VNLE[0][wakg][l1-1];
-	    ene_m = Spe_VNLE[1][wakg][l1-1];
-
-	    if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }  
-	    else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-	    else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-	    else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-   	    /* 2 */
-
-	    dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-		    &sumx1.r,&sumy1.r,&sumz1.r,
-                    &sumx2.r,&sumy2.r,&sumz2.r,
-		    &sumx0.i,&sumy0.i,&sumz0.i,
-		    &sumx1.i,&sumy1.i,&sumz1.i,
-                    &sumx2.i,&sumy2.i,&sumz2.i,
-                    1.0, 
-		    PFp, PFm,
-		    -ene_p,-ene_m,
-		    l2, &l,
-		    Matomnum+1, kl1,m,
-		    Matomnum+1, kl2,n,
-		    DS_NL1);
-	  }
-
-	  Hx[0][m][n].r = sumx0.r;     /* up-up */
-	  Hy[0][m][n].r = sumy0.r;     /* up-up */
-	  Hz[0][m][n].r = sumz0.r;     /* up-up */
-
-	  Hx[1][m][n].r = sumx1.r;     /* dn-dn */
-	  Hy[1][m][n].r = sumy1.r;     /* dn-dn */
-	  Hz[1][m][n].r = sumz1.r;     /* dn-dn */
-
-	  Hx[2][m][n].r = sumx2.r;     /* up-dn */
-	  Hy[2][m][n].r = sumy2.r;     /* up-dn */
-	  Hz[2][m][n].r = sumz2.r;     /* up-dn */
-
-	  Hx[0][m][n].i = sumx0.i;     /* up-up */
-	  Hy[0][m][n].i = sumy0.i;     /* up-up */
-	  Hz[0][m][n].i = sumz0.i;     /* up-up */
-
-	  Hx[1][m][n].i = sumx1.i;     /* dn-dn */
-	  Hy[1][m][n].i = sumy1.i;     /* dn-dn */
-	  Hz[1][m][n].i = sumz1.i;     /* dn-dn */
-
-	  Hx[2][m][n].i = sumx2.i;     /* up-dn */
-	  Hy[2][m][n].i = sumy2.i;     /* up-dn */
-	  Hz[2][m][n].i = sumz2.i;     /* up-dn */
-
-	}
-      }
-    }
-
-    /****************************************************
-                           H*ep*dH
-    ****************************************************/
-
-    if (q_AN!=0) {
-
-      kg = natn[Gc_AN][0];
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_VPS_Pro[wakg];
-      kl1 = RMI1[Mc_AN][0][h_AN];
-      kl2 = RMI1[Mc_AN][0][q_AN];
-
-      /****************************************************
-                     l-dependent non-local part
-      ****************************************************/
-
-      if (VPS_j_dependency[wakg]==0){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
-	      ene = Spe_VNLE[0][wakg][l1-1];
-	      if      (Spe_VPS_List[wakg][l1]==0) l2 = 0;
-	      else if (Spe_VPS_List[wakg][l1]==1) l2 = 2;
-	      else if (Spe_VPS_List[wakg][l1]==2) l2 = 4;
-	      else if (Spe_VPS_List[wakg][l1]==3) l2 = 6;
-
-	      for (l3=0; l3<=l2; l3++){
-		sumx -= ene*DS_NL1[0][0][Matomnum+1][kl1][m][l]*DS_NL1[0][1][Matomnum+1][kl2][n][l];
-		sumy -= ene*DS_NL1[0][0][Matomnum+1][kl1][m][l]*DS_NL1[0][2][Matomnum+1][kl2][n][l];
-		sumz -= ene*DS_NL1[0][0][Matomnum+1][kl1][m][l]*DS_NL1[0][3][Matomnum+1][kl2][n][l];
-		l++;
-	      }
-	    }
-
-	    Hx[0][m][n].r += sumx;
-	    Hy[0][m][n].r += sumy;
-	    Hz[0][m][n].r += sumz;
-
-	    Hx[1][m][n].r += sumx;
-	    Hy[1][m][n].r += sumy;
-	    Hz[1][m][n].r += sumz;
-	  }
-	}
-      }
-
-      /****************************************************
-                    j-dependent non-local part
-      ****************************************************/
-
-      else if ( VPS_j_dependency[wakg]==1 ){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx0 = Complex(0.0,0.0);
-	    sumy0 = Complex(0.0,0.0);
-	    sumz0 = Complex(0.0,0.0);
-
-	    sumx1 = Complex(0.0,0.0);
-	    sumy1 = Complex(0.0,0.0);
-	    sumz1 = Complex(0.0,0.0);
-
-	    sumx2 = Complex(0.0,0.0);
-	    sumy2 = Complex(0.0,0.0);
-	    sumz2 = Complex(0.0,0.0);
-
-	    l = 0;
-	    for (l1=1; l1<=Spe_Num_RVPS[wakg]; l1++){
-
- 	      ene_p = Spe_VNLE[0][wakg][l1-1];
-	      ene_m = Spe_VNLE[1][wakg][l1-1];
-
-	      if      (Spe_VPS_List[wakg][l1]==0) { l2=0; PFp=1.0;     PFm=0.0;     }  
-	      else if (Spe_VPS_List[wakg][l1]==1) { l2=2; PFp=2.0/3.0; PFm=1.0/3.0; }
-	      else if (Spe_VPS_List[wakg][l1]==2) { l2=4; PFp=3.0/5.0; PFm=2.0/5.0; }
-	      else if (Spe_VPS_List[wakg][l1]==3) { l2=6; PFp=4.0/7.0; PFm=3.0/7.0; }
-
-	      /* 4 */
-
-	      dHNL_SO(&sumx0.r,&sumy0.r,&sumz0.r,
-		      &sumx1.r,&sumy1.r,&sumz1.r,
-                      &sumx2.r,&sumy2.r,&sumz2.r,
-		      &sumx0.i,&sumy0.i,&sumz0.i,
-		      &sumx1.i,&sumy1.i,&sumz1.i,
-                      &sumx2.i,&sumy2.i,&sumz2.i,
-                      -1.0,
-		      PFp, PFm,
-		      -ene_p,-ene_m,
-		      l2, &l,
-		      Matomnum+1, kl2,n,
-		      Matomnum+1, kl1,m,
-		      DS_NL1);
-	    }
-
-	    Hx[0][m][n].r += sumx0.r;     /* up-up */
-	    Hy[0][m][n].r += sumy0.r;     /* up-up */
-	    Hz[0][m][n].r += sumz0.r;     /* up-up */
-
-	    Hx[1][m][n].r += sumx1.r;     /* dn-dn */
-	    Hy[1][m][n].r += sumy1.r;     /* dn-dn */
-	    Hz[1][m][n].r += sumz1.r;     /* dn-dn */
-
-	    Hx[2][m][n].r += sumx2.r;     /* up-dn */
-	    Hy[2][m][n].r += sumy2.r;     /* up-dn */
-	    Hz[2][m][n].r += sumz2.r;     /* up-dn */
-
-	    Hx[0][m][n].i += sumx0.i;     /* up-up */
-	    Hy[0][m][n].i += sumy0.i;     /* up-up */
-	    Hz[0][m][n].i += sumz0.i;     /* up-up */
-
-	    Hx[1][m][n].i += sumx1.i;     /* dn-dn */
-	    Hy[1][m][n].i += sumy1.i;     /* dn-dn */
-	    Hz[1][m][n].i += sumz1.i;     /* dn-dn */
-
-	    Hx[2][m][n].i += sumx2.i;     /* up-dn */
-	    Hy[2][m][n].i += sumy2.i;     /* up-dn */
-	    Hz[2][m][n].i += sumz2.i;     /* up-dn */
-
-	  }
-	}
-      }
-
-    }
-
-  } /* else */
-
-  /****************************************************
-               contribution by dampingF 
-  ****************************************************/
-
-  /* Qij * dH/dx  */
-
-  for (so=0; so<3; so++){
-    for (m=0; m<ian; m++){
-      for (n=0; n<jan; n++){
-
-        Hx[so][m][n].r = dmp*Hx[so][m][n].r;
-        Hy[so][m][n].r = dmp*Hy[so][m][n].r;
-        Hz[so][m][n].r = dmp*Hz[so][m][n].r;
-
-        Hx[so][m][n].i = dmp*Hx[so][m][n].i;
-        Hy[so][m][n].i = dmp*Hy[so][m][n].i;
-        Hz[so][m][n].i = dmp*Hz[so][m][n].i;
-      }
-    }
-  }
-
-  /* dQij/dx * H */
-
-  if ( (h_AN==0 && q_AN!=0) || (h_AN!=0 && q_AN==0) ){
-
-    if      (h_AN==0)   kl = q_AN;
-    else if (q_AN==0)   kl = h_AN;
-
-    if      (SpinP_switch==0) somax = 0;
-    else if (SpinP_switch==1) somax = 1;
-    else if (SpinP_switch==3) somax = 2;
-
-    r = Dis[Gc_AN][kl];
-
-    if (rcut<=r) {
-      deri_dmp = 0.0;
-      tmp = 0.0; 
-    }
-    else {
-      deri_dmp = deri_dampingF(rcut,r);
-      tmp = deri_dmp/dmp;
-    }
-
-    x0 = Gxyz[ig][1] + atv[Rni][1];
-    y0 = Gxyz[ig][2] + atv[Rni][2];
-    z0 = Gxyz[ig][3] + atv[Rni][3];
-
-    x1 = Gxyz[jg][1] + atv[Rnj][1];
-    y1 = Gxyz[jg][2] + atv[Rnj][2];
-    z1 = Gxyz[jg][3] + atv[Rnj][3];
-
-    /* for empty atoms or finite elemens basis */
-    if (r<1.0e-10) r = 1.0e-10;
-
-    if (h_AN==0 && q_AN!=0){
-      dx = tmp*(x0-x1)/r;
-      dy = tmp*(y0-y1)/r;
-      dz = tmp*(z0-z1)/r;
-    }
-
-    else if (h_AN!=0 && q_AN==0){
-      dx = tmp*(x1-x0)/r;
-      dy = tmp*(y1-y0)/r;
-      dz = tmp*(z1-z0)/r;
-    }
-
-    Add_Projector_Gradient(Mc_AN, h_AN, kl, somax+1, ian, jan, dx, dy, dz,
-                           Hx, Hy, Hz, NULL, NULL);
-  }
-}
-
-
-
-
-
-void dHNL_SO(
-	     double *sumx0r,
-	     double *sumy0r, 
-	     double *sumz0r, 
-	     double *sumx1r,
-	     double *sumy1r, 
-	     double *sumz1r, 
-	     double *sumx2r,
-	     double *sumy2r, 
-	     double *sumz2r, 
-	     double *sumx0i,
-	     double *sumy0i, 
-	     double *sumz0i, 
-	     double *sumx1i,
-	     double *sumy1i, 
-	     double *sumz1i, 
-	     double *sumx2i,
-	     double *sumy2i, 
-	     double *sumz2i, 
-             double fugou,
-	     double PFp,
-	     double PFm,
-	     double ene_p,
-	     double ene_m,
-	     int l2, int *l,
-	     int Mc_AN, int k,  int m,
-	     int Mj_AN, int kl, int n,
-	     double ******DS_NL1)
-{
-
-  int l3,i;
-  double tmpx,tmpy,tmpz;
-  double tmp0,tmp1,tmp2;
-  double tmp3,tmp4,tmp5,tmp6;
-  double deri[4];
-
-  /****************************************************
-    off-diagonal contribution to up-dn matrix
-    for spin non-collinear
-  ****************************************************/
-
-  if (SpinP_switch==3){
-
-    /* p */ 
-    if (l2==2){
-
-      /* real contribution of l+1/2 to off diagonal up-down matrix */ 
-      tmpx = 
-        fugou*
-        ( ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-         -ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] );      
-
-      tmpy = 
-        fugou*
-        ( ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-         -ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] );      
-
-      tmpz = 
-        fugou*
-        ( ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-         -ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] );      
-
-      *sumx2r += tmpx;
-      *sumy2r += tmpy;
-      *sumz2r += tmpz;
-
-      /* imaginary contribution of l+1/2 to off diagonal up-down matrix */ 
-
-      tmpx = 
-        fugou*
-        ( -ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-          +ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1] );
-
-      tmpy = 
-        fugou*
-        ( -ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-          +ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1] );
-
-      tmpz = 
-        fugou*
-        ( -ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-          +ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1] );
-
-      *sumx2i += tmpx;
-      *sumy2i += tmpy;
-      *sumz2i += tmpz;
-
-       /* real contribution of l-1/2 for to diagonal up-down matrix */ 
-
-      tmpx = 
-        fugou*
-        ( ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-         -ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] );
-
-      tmpy = 
-        fugou*
-        ( ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-         -ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] );
-
-      tmpz = 
-        fugou*
-        ( ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-         -ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] );
-
-      *sumx2r -= tmpx;
-      *sumy2r -= tmpy;
-      *sumz2r -= tmpz;
-
-       /* imaginary contribution of l-1/2 to off diagonal up-down matrix */ 
-
-      tmpx = 
-        fugou*
-        ( -ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-          +ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1] );   
-
-      tmpy = 
-        fugou*
-        ( -ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-          +ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1] );   
-
-      tmpz = 
-        fugou*
-        ( -ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-          +ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1] );   
-
-      *sumx2i -= tmpx;
-      *sumy2i -= tmpy;
-      *sumz2i -= tmpz;
-
-    }
-
-    /* d */ 
-    if (l2==4){
-
-       tmp0 = sqrt(3.0);
-       tmp1 = ene_p/5.0; 
-       tmp2 = tmp0*tmp1;
-
-       /* real contribution of l+1/2 to off diagonal up-down matrix */ 
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-            fugou* 
-            ( -tmp2*DS_NL1[0][i][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-              +tmp2*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l  ]
-              +tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-              -tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-              +tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-              -tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+2] );
-       }
-       *sumx2r += deri[1];
-       *sumy2r += deri[2];
-       *sumz2r += deri[3];
-
-       /* imaginary contribution of l+1/2 to off diagonal up-down matrix */ 
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-            fugou* 
-            ( +tmp2*DS_NL1[0][i][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-              -tmp2*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l  ]
-              +tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-              -tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-              -tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-              +tmp1*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+2] );
-       }
-       *sumx2i += deri[1];
-       *sumy2i += deri[2];
-       *sumz2i += deri[3];
-
-       /* real contribution of l-1/2 for to diagonal up-down matrix */ 
-
-       tmp1 = ene_m/5.0; 
-       tmp2 = tmp0*tmp1;
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-            fugou* 
-            ( -tmp2*DS_NL1[1][i][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-              +tmp2*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l  ]
-              +tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-              -tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-              +tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-              -tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+2] );
-       }
-       *sumx2r -= deri[1];
-       *sumy2r -= deri[2];
-       *sumz2r -= deri[3];
-
-       /* imaginary contribution of l-1/2 to off diagonal up-down matrix */ 
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-            fugou* 
-	    ( +tmp2*DS_NL1[1][i][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-              -tmp2*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l  ]
-              +tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-              -tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-              -tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-	      +tmp1*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+2] );
-       }
-       *sumx2i -= deri[1];
-       *sumy2i -= deri[2];
-       *sumz2i -= deri[3];
-    }
-
-    /* f */ 
-    if (l2==6){
-
-      /* real contribution of l+1/2 to off diagonal up-down matrix */ 
-
-      tmp0 = sqrt(6.0);
-      tmp1 = sqrt(3.0/2.0);
-      tmp2 = sqrt(5.0/2.0);
-
-      tmp3 = ene_p/7.0; 
-      tmp4 = tmp1*tmp3; /* sqrt(3.0/2.0) */
-      tmp5 = tmp2*tmp3; /* sqrt(5.0/2.0) */
-      tmp6 = tmp0*tmp3; /* sqrt(6.0)     */
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-	   fugou*
-             ( -tmp6*DS_NL1[0][i][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-               +tmp6*DS_NL1[0][i][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l  ]
-               -tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-               +tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-               -tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-	       +tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-               -tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+5]
-	       +tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+5]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-               -tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+6]
-               +tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+6]*DS_NL1[0][0][Mj_AN][kl][n][*l+4] ); 
-       }
-       *sumx2r += deri[1];
-       *sumy2r += deri[2];
-       *sumz2r += deri[3];
-
-       /* imaginary contribution of l+1/2 to off diagonal up-down matrix */ 
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-	   fugou*
-	     ( +tmp6*DS_NL1[0][i][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-               -tmp6*DS_NL1[0][i][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l  ]
-               +tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-               -tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-               -tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-	       +tmp5*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-               +tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+6]
-	       -tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+6]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-               -tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+5]
-               +tmp4*DS_NL1[0][i][Mc_AN][k][m][*l+5]*DS_NL1[0][0][Mj_AN][kl][n][*l+4] );
-       }
-       *sumx2i += deri[1];
-       *sumy2i += deri[2];
-       *sumz2i += deri[3];
-
-       /* real contribution of l-1/2 for to diagonal up-down matrix */ 
-
-       tmp3 = ene_m/7.0; 
-       tmp4 = tmp1*tmp3; /* sqrt(3.0/2.0) */
-       tmp5 = tmp2*tmp3; /* sqrt(5.0/2.0) */
-       tmp6 = tmp0*tmp3; /* sqrt(6.0)     */
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-	   fugou*
-	     ( -tmp6*DS_NL1[1][i][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-               +tmp6*DS_NL1[1][i][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l  ]
-               -tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-               +tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-               -tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-	       +tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-               -tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+5]
-	       +tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+5]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-               -tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+6]
-               +tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+6]*DS_NL1[1][0][Mj_AN][kl][n][*l+4] );
-       }
-       *sumx2r -= deri[1];
-       *sumy2r -= deri[2];
-       *sumz2r -= deri[3];
-
-       /* imaginary contribution of l-1/2 to off diagonal up-down matrix */ 
-
-       for (i=1; i<=3; i++){
-         deri[i] = 
-            fugou* 
-	      ( +tmp6*DS_NL1[1][i][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-                -tmp6*DS_NL1[1][i][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l  ]
-                +tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-                -tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-                -tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-	        +tmp5*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-                +tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+6]
-	        -tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+6]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-                -tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+5]
-                +tmp4*DS_NL1[1][i][Mc_AN][k][m][*l+5]*DS_NL1[1][0][Mj_AN][kl][n][*l+4] );
-       }
-       *sumx2i -= deri[1];
-       *sumy2i -= deri[2];
-       *sumz2i -= deri[3];
-	   
-    }
-
-  }
-
-  /****************************************************
-      off-diagonal contribution on up-up and dn-dn
-  ****************************************************/
-
-  /* p */ 
-  if (l2==2){
- 
-    tmpx =
-       fugou*
-       ( ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-        -ene_p/3.0*DS_NL1[0][1][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] ); 
-
-    tmpy =
-       fugou*
-       ( ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-        -ene_p/3.0*DS_NL1[0][2][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] ); 
-
-    tmpz =
-       fugou*
-       ( ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l  ]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-        -ene_p/3.0*DS_NL1[0][3][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l  ] ); 
-
-    /* contribution of l+1/2 for up spin */ 
-    *sumx0i += -tmpx;
-    *sumy0i += -tmpy;
-    *sumz0i += -tmpz;
-
-    /* contribution of l+1/2 for down spin */ 
-    *sumx1i += tmpx;
-    *sumy1i += tmpy;
-    *sumz1i += tmpz;
-
-    tmpx =
-       fugou*
-       ( ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-        -ene_m/3.0*DS_NL1[1][1][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] ); 
-
-    tmpy =
-       fugou*
-       ( ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-        -ene_m/3.0*DS_NL1[1][2][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] ); 
-
-    tmpz =
-       fugou*
-       ( ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l  ]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-        -ene_m/3.0*DS_NL1[1][3][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l  ] ); 
-
-    /* contribution of l-1/2 for up spin */
-    *sumx0i += tmpx;
-    *sumy0i += tmpy;
-    *sumz0i += tmpz;
-
-    /* contribution of l+1/2 for down spin */ 
-    *sumx1i += -tmpx;
-    *sumy1i += -tmpy;
-    *sumz1i += -tmpz;
-  }
-
-  /* d */ 
-  else if (l2==4){
-
-    tmpx =
-       fugou*
-       (
-       ene_p*2.0/5.0*DS_NL1[0][1][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*2.0/5.0*DS_NL1[0][1][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*1.0/5.0*DS_NL1[0][1][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*1.0/5.0*DS_NL1[0][1][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3] ); 
-
-    tmpy =
-       fugou*
-       (
-       ene_p*2.0/5.0*DS_NL1[0][2][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*2.0/5.0*DS_NL1[0][2][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*1.0/5.0*DS_NL1[0][2][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*1.0/5.0*DS_NL1[0][2][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3] ); 
-
-    tmpz =
-       fugou*
-       (
-       ene_p*2.0/5.0*DS_NL1[0][3][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*2.0/5.0*DS_NL1[0][3][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*1.0/5.0*DS_NL1[0][3][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*1.0/5.0*DS_NL1[0][3][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3] ); 
-
-    /* contribution of l+1/2 for up spin */ 
-    *sumx0i += -tmpx;
-    *sumy0i += -tmpy;
-    *sumz0i += -tmpz;
-
-    /* contribution of l+1/2 for down spin */ 
-    *sumx1i += tmpx;
-    *sumy1i += tmpy;
-    *sumz1i += tmpz;
-
-    tmpx =
-       fugou*
-       (
-       ene_m*2.0/5.0*DS_NL1[1][1][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*2.0/5.0*DS_NL1[1][1][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*1.0/5.0*DS_NL1[1][1][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*1.0/5.0*DS_NL1[1][1][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3] ); 
-
-    tmpy = 
-       fugou*
-       (
-       ene_m*2.0/5.0*DS_NL1[1][2][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*2.0/5.0*DS_NL1[1][2][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*1.0/5.0*DS_NL1[1][2][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*1.0/5.0*DS_NL1[1][2][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3] ); 
-
-    tmpz =
-       fugou*
-       (
-       ene_m*2.0/5.0*DS_NL1[1][3][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*2.0/5.0*DS_NL1[1][3][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*1.0/5.0*DS_NL1[1][3][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*1.0/5.0*DS_NL1[1][3][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3] ); 
-
-    /* contribution of l-1/2 for up spin */ 
-    *sumx0i += tmpx;
-    *sumy0i += tmpy;
-    *sumz0i += tmpz;
-
-    /* contribution of l-1/2 for down spin */ 
-    *sumx1i += -tmpx;
-    *sumy1i += -tmpy;
-    *sumz1i += -tmpz;
-
-  }
-  
-  /* f */ 
-  else if (l2==6){
-
-    tmpx =
-       fugou*
-       (
-       ene_p*1.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*1.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*2.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*2.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-      +ene_p*3.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+5]*DS_NL1[0][0][Mj_AN][kl][n][*l+6]
-      -ene_p*3.0/7.0*DS_NL1[0][1][Mc_AN][k][m][*l+6]*DS_NL1[0][0][Mj_AN][kl][n][*l+5] );
-
-    tmpy = 
-       fugou*
-       (
-       ene_p*1.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*1.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*2.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*2.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-      +ene_p*3.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+5]*DS_NL1[0][0][Mj_AN][kl][n][*l+6]
-      -ene_p*3.0/7.0*DS_NL1[0][2][Mc_AN][k][m][*l+6]*DS_NL1[0][0][Mj_AN][kl][n][*l+5] );
-
-    tmpz =
-       fugou*
-       (
-       ene_p*1.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+1]*DS_NL1[0][0][Mj_AN][kl][n][*l+2]
-      -ene_p*1.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+2]*DS_NL1[0][0][Mj_AN][kl][n][*l+1]
-      +ene_p*2.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+3]*DS_NL1[0][0][Mj_AN][kl][n][*l+4]
-      -ene_p*2.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+4]*DS_NL1[0][0][Mj_AN][kl][n][*l+3]
-      +ene_p*3.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+5]*DS_NL1[0][0][Mj_AN][kl][n][*l+6]
-      -ene_p*3.0/7.0*DS_NL1[0][3][Mc_AN][k][m][*l+6]*DS_NL1[0][0][Mj_AN][kl][n][*l+5] );
-
-    /* contribution of l+1/2 for up spin */ 
-    *sumx0i += -tmpx;
-    *sumy0i += -tmpy;
-    *sumz0i += -tmpz;
-
-    /* contribution of l+1/2 for down spin */ 
-    *sumx1i += tmpx;
-    *sumy1i += tmpy;
-    *sumz1i += tmpz;
-
-    tmpx =
-       fugou*
-       (
-       ene_m*1.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*1.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*2.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*2.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-      +ene_m*3.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+5]*DS_NL1[1][0][Mj_AN][kl][n][*l+6]
-      -ene_m*3.0/7.0*DS_NL1[1][1][Mc_AN][k][m][*l+6]*DS_NL1[1][0][Mj_AN][kl][n][*l+5] );
-
-    tmpy =
-       fugou*
-       (
-       ene_m*1.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*1.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*2.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*2.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-      +ene_m*3.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+5]*DS_NL1[1][0][Mj_AN][kl][n][*l+6]
-      -ene_m*3.0/7.0*DS_NL1[1][2][Mc_AN][k][m][*l+6]*DS_NL1[1][0][Mj_AN][kl][n][*l+5] );
-
-    tmpz =
-       fugou*
-       (
-       ene_m*1.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+1]*DS_NL1[1][0][Mj_AN][kl][n][*l+2]
-      -ene_m*1.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+2]*DS_NL1[1][0][Mj_AN][kl][n][*l+1]
-      +ene_m*2.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+3]*DS_NL1[1][0][Mj_AN][kl][n][*l+4]
-      -ene_m*2.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+4]*DS_NL1[1][0][Mj_AN][kl][n][*l+3]
-      +ene_m*3.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+5]*DS_NL1[1][0][Mj_AN][kl][n][*l+6]
-      -ene_m*3.0/7.0*DS_NL1[1][3][Mc_AN][k][m][*l+6]*DS_NL1[1][0][Mj_AN][kl][n][*l+5] );
-
-    /* contribution of l-1/2 for up spin */ 
-    *sumx0i += tmpx;
-    *sumy0i += tmpy;
-    *sumz0i += tmpz;
-
-    /* contribution of l-1/2 for down spin */ 
-    *sumx1i += -tmpx;
-    *sumy1i += -tmpy;
-    *sumz1i += -tmpz;
-  }
-
-  /****************************************************
-      diagonal contribution on up-up and dn-dn
-  ****************************************************/
-
-  for (l3=0; l3<=l2; l3++){
-
-    /* VNL for j=l+1/2 */
-              
-    tmpx = PFp*ene_p*DS_NL1[0][1][Mc_AN][k][m][*l]*DS_NL1[0][0][Mj_AN][kl][n][*l];
-    tmpy = PFp*ene_p*DS_NL1[0][2][Mc_AN][k][m][*l]*DS_NL1[0][0][Mj_AN][kl][n][*l];
-    tmpz = PFp*ene_p*DS_NL1[0][3][Mc_AN][k][m][*l]*DS_NL1[0][0][Mj_AN][kl][n][*l];
-
-    *sumx0r += tmpx;
-    *sumy0r += tmpy;
-    *sumz0r += tmpz;
-
-    *sumx1r += tmpx;
-    *sumy1r += tmpy;
-    *sumz1r += tmpz;
-
-    /* VNL for j=l-1/2 */
-              
-    tmpx = PFm*ene_m*DS_NL1[1][1][Mc_AN][k][m][*l]*DS_NL1[1][0][Mj_AN][kl][n][*l];
-    tmpy = PFm*ene_m*DS_NL1[1][2][Mc_AN][k][m][*l]*DS_NL1[1][0][Mj_AN][kl][n][*l];
-    tmpz = PFm*ene_m*DS_NL1[1][3][Mc_AN][k][m][*l]*DS_NL1[1][0][Mj_AN][kl][n][*l];
-
-    *sumx0r += tmpx;
-    *sumy0r += tmpy;
-    *sumz0r += tmpz;
-
-    *sumx1r += tmpx;
-    *sumy1r += tmpy;
-    *sumz1r += tmpz;
-
-    *l = *l + 1;
-  }
-}
-
-
-
-
-
-void dH_U_full(int Mc_AN, int h_AN, int q_AN,
-               double *****OLP, double ****v_eff,
-               double ***Hx, double ***Hy, double ***Hz)
-{
-  int i,j,k,m,n,kg,kan,so,deri_kind,Mk_AN;
-  int ig,ian,jg,jan,kl,kl1,kl2,spin,spinmax;
-  int wakg,l1,l2,l3,Gc_AN,Mi_AN,Mj_AN;
-  int Rwan,Lwan,p,p0;
-  double PF[2],sumx,sumy,sumz,ene;
-  double tmpx,tmpy,tmpz;
-  double Lsum0,Lsum1,Lsum2,Lsum3;
-  double Rsum0,Rsum1,Rsum2,Rsum3;
-  double PFp,PFm,ene_p,ene_m;
-  double ***Hx2,***Hy2,***Hz2;
-  double sumx0,sumy0,sumz0;
-  double sumx1,sumy1,sumz1;
-  double sumx2,sumy2,sumz2;
-
-  /****************************************************
-   allocation of arrays:
-
-   double Hx2[3][List_YOUSO[7]][List_YOUSO[7]];
-   double Hy2[3][List_YOUSO[7]][List_YOUSO[7]];
-   double Hz2[3][List_YOUSO[7]][List_YOUSO[7]];
-  ****************************************************/
-
-  Hx2 = (double***)malloc(sizeof(double**)*3);
-  for (i=0; i<3; i++){
-    Hx2[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hx2[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-  }
-
-  Hy2 = (double***)malloc(sizeof(double**)*3);
-  for (i=0; i<3; i++){
-    Hy2[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hy2[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-  }
-
-  Hz2 = (double***)malloc(sizeof(double**)*3);
-  for (i=0; i<3; i++){
-    Hz2[i] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hz2[i][j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-  }
-  
-  /****************************************************
-   start calc.
-  ****************************************************/
-
-  if (SpinP_switch==0) spinmax = 0;
-  else                 spinmax = 1;
-
-  Gc_AN = M2G[Mc_AN];
-  ig = natn[Gc_AN][h_AN];
-  Lwan = WhatSpecies[ig];
-  Mi_AN = F_G2M[ig]; /* F_G2M should be used */ 
-  ian = Spe_Total_CNO[Lwan];
-  jg = natn[Gc_AN][q_AN];
-  Rwan = WhatSpecies[jg];
-  Mj_AN = F_G2M[jg]; /* F_G2M should be used */
-  jan = Spe_Total_CNO[Rwan];
-
-  if (h_AN==0){
-
-    /****************************************************
-                          dS*ep*S
-    ****************************************************/
-
-    for (k=0; k<=FNAN[Gc_AN]; k++){
-
-      kg = natn[Gc_AN][k];
-      Mk_AN = F_G2M[kg];  /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl = RMI1[Mc_AN][q_AN][k];
-
-      /****************************************************
-                  derivative at h_AN (=Mc_AN)                  
-      ****************************************************/
-
-      if (0<=kl){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-            for (spin=0; spin<=spinmax; spin++){
-
-	      sumx = 0.0;
-	      sumy = 0.0;
-	      sumz = 0.0;
-
-              if (Cnt_switch==0){
-
-		for (l1=0; l1<kan; l1++){
-		  for (l2=0; l2<kan; l2++){
-		    ene = v_eff[spin][Mk_AN][l1][l2];
-		    sumx += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		    sumy += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		    sumz += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		  }
-		}
-
-	      }
-
-              else if (Cnt_switch==1){
-
-		for (l1=0; l1<kan; l1++){
-		  for (l2=0; l2<kan; l2++){
-		    Lsum1 = 0.0; 
-		    Lsum2 = 0.0; 
-		    Lsum3 = 0.0; 
-		    for (p=0; p<Spe_Specified_Num[Lwan][m]; p++){
-		      p0 = Spe_Trans_Orbital[Lwan][m][p];
-		      Lsum1 += CntCoes[Mc_AN][m][p]*OLP[1][Mc_AN][k][p0][l1];
-		      Lsum2 += CntCoes[Mc_AN][m][p]*OLP[2][Mc_AN][k][p0][l1];
-		      Lsum3 += CntCoes[Mc_AN][m][p]*OLP[3][Mc_AN][k][p0][l1];
-		    }
-
-		    Rsum0 = 0.0; 
-		    for (p=0; p<Spe_Specified_Num[Rwan][n]; p++){
-		      p0 = Spe_Trans_Orbital[Rwan][n][p];
-		      Rsum0 += CntCoes[Mj_AN][n][p]*OLP[0][Mj_AN][kl][p0][l2];
-		    }
-
-		    ene = v_eff[spin][Mk_AN][l1][l2];
-		    sumx += ene*Lsum1*Rsum0;
-		    sumy += ene*Lsum2*Rsum0;
-		    sumz += ene*Lsum3*Rsum0;
-		  }
-		}
-
-	      }
-
-	      if (k==0){
-		Hx[spin][m][n] = sumx;
-		Hy[spin][m][n] = sumy;
-		Hz[spin][m][n] = sumz;
-
-		Hx[2][m][n] = 0.0; 
-		Hy[2][m][n] = 0.0; 
-		Hz[2][m][n] = 0.0; 
-	      }
-	      else {
-		Hx[spin][m][n] += sumx;
-		Hy[spin][m][n] += sumy;
-		Hz[spin][m][n] += sumz;
-	      }
-	    }
-	  }
-	}
-      } /* if */
-    } /* k */
-
-    /****************************************************
-                          S*ep*dS 
-    ****************************************************/
-
-    if (q_AN==0){
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-          Hx2[0][m][n] = Hx[0][m][n];
-          Hy2[0][m][n] = Hy[0][m][n];
-          Hz2[0][m][n] = Hz[0][m][n];
-
-          Hx2[1][m][n] = Hx[1][m][n];
-          Hy2[1][m][n] = Hy[1][m][n];
-          Hz2[1][m][n] = Hz[1][m][n];
-        }
-      }
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-          Hx[0][m][n] = Hx2[0][m][n] + Hx2[0][n][m];
-          Hy[0][m][n] = Hy2[0][m][n] + Hy2[0][n][m];
-          Hz[0][m][n] = Hz2[0][m][n] + Hz2[0][n][m];
-
-          Hx[1][m][n] = Hx2[1][m][n] + Hx2[1][n][m];
-          Hy[1][m][n] = Hy2[1][m][n] + Hy2[1][n][m];
-          Hz[1][m][n] = Hz2[1][m][n] + Hz2[1][n][m];
-        }
-      }
-    }
-
-    else {
-
-      kg = natn[Gc_AN][0];
-      Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl = RMI1[Mc_AN][q_AN][0];
-
-      /****************************************************
-                        derivative at k=0
-      ****************************************************/
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-          for (spin=0; spin<=spinmax; spin++){
-
-  	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-            if (Cnt_switch==0){
-
-	      for (l1=0; l1<kan; l1++){
-  	        for (l2=0; l2<kan; l2++){
-		  ene = v_eff[spin][Mk_AN][l1][l2];
-		  sumx -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-		  sumy -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-		  sumz -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-		}
-	      }
-
-	    }
-
-            else if (Cnt_switch==1){
-
-              for (l1=0; l1<kan; l1++){
-                for (l2=0; l2<kan; l2++){
-
-		  Lsum0 = 0.0; 
-
-		  for (p=0; p<Spe_Specified_Num[Lwan][m]; p++){
-		    p0 = Spe_Trans_Orbital[Lwan][m][p];
-		    Lsum0 += CntCoes[Mc_AN][m][p]*OLP[0][Mc_AN][0][p0][l1];
-		  }
-
-		  Rsum1 = 0.0; 
-		  Rsum2 = 0.0; 
-		  Rsum3 = 0.0; 
-
-		  for (p=0; p<Spe_Specified_Num[Rwan][n]; p++){
-		    p0 = Spe_Trans_Orbital[Rwan][n][p];
-		    Rsum1 += CntCoes[Mj_AN][n][p]*OLP[1][Mj_AN][kl][p0][l2];
-		    Rsum2 += CntCoes[Mj_AN][n][p]*OLP[2][Mj_AN][kl][p0][l2];
-		    Rsum3 += CntCoes[Mj_AN][n][p]*OLP[3][Mj_AN][kl][p0][l2];
-		  }
-
-		  ene = v_eff[spin][Mk_AN][l1][l2];
-		  sumx -= ene*Lsum0*Rsum1;
-		  sumy -= ene*Lsum0*Rsum2;
-		  sumz -= ene*Lsum0*Rsum3;
-		}
-	      }
-	    }
-
-
-	    Hx[spin][m][n] += sumx;
-	    Hy[spin][m][n] += sumy;
-	    Hz[spin][m][n] += sumz;
-	  }
-	}
-      }
-    }
-
-  } /* if (h_AN==0) */
-
-  else {
-
-    /****************************************************
-                           dS*ep*S
-    ****************************************************/
-
-    kg = natn[Gc_AN][0];
-    Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-    wakg = WhatSpecies[kg];
-    kan = Spe_Total_NO[wakg];
-    kl1 = RMI1[Mc_AN][h_AN][0];
-    kl2 = RMI1[Mc_AN][q_AN][0];
-
-    for (m=0; m<ian; m++){
-      for (n=0; n<jan; n++){
-
-        for (spin=0; spin<=spinmax; spin++){
-
-   	  sumx = 0.0;
-	  sumy = 0.0;
-	  sumz = 0.0;
-
-          if (Cnt_switch==0){
-
-            for (l1=0; l1<kan; l1++){
-              for (l2=0; l2<kan; l2++){
-		ene = v_eff[spin][Mk_AN][l1][l2];
-		sumx -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-		sumy -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-		sumz -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	      }
-	    }
-	  }
-
-          else if (Cnt_switch==1){
-
-            for (l1=0; l1<kan; l1++){
-              for (l2=0; l2<kan; l2++){
-
-		Lsum1 = 0.0; 
-		Lsum2 = 0.0; 
-		Lsum3 = 0.0; 
-		for (p=0; p<Spe_Specified_Num[Lwan][m]; p++){
-		  p0 = Spe_Trans_Orbital[Lwan][m][p];
-		  Lsum1 += CntCoes[Mi_AN][m][p]*OLP[1][Mi_AN][kl1][p0][l1];
-		  Lsum2 += CntCoes[Mi_AN][m][p]*OLP[2][Mi_AN][kl1][p0][l1];
-		  Lsum3 += CntCoes[Mi_AN][m][p]*OLP[3][Mi_AN][kl1][p0][l1];
-		}
-
-		Rsum0 = 0.0; 
-		for (p=0; p<Spe_Specified_Num[Rwan][n]; p++){
-		  p0 = Spe_Trans_Orbital[Rwan][n][p];
-		  Rsum0 += CntCoes[Mj_AN][n][p]*OLP[0][Mj_AN][kl2][p0][l2];
-		}
-
-		ene = v_eff[spin][Mk_AN][l1][l2];
-		sumx -= ene*Lsum1*Rsum0;
-		sumy -= ene*Lsum2*Rsum0;
-		sumz -= ene*Lsum3*Rsum0;
-	      }
-	    }
-
-	  }
-
-
-	  Hx[spin][m][n] = sumx;
-	  Hy[spin][m][n] = sumy;
-	  Hz[spin][m][n] = sumz;
-
-	  Hx[2][m][n] = 0.0;         
-	  Hy[2][m][n] = 0.0;         
-	  Hz[2][m][n] = 0.0;         
-	}
-      }
-    }
-
-    /****************************************************
-                           S*ep*dS
-    ****************************************************/
-
-    if (q_AN==0){
-
-      for (k=0; k<=FNAN[Gc_AN]; k++){
-        kg = natn[Gc_AN][k];
-        Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-        wakg = WhatSpecies[kg];
-        kan = Spe_Total_NO[wakg];
-        kl1 = RMI1[Mc_AN][h_AN][k];
-        kl2 = RMI1[Mc_AN][q_AN][k];
-
-        if (0<=kl1){
-
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-
-              for (spin=0; spin<=spinmax; spin++){
-
-	        sumx = 0.0;
-	        sumy = 0.0;
-	        sumz = 0.0;
-
-                if (Cnt_switch==0){
-
-		  for (l1=0; l1<kan; l1++){
-		    for (l2=0; l2<kan; l2++){
-		      ene = v_eff[spin][Mk_AN][l1][l2];
-		      sumx += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		      sumy += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		      sumz += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-		    }
-		  }
-
-		}
-
-                else if (Cnt_switch==1){
-
-                  for (l1=0; l1<kan; l1++){
-                    for (l2=0; l2<kan; l2++){
-
-		      Lsum0 = 0.0; 
-
-		      for (p=0; p<Spe_Specified_Num[Lwan][m]; p++){
-			p0 = Spe_Trans_Orbital[Lwan][m][p];
-			Lsum0 += CntCoes[Mi_AN][m][p]*OLP[0][Mi_AN][kl1][p0][l1];
-		      }
-
-		      Rsum1 = 0.0; 
-		      Rsum2 = 0.0; 
-		      Rsum3 = 0.0; 
-
-		      for (p=0; p<Spe_Specified_Num[Rwan][n]; p++){
-			p0 = Spe_Trans_Orbital[Rwan][n][p];
-			Rsum1 += CntCoes[Mj_AN][n][p]*OLP[1][Mj_AN][kl2][p0][l2];
-			Rsum2 += CntCoes[Mj_AN][n][p]*OLP[2][Mj_AN][kl2][p0][l2];
-			Rsum3 += CntCoes[Mj_AN][n][p]*OLP[3][Mj_AN][kl2][p0][l2];
-		      }
-
-		      ene = v_eff[spin][Mk_AN][l1][l2];
-		      sumx += ene*Lsum0*Rsum1;
-		      sumy += ene*Lsum0*Rsum2;
-		      sumz += ene*Lsum0*Rsum3;
-
-		    }
-		  }
-		}
-
-		Hx[spin][m][n] += sumx;
-		Hy[spin][m][n] += sumy;
-		Hz[spin][m][n] += sumz;
-	      }
-	    }
-	  }
-	}
-
-      }
-    } /* if (q_AN==0) */
-
-    else {
-
-      kg = natn[Gc_AN][0];
-      Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl1 = RMI1[Mc_AN][h_AN][0];
-      kl2 = RMI1[Mc_AN][q_AN][0];
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-          for (spin=0; spin<=spinmax; spin++){
-
- 	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-            if (Cnt_switch==0){
-
-              for (l1=0; l1<kan; l1++){
-                for (l2=0; l2<kan; l2++){
-		  ene = v_eff[spin][Mk_AN][l1][l2];
-		  sumx -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  sumy -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  sumz -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-		}
-	      }
-	    }
-
-            else if (Cnt_switch==1){
-
-              for (l1=0; l1<kan; l1++){
-                for (l2=0; l2<kan; l2++){
-
-		  Lsum0 = 0.0; 
-
-		  for (p=0; p<Spe_Specified_Num[Lwan][m]; p++){
-		    p0 = Spe_Trans_Orbital[Lwan][m][p];
-		    Lsum0 += CntCoes[Mi_AN][m][p]*OLP[0][Mi_AN][kl1][p0][l1];
-		  }
-
-		  Rsum1 = 0.0; 
-		  Rsum2 = 0.0; 
-		  Rsum3 = 0.0; 
-
-		  for (p=0; p<Spe_Specified_Num[Rwan][n]; p++){
-		    p0 = Spe_Trans_Orbital[Rwan][n][p];
-		    Rsum1 += CntCoes[Mj_AN][n][p]*OLP[1][Mj_AN][kl2][p0][l2];
-		    Rsum2 += CntCoes[Mj_AN][n][p]*OLP[2][Mj_AN][kl2][p0][l2];
-		    Rsum3 += CntCoes[Mj_AN][n][p]*OLP[3][Mj_AN][kl2][p0][l2];
-		  }
-
-		  ene = v_eff[spin][Mk_AN][l1][l2];
-		  sumx -= ene*Lsum0*Rsum1;
-		  sumy -= ene*Lsum0*Rsum2;
-		  sumz -= ene*Lsum0*Rsum3;
-		}
-	      }
-	    }
-
-	    Hx[spin][m][n] += sumx;
-	    Hy[spin][m][n] += sumy;
-	    Hz[spin][m][n] += sumz;
-	  }
-	}
-      }
-    }
-  }
-
-  /****************************************************
-   freeing of arrays:
-
-   double Hx2[3][List_YOUSO[7]][List_YOUSO[7]];
-   double Hy2[3][List_YOUSO[7]][List_YOUSO[7]];
-   double Hz2[3][List_YOUSO[7]][List_YOUSO[7]];
-  ****************************************************/
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hx2[i][j]);
-    }
-    free(Hx2[i]);
-  }
-  free(Hx2);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hy2[i][j]);
-    }
-    free(Hy2[i]);
-  }
-  free(Hy2);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hz2[i][j]);
-    }
-    free(Hz2[i]);
-  }
-  free(Hz2);
-}
-
-
-
-
-
-
-
-void dH_U_NC_full(int Mc_AN, int h_AN, int q_AN,
-                  double *****OLP, dcomplex *****NC_v_eff,
-                  dcomplex ****Hx, dcomplex ****Hy, dcomplex ****Hz)
-{
-  int i,j,k,m,n,kg,kan,so,deri_kind,Mk_AN;
-  int ig,ian,jg,jan,kl,kl1,kl2,spin;
-  int wakg,l1,l2,l3,Gc_AN,Mi_AN,Mj_AN;
-  int Rwan,Lwan,p,p0,s1,s2;
-  double PF[2],sumx,sumy,sumz,ene;
-  double tmpx,tmpy,tmpz;
-  double Lsum0,Lsum1,Lsum2,Lsum3;
-  double Rsum0,Rsum1,Rsum2,Rsum3;
-  double PFp,PFm,ene_p,ene_m;
-  double Re00x,Re00y,Re00z;
-  double Re11x,Re11y,Re11z;
-  double Re01x,Re01y,Re01z;
-  double Re10x,Re10y,Re10z;
-  double Im00x,Im00y,Im00z;
-  double Im11x,Im11y,Im11z;
-  double Im01x,Im01y,Im01z;
-  double Im10x,Im10y,Im10z;
-
-  /****************************************************
-   start calc.
-  ****************************************************/
-
-  Gc_AN = M2G[Mc_AN];
-  ig = natn[Gc_AN][h_AN];
-  Lwan = WhatSpecies[ig];
-  Mi_AN = F_G2M[ig]; /* F_G2M should be used */ 
-  ian = Spe_Total_CNO[Lwan];
-  jg = natn[Gc_AN][q_AN];
-  Rwan = WhatSpecies[jg];
-  Mj_AN = F_G2M[jg]; /* F_G2M should be used */
-  jan = Spe_Total_CNO[Rwan];
-
-  if (h_AN==0){
-
-    /****************************************************
-                          dS*ep*S
-    ****************************************************/
-
-    for (k=0; k<=FNAN[Gc_AN]; k++){
-
-      kg = natn[Gc_AN][k];
-      Mk_AN = F_G2M[kg];  /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl = RMI1[Mc_AN][q_AN][k];
-
-      /****************************************************
-                  derivative at h_AN (=Mc_AN)                  
-      ****************************************************/
-
-      if (0<=kl){
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    Re00x = 0.0;     Re00y = 0.0;     Re00z = 0.0;
-	    Re11x = 0.0;     Re11y = 0.0;     Re11z = 0.0;
-	    Re01x = 0.0;     Re01y = 0.0;     Re01z = 0.0;
-	    Re10x = 0.0;     Re10y = 0.0;     Re10z = 0.0;
-
-	    Im00x = 0.0;     Im00y = 0.0;     Im00z = 0.0;
-	    Im11x = 0.0;     Im11y = 0.0;     Im11z = 0.0;
-	    Im01x = 0.0;     Im01y = 0.0;     Im01z = 0.0;
-	    Im10x = 0.0;     Im10y = 0.0;     Im10z = 0.0;
-
-	    for (l1=0; l1<kan; l1++){
-	      for (l2=0; l2<kan; l2++){
-
-		ene = NC_v_eff[0][0][Mk_AN][l1][l2].r;
-		Re00x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re00y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re00z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[1][1][Mk_AN][l1][l2].r;
-		Re11x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re11y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re11z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[0][1][Mk_AN][l1][l2].r;
-		Re01x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re01y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re01z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[1][0][Mk_AN][l1][l2].r;
-		Re10x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re10y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Re10z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[0][0][Mk_AN][l1][l2].i;
-		Im00x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im00y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im00z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[1][1][Mk_AN][l1][l2].i;
-		Im11x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im11y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im11z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[0][1][Mk_AN][l1][l2].i;
-		Im01x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im01y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im01z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-		ene = NC_v_eff[1][0][Mk_AN][l1][l2].i;
-		Im10x += ene*OLP[1][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im10y += ene*OLP[2][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-		Im10z += ene*OLP[3][Mc_AN][k][m][l1]*OLP[0][Mj_AN][kl][n][l2];
-
-	      }
-	    }
-
-
-	    if (k==0){
-	      Hx[0][0][m][n] = Complex(Re00x,Im00x);
-	      Hy[0][0][m][n] = Complex(Re00y,Im00y);
-	      Hz[0][0][m][n] = Complex(Re00z,Im00z);
-
-	      Hx[1][1][m][n] = Complex(Re11x,Im11x);
-	      Hy[1][1][m][n] = Complex(Re11y,Im11y);
-	      Hz[1][1][m][n] = Complex(Re11z,Im11z);
-
-	      Hx[0][1][m][n] = Complex(Re01x,Im01x);
-	      Hy[0][1][m][n] = Complex(Re01y,Im01y);
-	      Hz[0][1][m][n] = Complex(Re01z,Im01z);
-
-	      Hx[1][0][m][n] = Complex(Re10x,Im10x);
-	      Hy[1][0][m][n] = Complex(Re10y,Im10y);
-	      Hz[1][0][m][n] = Complex(Re10z,Im10z);
-	    }
-	    else{
-
-	      Hx[0][0][m][n].r += Re00x;  Hx[0][0][m][n].i += Im00x;
-	      Hy[0][0][m][n].r += Re00y;  Hy[0][0][m][n].i += Im00y;
-	      Hz[0][0][m][n].r += Re00z;  Hz[0][0][m][n].i += Im00z;
-
-	      Hx[1][1][m][n].r += Re11x;  Hx[1][1][m][n].i += Im11x;
-	      Hy[1][1][m][n].r += Re11y;  Hy[1][1][m][n].i += Im11y;
-	      Hz[1][1][m][n].r += Re11z;  Hz[1][1][m][n].i += Im11z;
-
-	      Hx[0][1][m][n].r += Re01x;  Hx[0][1][m][n].i += Im01x;
-	      Hy[0][1][m][n].r += Re01y;  Hy[0][1][m][n].i += Im01y;
-	      Hz[0][1][m][n].r += Re01z;  Hz[0][1][m][n].i += Im01z;
-
-	      Hx[1][0][m][n].r += Re10x;  Hx[1][0][m][n].i += Im10x;
-	      Hy[1][0][m][n].r += Re10y;  Hy[1][0][m][n].i += Im10y;
-	      Hz[1][0][m][n].r += Re10z;  Hz[1][0][m][n].i += Im10z;
-	    }
-
-	  } /* n */
-	} /* m */
-      } /* if */
-    } /* k */
-
-    /****************************************************
-                          S*ep*dS 
-    ****************************************************/
-
-    /* ????? */
-
-    if (q_AN==0){
- 
-      for (s1=0; s1<2; s1++){
-	for (s2=0; s2<2; s2++){
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-
-	      Hx[s1][s2][m][n].r = 2.0*Hx[s1][s2][m][n].r;
-	      Hy[s1][s2][m][n].r = 2.0*Hy[s1][s2][m][n].r;
-	      Hz[s1][s2][m][n].r = 2.0*Hz[s1][s2][m][n].r;
-
-	      Hx[s1][s2][m][n].i = 2.0*Hx[s1][s2][m][n].i;
-	      Hy[s1][s2][m][n].i = 2.0*Hy[s1][s2][m][n].i;
-	      Hz[s1][s2][m][n].i = 2.0*Hz[s1][s2][m][n].i;
-	    }
-	  }
-	}
-      }
-    }
-
-    else {
-
-      kg = natn[Gc_AN][0];
-      Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl = RMI1[Mc_AN][q_AN][0];
-
-      /****************************************************
-                        derivative at k=0
-      ****************************************************/
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-	  Re00x = 0.0;     Re00y = 0.0;     Re00z = 0.0;
-	  Re11x = 0.0;     Re11y = 0.0;     Re11z = 0.0;
-	  Re01x = 0.0;     Re01y = 0.0;     Re01z = 0.0;
-	  Re10x = 0.0;     Re10y = 0.0;     Re10z = 0.0;
-
-	  Im00x = 0.0;     Im00y = 0.0;     Im00z = 0.0;
-	  Im11x = 0.0;     Im11y = 0.0;     Im11z = 0.0;
-	  Im01x = 0.0;     Im01y = 0.0;     Im01z = 0.0;
-	  Im10x = 0.0;     Im10y = 0.0;     Im10z = 0.0;
-
-	  for (l1=0; l1<kan; l1++){
-	    for (l2=0; l2<kan; l2++){
-
-	      ene = NC_v_eff[0][0][Mk_AN][l1][l2].r;
-	      Re00x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Re00y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Re00z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[1][1][Mk_AN][l1][l2].r;
-	      Re11x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Re11y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Re11z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[0][1][Mk_AN][l1][l2].r;
-	      Re01x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Re01y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Re01z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[1][0][Mk_AN][l1][l2].r;
-	      Re10x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Re10y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Re10z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[0][0][Mk_AN][l1][l2].i;
-	      Im00x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Im00y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Im00z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[1][1][Mk_AN][l1][l2].i;
-	      Im11x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Im11y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Im11z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[0][1][Mk_AN][l1][l2].i;
-	      Im01x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Im01y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Im01z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	      ene = NC_v_eff[1][0][Mk_AN][l1][l2].i;
-	      Im10x -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[1][Mj_AN][kl][n][l2];
-	      Im10y -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[2][Mj_AN][kl][n][l2];
-	      Im10z -= ene*OLP[0][Mc_AN][0][m][l1]*OLP[3][Mj_AN][kl][n][l2];
-
-	    }
-	  }
-
-	  Hx[0][0][m][n].r += Re00x;  Hx[0][0][m][n].i += Im00x;
-	  Hy[0][0][m][n].r += Re00y;  Hy[0][0][m][n].i += Im00y;
-	  Hz[0][0][m][n].r += Re00z;  Hz[0][0][m][n].i += Im00z;
-
-	  Hx[1][1][m][n].r += Re11x;  Hx[1][1][m][n].i += Im11x;
-	  Hy[1][1][m][n].r += Re11y;  Hy[1][1][m][n].i += Im11y;
-	  Hz[1][1][m][n].r += Re11z;  Hz[1][1][m][n].i += Im11z;
-
-	  Hx[0][1][m][n].r += Re01x;  Hx[0][1][m][n].i += Im01x;
-	  Hy[0][1][m][n].r += Re01y;  Hy[0][1][m][n].i += Im01y;
-	  Hz[0][1][m][n].r += Re01z;  Hz[0][1][m][n].i += Im01z;
-
-	  Hx[1][0][m][n].r += Re10x;  Hx[1][0][m][n].i += Im10x;
-	  Hy[1][0][m][n].r += Re10y;  Hy[1][0][m][n].i += Im10y;
-	  Hz[1][0][m][n].r += Re10z;  Hz[1][0][m][n].i += Im10z;
-	}
-      }
-    }
-
-  } /* if (h_AN==0) */
-
-  else {
-
-    /****************************************************
-                           dS*ep*S
-    ****************************************************/
-
-    kg = natn[Gc_AN][0];
-    Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-    wakg = WhatSpecies[kg];
-    kan = Spe_Total_NO[wakg];
-    kl1 = RMI1[Mc_AN][h_AN][0];
-    kl2 = RMI1[Mc_AN][q_AN][0];
-
-    for (m=0; m<ian; m++){
-      for (n=0; n<jan; n++){
-
-	Re00x = 0.0;     Re00y = 0.0;     Re00z = 0.0;
-	Re11x = 0.0;     Re11y = 0.0;     Re11z = 0.0;
-	Re01x = 0.0;     Re01y = 0.0;     Re01z = 0.0;
-	Re10x = 0.0;     Re10y = 0.0;     Re10z = 0.0;
-
-	Im00x = 0.0;     Im00y = 0.0;     Im00z = 0.0;
-	Im11x = 0.0;     Im11y = 0.0;     Im11z = 0.0;
-	Im01x = 0.0;     Im01y = 0.0;     Im01z = 0.0;
-	Im10x = 0.0;     Im10y = 0.0;     Im10z = 0.0;
-
-	for (l1=0; l1<kan; l1++){
-	  for (l2=0; l2<kan; l2++){
-
-	    ene = NC_v_eff[0][0][Mk_AN][l1][l2].r;
-	    Re00x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re00y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re00z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[1][1][Mk_AN][l1][l2].r;
-	    Re11x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re11y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re11z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[0][1][Mk_AN][l1][l2].r;
-	    Re01x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re01y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re01z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[1][0][Mk_AN][l1][l2].r;
-	    Re10x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re10y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Re10z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[0][0][Mk_AN][l1][l2].i;
-	    Im00x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im00y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im00z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[1][1][Mk_AN][l1][l2].i;
-	    Im11x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im11y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im11z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[0][1][Mk_AN][l1][l2].i;
-	    Im01x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im01y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im01z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	    ene = NC_v_eff[1][0][Mk_AN][l1][l2].i;
-	    Im10x -= ene*OLP[1][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im10y -= ene*OLP[2][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-	    Im10z -= ene*OLP[3][Mi_AN][kl1][m][l1]*OLP[0][Mj_AN][kl2][n][l2];
-
-	  }
-	}
-
-	Hx[0][0][m][n] = Complex(Re00x,Im00x);
-	Hy[0][0][m][n] = Complex(Re00y,Im00y);
-	Hz[0][0][m][n] = Complex(Re00z,Im00z);
-
-	Hx[1][1][m][n] = Complex(Re11x,Im11x);
-	Hy[1][1][m][n] = Complex(Re11y,Im11y);
-	Hz[1][1][m][n] = Complex(Re11z,Im11z);
-
-	Hx[0][1][m][n] = Complex(Re01x,Im01x);
-	Hy[0][1][m][n] = Complex(Re01y,Im01y);
-	Hz[0][1][m][n] = Complex(Re01z,Im01z);
-
-	Hx[1][0][m][n] = Complex(Re10x,Im10x);
-	Hy[1][0][m][n] = Complex(Re10y,Im10y);
-	Hz[1][0][m][n] = Complex(Re10z,Im10z);
-      }
-    }
-
-    /****************************************************
-                           S*ep*dS
-    ****************************************************/
-
-    if (q_AN==0){
-
-      for (k=0; k<=FNAN[Gc_AN]; k++){
-        kg = natn[Gc_AN][k];
-        Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-        wakg = WhatSpecies[kg];
-        kan = Spe_Total_NO[wakg];
-        kl1 = RMI1[Mc_AN][h_AN][k];
-        kl2 = RMI1[Mc_AN][q_AN][k];
-
-        if (0<=kl1){
-
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-
-	      Re00x = 0.0;     Re00y = 0.0;     Re00z = 0.0;
-	      Re11x = 0.0;     Re11y = 0.0;     Re11z = 0.0;
-	      Re01x = 0.0;     Re01y = 0.0;     Re01z = 0.0;
-	      Re10x = 0.0;     Re10y = 0.0;     Re10z = 0.0;
-
-	      Im00x = 0.0;     Im00y = 0.0;     Im00z = 0.0;
-	      Im11x = 0.0;     Im11y = 0.0;     Im11z = 0.0;
-	      Im01x = 0.0;     Im01y = 0.0;     Im01z = 0.0;
-	      Im10x = 0.0;     Im10y = 0.0;     Im10z = 0.0;
-
-	      for (l1=0; l1<kan; l1++){
-		for (l2=0; l2<kan; l2++){
-
-		  ene = NC_v_eff[0][0][Mk_AN][l1][l2].r;
-		  Re00x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Re00y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Re00z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[1][1][Mk_AN][l1][l2].r;
-		  Re11x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Re11y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Re11z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[0][1][Mk_AN][l1][l2].r;
-		  Re01x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Re01y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Re01z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[1][0][Mk_AN][l1][l2].r;
-		  Re10x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Re10y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Re10z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[0][0][Mk_AN][l1][l2].i;
-		  Im00x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Im00y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Im00z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[1][1][Mk_AN][l1][l2].i;
-		  Im11x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Im11y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Im11z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[0][1][Mk_AN][l1][l2].i;
-		  Im01x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Im01y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Im01z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		  ene = NC_v_eff[1][0][Mk_AN][l1][l2].i;
-		  Im10x += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-		  Im10y += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-		  Im10z += ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-		}
-	      }
-
-	      Hx[0][0][m][n].r += Re00x;  Hx[0][0][m][n].i += Im00x;
-	      Hy[0][0][m][n].r += Re00y;  Hy[0][0][m][n].i += Im00y;
-	      Hz[0][0][m][n].r += Re00z;  Hz[0][0][m][n].i += Im00z;
-
-	      Hx[1][1][m][n].r += Re11x;  Hx[1][1][m][n].i += Im11x;
-	      Hy[1][1][m][n].r += Re11y;  Hy[1][1][m][n].i += Im11y;
-	      Hz[1][1][m][n].r += Re11z;  Hz[1][1][m][n].i += Im11z;
-
-	      Hx[0][1][m][n].r += Re01x;  Hx[0][1][m][n].i += Im01x;
-	      Hy[0][1][m][n].r += Re01y;  Hy[0][1][m][n].i += Im01y;
-	      Hz[0][1][m][n].r += Re01z;  Hz[0][1][m][n].i += Im01z;
-
-	      Hx[1][0][m][n].r += Re10x;  Hx[1][0][m][n].i += Im10x;
-	      Hy[1][0][m][n].r += Re10y;  Hy[1][0][m][n].i += Im10y;
-	      Hz[1][0][m][n].r += Re10z;  Hz[1][0][m][n].i += Im10z;
-
-	    }
-	  }
-	}
-
-      }
-    } /* if (q_AN==0) */
-
-    else {
-
-      kg = natn[Gc_AN][0];
-      Mk_AN = F_G2M[kg]; /* F_G2M should be used */
-      wakg = WhatSpecies[kg];
-      kan = Spe_Total_NO[wakg];
-      kl1 = RMI1[Mc_AN][h_AN][0];
-      kl2 = RMI1[Mc_AN][q_AN][0];
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-	  Re00x = 0.0;     Re00y = 0.0;     Re00z = 0.0;
-	  Re11x = 0.0;     Re11y = 0.0;     Re11z = 0.0;
-	  Re01x = 0.0;     Re01y = 0.0;     Re01z = 0.0;
-	  Re10x = 0.0;     Re10y = 0.0;     Re10z = 0.0;
-
-	  Im00x = 0.0;     Im00y = 0.0;     Im00z = 0.0;
-	  Im11x = 0.0;     Im11y = 0.0;     Im11z = 0.0;
-	  Im01x = 0.0;     Im01y = 0.0;     Im01z = 0.0;
-	  Im10x = 0.0;     Im10y = 0.0;     Im10z = 0.0;
-
-	  for (l1=0; l1<kan; l1++){
-	    for (l2=0; l2<kan; l2++){
-
-	      ene = NC_v_eff[0][0][Mk_AN][l1][l2].r;
-	      Re00x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Re00y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Re00z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[1][1][Mk_AN][l1][l2].r;
-	      Re11x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Re11y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Re11z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[0][1][Mk_AN][l1][l2].r;
-	      Re01x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Re01y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Re01z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[1][0][Mk_AN][l1][l2].r;
-	      Re10x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Re10y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Re10z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[0][0][Mk_AN][l1][l2].i;
-	      Im00x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Im00y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Im00z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[1][1][Mk_AN][l1][l2].i;
-	      Im11x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Im11y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Im11z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[0][1][Mk_AN][l1][l2].i;
-	      Im01x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Im01y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Im01z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	      ene = NC_v_eff[1][0][Mk_AN][l1][l2].i;
-	      Im10x -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[1][Mj_AN][kl2][n][l2];
-	      Im10y -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[2][Mj_AN][kl2][n][l2];
-	      Im10z -= ene*OLP[0][Mi_AN][kl1][m][l1]*OLP[3][Mj_AN][kl2][n][l2];
-
-	    }
-	  }
-
-	  Hx[0][0][m][n].r += Re00x;  Hx[0][0][m][n].i += Im00x;
-	  Hy[0][0][m][n].r += Re00y;  Hy[0][0][m][n].i += Im00y;
-	  Hz[0][0][m][n].r += Re00z;  Hz[0][0][m][n].i += Im00z;
-
-	  Hx[1][1][m][n].r += Re11x;  Hx[1][1][m][n].i += Im11x;
-	  Hy[1][1][m][n].r += Re11y;  Hy[1][1][m][n].i += Im11y;
-	  Hz[1][1][m][n].r += Re11z;  Hz[1][1][m][n].i += Im11z;
-
-	  Hx[0][1][m][n].r += Re01x;  Hx[0][1][m][n].i += Im01x;
-	  Hy[0][1][m][n].r += Re01y;  Hy[0][1][m][n].i += Im01y;
-	  Hz[0][1][m][n].r += Re01z;  Hz[0][1][m][n].i += Im01z;
-
-	  Hx[1][0][m][n].r += Re10x;  Hx[1][0][m][n].i += Im10x;
-	  Hy[1][0][m][n].r += Re10y;  Hy[1][0][m][n].i += Im10y;
-	  Hz[1][0][m][n].r += Re10z;  Hz[1][0][m][n].i += Im10z;
-	  
-	}
-      }
-    }
-  }
-
-}
-
-
-
-
-
-
-
-void dHCH(int where_flag,
+void Core_Gradient(int where_flag,
           int Mc_AN, int h_AN, int q_AN,
           double *****OLP1,
           SpinOrbitalBlock Hx, SpinOrbitalBlock Hy, SpinOrbitalBlock Hz)
@@ -5610,22 +939,22 @@ void dHCH(int where_flag,
     for (l=0; l<=Spe_MaxL_Basis[wakg]; l++){
       for (mul=0; mul<Spe_Num_Basis[wakg][l]; mul++){
 
-	apply_flag = 0; 
+        apply_flag = 0;
 
 	if      ((strcmp(Core_Hole_Orbital,"s")==0) && l==0 && mul==0) {
 
 	  if (Core_Hole_J==1) target_spin = 0;
 	  else                target_spin = 1;
 
-	  apply_flag = 1; 
-	} 
+          apply_flag = 1;
+        }
 
 	else if ((strcmp(Core_Hole_Orbital,"p")==0) && l==1 && mul==0) {
 
 	  if (Core_Hole_J<=3) target_spin = 0;
 	  else                target_spin = 1;
 
-	  apply_flag = 1; 
+          apply_flag = 1;
 	}
 
 	else if ((strcmp(Core_Hole_Orbital,"d")==0) && l==2 && mul==0) {
@@ -5633,19 +962,19 @@ void dHCH(int where_flag,
 	  if (Core_Hole_J<=5) target_spin = 0;
 	  else                target_spin = 1;
 
-	  apply_flag = 1; 
+          apply_flag = 1;
 	}
 
-	else if ((strcmp(Core_Hole_Orbital,"f")==0) && l==3 && mul==0) { 
-		
+        else if ((strcmp(Core_Hole_Orbital,"f")==0) && l==3 && mul==0) {
+
 	  if (Core_Hole_J<=7) target_spin = 0;
 	  else                target_spin = 1;
 
-	  apply_flag = 1; 
+          apply_flag = 1;
 	}
 
 	/* set the penalty into all the states speficied by l and mul */
-            
+
 	if (apply_flag==1 && Core_Hole_J==0){
 	  for (i=0; i<(2*l+1); i++){
 	    penalty[0][L+i] = penalty_value;
@@ -5661,7 +990,7 @@ void dHCH(int where_flag,
 
 	/* increment of L */
 
-	L += 2*l+1; 
+        L += 2*l+1;
       }
     }
   }
@@ -5715,7 +1044,7 @@ void dHCH(int where_flag,
       if (0<=kl && VPS_j_dependency[wakg]==0 && where_flag==0){
 
         if (Mj_AN<=Matomnum) Mj_AN2 = Mj_AN;
-        else                 Mj_AN2 = Matomnum + 1; 
+        else                 Mj_AN2 = Matomnum + 1;
 
         if (kg==Core_Hole_Atom){
 
@@ -5760,7 +1089,7 @@ void dHCH(int where_flag,
       else if ( 0<=kl && VPS_j_dependency[wakg]==1 && where_flag==0 ){
 
         if (Mj_AN<=Matomnum) Mj_AN2 = Mj_AN;
-        else                 Mj_AN2 = Matomnum + 1; 
+        else                 Mj_AN2 = Matomnum + 1;
 
 	for (m=0; m<ian; m++){
 	  for (n=0; n<jan; n++){
@@ -5769,8 +1098,8 @@ void dHCH(int where_flag,
             sumx1 = Complex(0.0,0.0); sumy1 = Complex(0.0,0.0); sumz1 = Complex(0.0,0.0);
             sumx2 = Complex(0.0,0.0); sumy2 = Complex(0.0,0.0); sumz2 = Complex(0.0,0.0);
 
-	    dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
+            dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
                      &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
                      1.0,
                      Mc_AN ,k, m,
@@ -5781,12 +1110,12 @@ void dHCH(int where_flag,
 
             if (q_AN==0){
 
-	      dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                       &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
+              dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                       &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
                        &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
                        -1.0,
                        Mj_AN2, kl,n,
-                       Mc_AN ,k, m, 
+                       Mc_AN ,k, m,
                        kg, wakg,
                        penalty_value,
                        OLP1 );
@@ -5823,7 +1152,7 @@ void dHCH(int where_flag,
     } /* k */
 
     /****************************************************
-                           H*ep*dH 
+                           H*ep*dH
     ****************************************************/
 
     /* h_AN==0 && q_AN==0 */
@@ -5834,27 +1163,27 @@ void dHCH(int where_flag,
         for (n=m; n<jan; n++){
 
           tmpx = Hx[0][m][n].r + Hx[0][n][m].r;
-          Hx[0][m][n].r = tmpx; 
+          Hx[0][m][n].r = tmpx;
           Hx[0][n][m].r = tmpx;
 
           tmpy = Hy[0][m][n].r + Hy[0][n][m].r;
-          Hy[0][m][n].r = tmpy; 
+          Hy[0][m][n].r = tmpy;
           Hy[0][n][m].r = tmpy;
 
           tmpz = Hz[0][m][n].r + Hz[0][n][m].r;
-          Hz[0][m][n].r = tmpz; 
+          Hz[0][m][n].r = tmpz;
           Hz[0][n][m].r = tmpz;
 
           tmpx = Hx[1][m][n].r + Hx[1][n][m].r;
-          Hx[1][m][n].r = tmpx; 
+          Hx[1][m][n].r = tmpx;
           Hx[1][n][m].r = tmpx;
 
           tmpy = Hy[1][m][n].r + Hy[1][n][m].r;
-          Hy[1][m][n].r = tmpy; 
+          Hy[1][m][n].r = tmpy;
           Hy[1][n][m].r = tmpy;
 
           tmpz = Hz[1][m][n].r + Hz[1][n][m].r;
-          Hz[1][m][n].r = tmpz; 
+          Hz[1][m][n].r = tmpz;
           Hz[1][n][m].r = tmpz;
         }
       }
@@ -5878,7 +1207,7 @@ void dHCH(int where_flag,
 	  kl2 = RMI1[Mc_AN][q_AN][0];
 	}
 	else{
-	  Mj_AN2 = Matomnum + 1; 
+          Mj_AN2 = Matomnum + 1;
 	  kl2 = RMI1[Mc_AN][0][q_AN];
 	}
 
@@ -5927,7 +1256,7 @@ void dHCH(int where_flag,
 	  kl2 = RMI1[Mc_AN][q_AN][0];
 	}
 	else{
-	  Mj_AN2 = Matomnum + 1; 
+          Mj_AN2 = Matomnum + 1;
 	  kl2 = RMI1[Mc_AN][0][q_AN];
 	}
 
@@ -5938,10 +1267,10 @@ void dHCH(int where_flag,
 	    sumx1 = Complex(0.0,0.0);  sumy1 = Complex(0.0,0.0);  sumz1 = Complex(0.0,0.0);
 	    sumx2 = Complex(0.0,0.0);  sumy2 = Complex(0.0,0.0);  sumz2 = Complex(0.0,0.0);
 
-  	    /* 1 */
+            /* 1 */
 
-	    dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
+            dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
                      &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
                      -1.0,
                      Mj_AN2,kl2,n,
@@ -5989,14 +1318,14 @@ void dHCH(int where_flag,
        H*ep*dH
 
        if (h_AN!=0 && where_flag==0)
-       This happens 
-       only if 
+       This happens
+       only if
        ( SpinP_switch==3
          &&
-         (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-  	   || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1
+         (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
+           || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1
            || Zeeman_NCO_switch==1)
-         && 
+         &&
          q_AN==0
        )
     ****************************************************/
@@ -6009,7 +1338,7 @@ void dHCH(int where_flag,
       kl = RMI1[Mc_AN][h_AN][k];
 
       if (Mi_AN<=Matomnum) Mi_AN2 = Mi_AN;
-      else                 Mi_AN2 = Matomnum + 1; 
+      else                 Mi_AN2 = Matomnum + 1;
 
       if (0<=kl && VPS_j_dependency[wakg]==1){
 
@@ -6020,8 +1349,8 @@ void dHCH(int where_flag,
 	    sumx1 = Complex(0.0,0.0);  sumy1 = Complex(0.0,0.0);  sumz1 = Complex(0.0,0.0);
 	    sumx2 = Complex(0.0,0.0);  sumy2 = Complex(0.0,0.0);  sumz2 = Complex(0.0,0.0);
 
-	    dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
+            dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
                      &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
                      -1.0,
                      Mj_AN,  k,  n,
@@ -6058,7 +1387,7 @@ void dHCH(int where_flag,
 	}
       }
 
-    }     
+    }
 
   }
 
@@ -6112,9 +1441,9 @@ void dHCH(int where_flag,
 	    Hy[1][m][n].r = sumy[1];
 	    Hz[1][m][n].r = sumz[1];
 
-	    Hx[2][m][n].r = 0.0;         
-	    Hy[2][m][n].r = 0.0;         
-	    Hz[2][m][n].r = 0.0;         
+            Hx[2][m][n].r = 0.0;
+            Hy[2][m][n].r = 0.0;
+            Hz[2][m][n].r = 0.0;
 
 	    Hx[0][m][n].i = 0.0;
 	    Hy[0][m][n].i = 0.0;
@@ -6148,9 +1477,9 @@ void dHCH(int where_flag,
 
           /* 2 */
 
-	  dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                   &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
-                   &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i, 
+          dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                   &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
+                   &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
 		   1.0,
 		   Matomnum+1, kl1,m,
 		   Matomnum+1, kl2,n,
@@ -6206,7 +1535,7 @@ void dHCH(int where_flag,
 
         if (kg==Core_Hole_Atom){
 
-  	  /* calculate the multiplication */
+          /* calculate the multiplication */
 
 	  for (m=0; m<ian; m++){
 	    for (n=0; n<jan; n++){
@@ -6215,7 +1544,7 @@ void dHCH(int where_flag,
 	      sumy[0] = 0.0; sumy[1] = 0.0;
 	      sumz[0] = 0.0; sumz[1] = 0.0;
 
-  	      for (i=0; i<Spe_Total_CNO[wakg]; i++){
+              for (i=0; i<Spe_Total_CNO[wakg]; i++){
 
 		sumx[0] -= penalty[0][i]*OLP1[0][Matomnum+1][kl1][m][i]*OLP1[1][Matomnum+1][kl2][n][i];
 		sumy[0] -= penalty[0][i]*OLP1[0][Matomnum+1][kl1][m][i]*OLP1[2][Matomnum+1][kl2][n][i];
@@ -6254,9 +1583,9 @@ void dHCH(int where_flag,
 
             /* 4 */
 
-	    dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i, 
-                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i, 
-                     &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i, 
+            dHCH_SO( &sumx0.r,&sumx0.i, &sumy0.r,&sumy0.i, &sumz0.r,&sumz0.i,
+                     &sumx1.r,&sumx1.i, &sumy1.r,&sumy1.i, &sumz1.r,&sumz1.i,
+                     &sumx2.r,&sumx2.i, &sumy2.r,&sumy2.i, &sumz2.r,&sumz2.i,
 		     -1.0,
 		     Matomnum+1, kl2,n,
 		     Matomnum+1, kl1,m,
@@ -6297,7 +1626,7 @@ void dHCH(int where_flag,
   } /* else */
 
   /****************************************************
-               contribution by dampingF 
+               contribution by dampingF
   ****************************************************/
 
   /* Qij * dH/dx  */
@@ -6364,7 +1693,7 @@ void dHCH(int where_flag,
 
     if (SpinP_switch==0 || SpinP_switch==1){
 
-      if (h_AN==0){ 
+      if (h_AN==0){
         for (so=0; so<=somax; so++){
 	  for (m=0; m<ian; m++){
 	    for (n=0; n<jan; n++){
@@ -6376,7 +1705,7 @@ void dHCH(int where_flag,
         }
       }
 
-      else if (q_AN==0){ 
+      else if (q_AN==0){
         for (so=0; so<=somax; so++){
 	  for (m=0; m<ian; m++){
 	    for (n=0; n<jan; n++){
@@ -6391,7 +1720,7 @@ void dHCH(int where_flag,
 
     else if (SpinP_switch==3){
 
-      if (h_AN==0){ 
+      if (h_AN==0){
         for (so=0; so<=somax; so++){
 	  for (m=0; m<ian; m++){
 	    for (n=0; n<jan; n++){
@@ -6403,7 +1732,7 @@ void dHCH(int where_flag,
         }
       }
 
-      else if (q_AN==0){ 
+      else if (q_AN==0){
         for (so=0; so<=somax; so++){
 	  for (m=0; m<ian; m++){
 	    for (n=0; n<jan; n++){
@@ -6417,7 +1746,7 @@ void dHCH(int where_flag,
 
       if (SO_switch==1){
 
-        if (h_AN==0){ 
+        if (h_AN==0){
 	  for (so=0; so<=somax; so++){
 	    for (m=0; m<ian; m++){
 	      for (n=0; n<jan; n++){
@@ -6429,7 +1758,7 @@ void dHCH(int where_flag,
 	  }
 	}
 
-        else if (q_AN==0){ 
+        else if (q_AN==0){
 	  for (so=0; so<=somax; so++){
 	    for (m=0; m<ian; m++){
 	      for (n=0; n<jan; n++){
@@ -6465,7 +1794,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	     int Mc_AN, int k,  int m,
 	     int Mj_AN, int kl, int n,
              int kg, int wakg,
-             double penalty_value, 
+             double penalty_value,
 	     double *****OLP1)
 {
   int L,L2,l,mul,apply_flag;
@@ -6484,30 +1813,30 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
   for (l=0; l<=Spe_MaxL_Basis[wakg]; l++){
     for (mul=0; mul<Spe_Num_Basis[wakg][l]; mul++){
 
-      apply_flag = 0; 
+      apply_flag = 0;
 
       if      ((strcmp(Core_Hole_Orbital,"s")==0) && l==0 && mul==0) {
 
-	L2 = 0; 
-	apply_flag = 1; 
-      } 
+        L2 = 0;
+        apply_flag = 1;
+      }
 
       else if ((strcmp(Core_Hole_Orbital,"p")==0) && l==1 && mul==0) {
 
-	L2 = 2; 
-	apply_flag = 1; 
+        L2 = 2;
+        apply_flag = 1;
       }
 
       else if ((strcmp(Core_Hole_Orbital,"d")==0) && l==2 && mul==0) {
- 
-	L2 = 4; 
-	apply_flag = 1; 
+
+        L2 = 4;
+        apply_flag = 1;
       }
 
-      else if ((strcmp(Core_Hole_Orbital,"f")==0) && l==3 && mul==0) { 
+      else if ((strcmp(Core_Hole_Orbital,"f")==0) && l==3 && mul==0) {
 
-	L2 = 6; 
-	apply_flag = 1; 
+        L2 = 6;
+        apply_flag = 1;
       }
 
       if (apply_flag==1){
@@ -6519,13 +1848,13 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	if      (L2==0){
 
 	  if (Core_Hole_J==0){
-	    /* for Core_Hole_J==0 */ 
+            /* for Core_Hole_J==0 */
 	    d12_p12 = penalty_value;
 	    d12_m12 = penalty_value;
 	  }
 
 	  else{
-	    /* for Core_Hole_J!=0 */ 
+            /* for Core_Hole_J!=0 */
 	    d12_p12 = penalty_value*(Core_Hole_J==1);
 	    d12_m12 = penalty_value*(Core_Hole_J==2);
 	  }
@@ -6534,7 +1863,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	else if (L2==2){
 
 	  if (Core_Hole_J==0){
-	    /* for Core_Hole_J==0 */ 
+            /* for Core_Hole_J==0 */
 	    d32_p32 = penalty_value/3.0;
 	    d32_p12 = penalty_value/3.0;
 	    d32_m12 = penalty_value/3.0;
@@ -6545,7 +1874,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	  }
 
 	  else{
-	    /* for Core_Hole_J!=0 */ 
+            /* for Core_Hole_J!=0 */
 	    d32_p32 = penalty_value/3.0*(Core_Hole_J==1);
 	    d32_p12 = penalty_value/3.0*(Core_Hole_J==2);
 	    d32_m12 = penalty_value/3.0*(Core_Hole_J==3);
@@ -6559,7 +1888,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	else if (L2==4){
 
 	  if (Core_Hole_J==0){
-	    /* for Core_Hole_J==0 */ 
+            /* for Core_Hole_J==0 */
 	    d52_p52 = penalty_value/5.0;
 	    d52_p32 = penalty_value/5.0;
 	    d52_p12 = penalty_value/5.0;
@@ -6574,7 +1903,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	  }
 
 	  else{
-	    /* for Core_Hole_J!=0 */ 
+            /* for Core_Hole_J!=0 */
 	    d52_p52 = penalty_value/5.0*(Core_Hole_J==1);
 	    d52_p32 = penalty_value/5.0*(Core_Hole_J==2);
 	    d52_p12 = penalty_value/5.0*(Core_Hole_J==3);
@@ -6592,7 +1921,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	else if (L2==6){
 
 	  if (Core_Hole_J==0){
-	    /* for Core_Hole_J==0 */ 
+            /* for Core_Hole_J==0 */
 	    d72_p72 = penalty_value/7.0;
 	    d72_p52 = penalty_value/7.0;
 	    d72_p32 = penalty_value/7.0;
@@ -6611,7 +1940,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	  }
 
 	  else{
-	    /* for Core_Hole_J!=0 */ 
+            /* for Core_Hole_J!=0 */
 	    d72_p72 = penalty_value/7.0*(Core_Hole_J==1);
 	    d72_p52 = penalty_value/7.0*(Core_Hole_J==2);
 	    d72_p32 = penalty_value/7.0*(Core_Hole_J==3);
@@ -6639,50 +1968,50 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 
 	  /***************
                  p
-	  ***************/ 
+          ***************/
 
 	  if (L2==2){
 
-	    /* real contribution of l+1/2 to off-diagonal up-down matrix */ 
+            /* real contribution of l+1/2 to off-diagonal up-down matrix */
 	    *sumx2r += fugou*(
                d32_m12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
- 	      -d32_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+              -d32_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	    *sumy2r += fugou*(
                d32_m12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
- 	      -d32_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+              -d32_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	    *sumz2r += fugou*(
                d32_m12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
- 	      -d32_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+              -d32_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
-	    /* imaginary contribution of l+1/2 to off-diagonal up-down matrix */ 
+            /* imaginary contribution of l+1/2 to off-diagonal up-down matrix */
 	    *sumx2i += fugou*(
 	      -d32_m12*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
-	      +d32_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] ); 
+              +d32_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] );
 
 	    *sumx2i += fugou*(
 	      -d32_m12*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
-	      +d32_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] ); 
+              +d32_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] );
 
 	    *sumx2i += fugou*(
 	      -d32_m12*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
-	      +d32_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] ); 
+              +d32_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] );
 
-	    /* real contribution of l-1/2 for to off-diagonal up-down matrix */ 
+            /* real contribution of l-1/2 for to off-diagonal up-down matrix */
 	    *sumx2r -= fugou*(
- 	       d12_m12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
-	      -d12_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+               d12_m12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
+              -d12_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	    *sumy2r -= fugou*(
- 	       d12_m12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
-	      -d12_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+               d12_m12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
+              -d12_p12*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	    *sumz2r -= fugou*(
- 	       d12_m12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
-	      -d12_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+               d12_m12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
+              -d12_p12*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L  ] );
 
-	    /* imaginary contribution of l-1/2 to off-diagonal up-down matrix */ 
+            /* imaginary contribution of l-1/2 to off-diagonal up-down matrix */
 	    *sumx2i -= fugou*(
 	      -d12_m12*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	      +d12_p12*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1] );
@@ -6698,11 +2027,11 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 
 	  /***************
                  d
-	  ***************/ 
+          ***************/
 
 	  else if (L2==4){
 
-	    /* real contribution of l+1/2 to off diagonal up-down matrix */ 
+            /* real contribution of l+1/2 to off diagonal up-down matrix */
 
 	    *sumx2r += fugou*(
 	      -sqrt(3.0)*d52_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+3]
@@ -6728,7 +2057,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      +d52_m32*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -d52_p32*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+2] );
 
-	    /* imaginary contribution of l+1/2 to off diagonal up-down matrix */ 
+            /* imaginary contribution of l+1/2 to off diagonal up-down matrix */
 
 	    *sumx2i += fugou*(
 	       sqrt(3.0)*d52_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
@@ -6754,7 +2083,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -d52_m32*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+3]
 	      +d52_p32*OLP1[3][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+2] );
 
-	    /* real contribution of l-1/2 for to diagonal up-down matrix */ 
+            /* real contribution of l-1/2 for to diagonal up-down matrix */
 
 	    *sumx2r -= fugou*(
 	      -sqrt(3.0)*d32_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+3]
@@ -6780,10 +2109,10 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      +d32_m32*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -d32_p32*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+2] );
 
-	    /* imaginary contribution of l-1/2 to off diagonal up-down matrix */ 
+            /* imaginary contribution of l-1/2 to off diagonal up-down matrix */
 
 	    *sumx2i -= fugou*(
- 	       sqrt(3.0)*d32_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
+               sqrt(3.0)*d32_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -sqrt(3.0)*d32_m12*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L  ]
 	      +d32_m32*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -d32_p32*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+1]
@@ -6791,7 +2120,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
               +d32_p32*OLP1[1][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+2] );
 
 	    *sumy2i -= fugou*(
- 	       sqrt(3.0)*d32_p12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
+               sqrt(3.0)*d32_p12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -sqrt(3.0)*d32_m12*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L  ]
 	      +d32_m32*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -d32_p32*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+1]
@@ -6799,7 +2128,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
               +d32_p32*OLP1[2][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+2] );
 
 	    *sumz2i -= fugou*(
- 	       sqrt(3.0)*d32_p12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
+               sqrt(3.0)*d32_p12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -sqrt(3.0)*d32_m12*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L  ]
 	      +d32_m32*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+4]
 	      -d32_p32*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+1]
@@ -6809,11 +2138,11 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 
 	  /***************
                          f
-	  ***************/ 
+          ***************/
 
 	  else if (L2==6){
 
-	    /* real contribution of l+1/2 to off diagonal up-down matrix */ 
+            /* real contribution of l+1/2 to off diagonal up-down matrix */
 
 	    *sumx2r += fugou*(
 	      -sqrt(6.0)*d72_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
@@ -6851,7 +2180,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -sqrt(1.5)*d72_p52*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+6]
 	      +sqrt(1.5)*d72_m52*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+4] );
 
-	    /* imaginary contribution of l+1/2 to off diagonal up-down matrix */ 
+            /* imaginary contribution of l+1/2 to off diagonal up-down matrix */
 
 	    *sumx2i += fugou*(
 	       sqrt(6.0)*d72_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -6889,9 +2218,9 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -sqrt(1.5)*d72_p52*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+5]
 	      +sqrt(1.5)*d72_m52*OLP1[3][Mc_AN][k][m][L+5]*OLP1[0][Mj_AN][kl][n][L+4] );
 
-	    /* real contribution of l-1/2 for to off-diagonal up-down matrix */ 
+            /* real contribution of l-1/2 for to off-diagonal up-down matrix */
 
-	    *sumx2r -= fugou*( 
+            *sumx2r -= fugou*(
 	      -sqrt(6.0)*d52_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
 	      +sqrt(6.0)*d52_m12*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ]
 	      -sqrt(2.5)*d52_p32*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+3]
@@ -6903,7 +2232,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -sqrt(1.5)*d52_p52*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+6]
 	      +sqrt(1.5)*d52_m52*OLP1[1][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+4] );
 
-	    *sumy2r -= fugou*( 
+            *sumy2r -= fugou*(
 	      -sqrt(6.0)*d52_p12*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
 	      +sqrt(6.0)*d52_m12*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ]
 	      -sqrt(2.5)*d52_p32*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+3]
@@ -6915,7 +2244,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -sqrt(1.5)*d52_p52*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+6]
 	      +sqrt(1.5)*d52_m52*OLP1[2][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+4] );
 
-	    *sumz2r -= fugou*( 
+            *sumz2r -= fugou*(
 	      -sqrt(6.0)*d52_p12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
 	      +sqrt(6.0)*d52_m12*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ]
 	      -sqrt(2.5)*d52_p32*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+3]
@@ -6927,7 +2256,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      -sqrt(1.5)*d52_p52*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+6]
 	      +sqrt(1.5)*d52_m52*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+4] );
 
-	    /* imaginary contribution of l-1/2 to off diagonal up-down matrix */ 
+            /* imaginary contribution of l-1/2 to off diagonal up-down matrix */
 
 	    *sumx2i -= fugou*(
 	       sqrt(6.0)*d52_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -6966,43 +2295,43 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	      +sqrt(1.5)*d52_m52*OLP1[3][Mc_AN][k][m][L+5]*OLP1[0][Mj_AN][kl][n][L+4] );
 	  }
 
-	} /* if (SpinP_switch==3) */ 
+        } /* if (SpinP_switch==3) */
 
 	/****************************************************
             off-diagonal contribution on up-up and dn-dn
 	****************************************************/
 
-	/* p */ 
+        /* p */
 
 	if (L2==2){
 
-	  /* contribution of l+1/2 for up spin */ 
+          /* contribution of l+1/2 for up spin */
 
 	  *sumx0i += 0.5*fugou*(
 	    +( d32_m12-3.0*d32_p32)*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(-d32_m12+3.0*d32_p32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(-d32_m12+3.0*d32_p32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	  *sumy0i += 0.5*fugou*(
 	    +( d32_m12-3.0*d32_p32)*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(-d32_m12+3.0*d32_p32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(-d32_m12+3.0*d32_p32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	  *sumz0i += 0.5*fugou*(
 	    +( d32_m12-3.0*d32_p32)*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(-d32_m12+3.0*d32_p32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(-d32_m12+3.0*d32_p32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
-	  /* contribution of l+1/2 for down spin */ 
+          /* contribution of l+1/2 for down spin */
 
 	  *sumx1i += 0.5*fugou*(
 	    +(-d32_p12+3.0*d32_m32)*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(+d32_p12-3.0*d32_m32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(+d32_p12-3.0*d32_m32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	  *sumy1i += 0.5*fugou*(
 	    +(-d32_p12+3.0*d32_m32)*OLP1[2][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(+d32_p12-3.0*d32_m32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(+d32_p12-3.0*d32_m32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	  *sumz1i += 0.5*fugou*(
 	    +(-d32_p12+3.0*d32_m32)*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
-	    +(+d32_p12-3.0*d32_m32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] ); 
+            +(+d32_p12-3.0*d32_m32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
 	  /* contribution of l-1/2 for up spin */
 
@@ -7018,7 +2347,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	     d12_m12*OLP1[3][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -d12_m12*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 
-	  /* contribution of l-1/2 for down spin */ 
+          /* contribution of l-1/2 for down spin */
 
 	  *sumx1i += fugou*(
 	    -d12_p12*OLP1[1][Mc_AN][k][m][L  ]*OLP1[0][Mj_AN][kl][n][L+1]
@@ -7033,96 +2362,96 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	    +d12_p12*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L  ] );
 	}
 
-	/* d */ 
+        /* d */
 
 	else if (L2==4){
 
-	  /* contribution of l+1/2 for up spin */ 
+          /* contribution of l+1/2 for up spin */
 
 	  *sumx0i += 0.5*fugou*(
 	    +(     d52_m32-5.0*d52_p52)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(    -d52_m32+5.0*d52_p52)*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 2.0*d52_m12-4.0*d52_p32)*OLP1[1][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-2.0*d52_m12+4.0*d52_p32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-2.0*d52_m12+4.0*d52_p32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumy0i += 0.5*fugou*(
 	    +(     d52_m32-5.0*d52_p52)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(    -d52_m32+5.0*d52_p52)*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 2.0*d52_m12-4.0*d52_p32)*OLP1[2][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-2.0*d52_m12+4.0*d52_p32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-2.0*d52_m12+4.0*d52_p32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumz0i += 0.5*fugou*(
 	    +(     d52_m32-5.0*d52_p52)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(    -d52_m32+5.0*d52_p52)*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 2.0*d52_m12-4.0*d52_p32)*OLP1[3][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-2.0*d52_m12+4.0*d52_p32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-2.0*d52_m12+4.0*d52_p32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
-	  /* contribution of l+1/2 for down spin */ 
+          /* contribution of l+1/2 for down spin */
 
 	  *sumx1i += 0.5*fugou*(
 	    -(     d52_p32-5.0*d52_m52)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    -(    -d52_p32+5.0*d52_m52)*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 2.0*d52_p12-4.0*d52_m32)*OLP1[1][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    -(-2.0*d52_p12+4.0*d52_m32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-2.0*d52_p12+4.0*d52_m32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumy1i += 0.5*fugou*(
 	    -(     d52_p32-5.0*d52_m52)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    -(    -d52_p32+5.0*d52_m52)*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 2.0*d52_p12-4.0*d52_m32)*OLP1[2][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    -(-2.0*d52_p12+4.0*d52_m32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-2.0*d52_p12+4.0*d52_m32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumz1i += 0.5*fugou*(
 	    -(     d52_p32-5.0*d52_m52)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    -(    -d52_p32+5.0*d52_m52)*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 2.0*d52_p12-4.0*d52_m32)*OLP1[3][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    -(-2.0*d52_p12+4.0*d52_m32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-2.0*d52_p12+4.0*d52_m32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
-	  /* contribution of l-1/2 for up spin */ 
+          /* contribution of l-1/2 for up spin */
 
 	  *sumx0i += 0.5*fugou*(
 	     (         4.0*d32_m32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        -4.0*d32_m32)*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 3.0*d32_m12-d32_p32)*OLP1[1][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-3.0*d32_m12+d32_p32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-3.0*d32_m12+d32_p32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumy0i += 0.5*fugou*(
 	     (         4.0*d32_m32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        -4.0*d32_m32)*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 3.0*d32_m12-d32_p32)*OLP1[2][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-3.0*d32_m12+d32_p32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-3.0*d32_m12+d32_p32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumz0i += 0.5*fugou*(
 	     (         4.0*d32_m32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        -4.0*d32_m32)*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    +( 3.0*d32_m12-d32_p32)*OLP1[3][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-	    +(-3.0*d32_m12+d32_p32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            +(-3.0*d32_m12+d32_p32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
-	  /* contribution of l-1/2 for down spin */ 
+          /* contribution of l-1/2 for down spin */
 
 	  *sumx1i += 0.5*fugou*(
 	     (        -4.0*d32_p32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        +4.0*d32_p32)*OLP1[1][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 3.0*d32_p12-d32_m32)*OLP1[1][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-            -(-3.0*d32_p12+d32_m32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-3.0*d32_p12+d32_m32)*OLP1[1][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumy1i += 0.5*fugou*(
 	     (        -4.0*d32_p32)*OLP1[2][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        +4.0*d32_p32)*OLP1[2][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 3.0*d32_p12-d32_m32)*OLP1[2][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-            -(-3.0*d32_p12+d32_m32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-3.0*d32_p12+d32_m32)*OLP1[2][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 
 	  *sumz1i += 0.5*fugou*(
 	     (        -4.0*d32_p32)*OLP1[3][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
 	    +(        +4.0*d32_p32)*OLP1[3][Mc_AN][k][m][L+2]*OLP1[0][Mj_AN][kl][n][L+1]
 	    -( 3.0*d32_p12-d32_m32)*OLP1[3][Mc_AN][k][m][L+3]*OLP1[0][Mj_AN][kl][n][L+4]
-            -(-3.0*d32_p12+d32_m32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] ); 
+            -(-3.0*d32_p12+d32_m32)*OLP1[3][Mc_AN][k][m][L+4]*OLP1[0][Mj_AN][kl][n][L+3] );
 	}
 
-	/* f */ 
+        /* f */
 
 	else if (L2==6){
 
-	  /* contribution of l+1/2 for up spin */ 
+          /* contribution of l+1/2 for up spin */
 
 	  *sumx0i += 0.5*fugou*(
 	     ( 3.0*d72_m12-5.0*d72_p32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -7148,7 +2477,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	    +( 1.0*d72_m52-7.0*d72_p72)*OLP1[3][Mc_AN][k][m][L+5]*OLP1[0][Mj_AN][kl][n][L+6]
             +(-1.0*d72_m52+7.0*d72_p72)*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+5] );
 
-	  /* contribution of l+1/2 for down spin */ 
+          /* contribution of l+1/2 for down spin */
 
 	  *sumx1i += 0.5*fugou*(
 	    -( 3.0*d72_p12-5.0*d72_m32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -7174,7 +2503,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	    -( 1.0*d72_p52-7.0*d72_m72)*OLP1[3][Mc_AN][k][m][L+5]*OLP1[0][Mj_AN][kl][n][L+6]
 	    -(-1.0*d72_p52+7.0*d72_m72)*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+5] );
 
-	  /* contribution of l-1/2 for up spin */ 
+          /* contribution of l-1/2 for up spin */
 
 	  *sumx0i += 0.5*fugou*(
 	     ( 4.0*d52_m12-2.0*d52_p32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -7200,7 +2529,7 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	    +(+6.0*d52_m52            )*OLP1[3][Mc_AN][k][m][L+5]*OLP1[0][Mj_AN][kl][n][L+6]
 	    +(-6.0*d52_m52            )*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+5] );
 
-	  /* contribution of l-1/2 for down spin */ 
+          /* contribution of l-1/2 for down spin */
 
 	  *sumx1i += 0.5*fugou*(
 	    -( 4.0*d52_p12-2.0*d52_m32)*OLP1[1][Mc_AN][k][m][L+1]*OLP1[0][Mj_AN][kl][n][L+2]
@@ -7485,1444 +2814,13 @@ void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, dou
 	  *sumz1r += 0.5*(6.0*d52_p52            )*OLP1[3][Mc_AN][k][m][L+6]*OLP1[0][Mj_AN][kl][n][L+6];
 	}
 
-      } /* if (apply_flag==1) */ 
+      } /* if (apply_flag==1) */
 
       /* increment of L */
- 
-      L += 2*l + 1; 
+
+      L += 2*l + 1;
 
     } /* mul */
   } /* l */
 
 }
-
-
-
-
-void Force_CoreHole(double *****CDM0, double *****iDM0)
-{
-  /****************************************************
-        Force arising from the penalty functional 
-        to create a core hole 
-  ****************************************************/
-
-  int Mc_AN,Gc_AN,Cwan,i,j,h_AN,q_AN,Mq_AN,start_q_AN;
-  int jan,kl,km,kl1,Qwan,Gq_AN,Gh_AN,Mh_AN,Hwan,ian;
-  int l1,l2,l3,l,LL,Mul1,tno0,ncp,so;
-  int tno1,tno2,size1,size2,n,kk,num,po,po1,po2;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  int **S_array,**R_array;
-  int S_comm_flag,R_comm_flag;
-  int SA_num,q,Sc_AN,GSc_AN,smul;
-  int Sc_wan,Sh_AN,GSh_AN,Sh_wan;
-  int Sh_AN2,fan,jg,j0,jg0,Mj_AN0;
-  int Original_Mc_AN;
-
-  double rcutA,rcutB,rcut;
-  double dEx,dEy,dEz,ene,pref;
-  double Stime_atom, Etime_atom;
-  dcomplex ***Hx,***Hy,***Hz;
-  dcomplex ***Hx0,***Hy0,***Hz0;
-  dcomplex ***Hx1,***Hy1,***Hz1;
-  int *Snd_OLP_Size,*Rcv_OLP_Size;  
-  int *Indicator;
-  double *tmp_array;
-  double *tmp_array2;
-
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop,ODNloop;
-  int *OneD2h_AN,*OneD2q_AN;
-  double *dEx_threads;
-  double *dEy_threads;
-  double *dEz_threads;
-  double stime,etime;
-  double stime1,etime1;
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  dtime(&stime);
-
-  /****************************
-       allocation of arrays 
-  *****************************/
-
-  Indicator = (int*)malloc(sizeof(int)*numprocs);
-
-  S_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    S_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  R_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    R_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  Snd_OLP_Size = (int*)malloc(sizeof(int)*numprocs);
-  Rcv_OLP_Size = (int*)malloc(sizeof(int)*numprocs);
-
-  /* initialize the temporal array storing the force contribution */
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = F_M2G[Mc_AN];
-    Gxyz[Gc_AN][41] = 0.0;
-    Gxyz[Gc_AN][42] = 0.0;
-    Gxyz[Gc_AN][43] = 0.0;
-  }
-
-  /*****************************************}********************** 
-      THE FIRST CASE:
-      In case of I=i or I=j 
-      for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-  ****************************************************************/
-
-  /*******************************************************
-   *******************************************************
-       multiplying overlap integrals WITH COMMUNICATION
-
-       In case of I=i or I=j 
-       for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-   *******************************************************
-   *******************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  dtime(&stime);
-
-  Hx0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hx0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hx0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hy0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hy0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hy0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hz0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hz0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hz0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hx1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hx1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hx1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hy1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hy1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hy1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  Hz1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-  for (i=0; i<3; i++){
-    Hz1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      Hz1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-    }
-  }
-
-  for (ID=0; ID<numprocs; ID++){
-    F_Snd_Num_WK[ID] = 0;
-    F_Rcv_Num_WK[ID] = 0;
-  }
-
-  do {
-
-    /***********************************                                                            
-            set the size of data                                                                      
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /* find the data size to send the block data */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[Cwan];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[Hwan];
-	  size1 += tno1*tno2;
-	}
-
-	Snd_OLP_Size[IDS] = size1;
-	MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-      }
-      else{
-	Snd_OLP_Size[IDS] = 0;
-      }
-
-      /* receiving of the size of the data */
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-	MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	Rcv_OLP_Size[IDR] = size2;
-      }
-      else{
-	Rcv_OLP_Size[IDR] = 0;
-      }
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) )  MPI_Wait(&request,&stat);
-
-    } /* ID */
-
-
-    /***********************************
-               data transfer
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /******************************
-            sending of the data 
-      ******************************/
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = Snd_OLP_Size[IDS];
-
-	/* allocation of the array */
-
-	tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	/* multidimentional array to the vector array */
-
-	num = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN]; 
-	tno1 = Spe_Total_CNO[Cwan];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];        
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[Hwan];
-
-	  for (i=0; i<tno1; i++){
-	    for (j=0; j<tno2; j++){
-	      tmp_array[num] = OLP_CH[0][Mc_AN][h_AN][i][j];
-	      num++;
-	    } 
-	  } 
-	}
-
-	MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-      }
-
-      /******************************
-        receiving of the block data
-      ******************************/
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-        
-	size2 = Rcv_OLP_Size[IDR];
-	tmp_array2 = (double*)malloc(sizeof(double)*size2);
-	MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-	/* store */
-
-	num = 0;
-	n = F_Rcv_Num_WK[IDR];
-	Original_Mc_AN = F_TopMAN[IDR] + n;
-
-	Gc_AN = Rcv_GAN[IDR][n];
-	Cwan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[Cwan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[Hwan];
-
-	  for (i=0; i<tno1; i++){
-	    for (j=0; j<tno2; j++){
-	      OLP_CH[0][Matomnum+1][h_AN][i][j] = tmp_array2[num];
-	      num++;
-	    }
-	  }
-	}
-
-	/* free tmp_array2 */
-	free(tmp_array2);
-
-	/*****************************************************************
-                           multiplying overlap integrals
-	*****************************************************************/
-
-	for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-	  dtime(&Stime_atom);
-
-	  dEx = 0.0; 
-	  dEy = 0.0; 
-	  dEz = 0.0; 
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  fan = FNAN[Gc_AN];
-
-	  h_AN = 0;
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Mh_AN = F_G2M[Gh_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  ian = Spe_Total_CNO[Hwan];
-
-	  n = F_Rcv_Num_WK[IDR];
-	  jg = Rcv_GAN[IDR][n];
-
-	  for (j0=0; j0<=fan; j0++){
-
-	    jg0 = natn[Gc_AN][j0];
-	    Mj_AN0 = F_G2M[jg0];
-
-	    po2 = 0;
-	    if (Original_Mc_AN==Mj_AN0){
-	      po2 = 1;
-	      q_AN = j0;
-	    }
-
-	    if (po2==1){
-
-	      Gq_AN = natn[Gc_AN][q_AN];
-	      Mq_AN = F_G2M[Gq_AN];
-	      Qwan = WhatSpecies[Gq_AN];
-	      jan = Spe_Total_CNO[Qwan];
-	      kl = RMI1[Mc_AN][h_AN][q_AN];
-
- 	      dHCH(0,Mc_AN,h_AN,q_AN,OLP_CH,Hx0,Hy0,Hz0);
-
-	      /* contribution of force = Trace(CDM0*dH) */
-	      /* spin non-polarization */
-
-	      if (SpinP_switch==0){
-
-                if (q_AN==h_AN) pref = 2.0;
-                else            pref = 4.0; 
-
-		for (i=0; i<ian; i++){
-		  for (j=0; j<jan; j++){
-
-		    dEx += pref*CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r;
-		    dEy += pref*CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r;
-		    dEz += pref*CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r;
-		  }
-		}
-	      }
-
-	      /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	      else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-		   && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-		if (q_AN==h_AN) pref = 1.0;
-		else            pref = 2.0; 
-
-		for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		  for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		    dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			         + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r);
-		    dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-				 + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r);
-		    dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-				 + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r);
-		  }
-		}
-	      }
-
-	      /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	      else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-                     || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-                if (q_AN==h_AN){
-
-		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		      dEx +=
-			  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
-
-		      dEz +=  
-			  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-			- iDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r
-			- iDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i; 
-
-		    }
-		  }
-		}
-
-                else {
-
-		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
-		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
-
-		      dEx += 
-			  CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].i
-		    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
-
-		      dEz +=
-			  CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
-			- iDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].i
-			+ CDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].r
-			- iDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hz0[2][i][j].i;
-
-		    } /* j */
-		  } /* i */
-
-		  dHCH(0,Mc_AN,q_AN,h_AN,OLP_CH,Hx1,Hy1,Hz1);
-
-		  kl1 = RMI1[Mc_AN][q_AN][h_AN];
-
-		  for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
-		    for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
-
-		      dEx += 
-			  CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
-
-		      dEy += 
-			  CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
-
-		      dEz +=
-			  CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
-			- iDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].i
-			+ CDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].r
-			- iDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].i
-		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hz1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hz1[2][i][j].i;
-
-		    } /* j */
-		  } /* i */
-
-                }
-	      }
-
-	    } /* if (po2==1) */
-	  } /* j0 */             
-
-	  /* force from #4B */
-
-	  Gxyz[Gc_AN][41] += dEx;
-	  Gxyz[Gc_AN][42] += dEy;
-	  Gxyz[Gc_AN][43] += dEz;
-
-	  /* timing */
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-	} /* Mc_AN */
-
-	  /********************************************
-            increment of F_Rcv_Num_WK[IDR] 
-	  ********************************************/
-
-	F_Rcv_Num_WK[IDR]++;
-
-      } /* if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) {
-
-	MPI_Wait(&request,&stat);
-	free(tmp_array);  /* freeing of array */
-
-	/********************************************
-             increment of F_Snd_Num_WK[IDS]
-	********************************************/
-
-	F_Snd_Num_WK[IDS]++;
-      } 
-
-    } /* ID */
-
-    /*****************************************************
-      check whether all the communications have finished
-    *****************************************************/
-
-    po = 0;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) po += F_Snd_Num[IDS]-F_Snd_Num_WK[IDS];
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ) po += F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR];
-    }
-
-  } while (po!=0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hx0[i][j]);
-    }
-    free(Hx0[i]);
-  }
-  free(Hx0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hy0[i][j]);
-    }
-    free(Hy0[i]);
-  }
-  free(Hy0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hz0[i][j]);
-    }
-    free(Hz0[i]);
-  }
-  free(Hz0);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hx1[i][j]);
-    }
-    free(Hx1[i]);
-  }
-  free(Hx1);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hy1[i][j]);
-    }
-    free(Hy1[i]);
-  }
-  free(Hy1);
-
-  for (i=0; i<3; i++){
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(Hz1[i][j]);
-    }
-    free(Hz1[i]);
-  }
-  free(Hz1);
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part1 of force_HCH=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HCH1) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-  }
-
-  /*******************************************************
-   *******************************************************
-     THE FIRST CASE:
-     multiplying overlap integrals WITHOUT COMMUNICATION
-
-     In case of I=i or I=j 
-     for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-   *******************************************************
-   *******************************************************/
-
-  dtime(&stime);
-
-#pragma omp parallel shared(time_per_atom,Gxyz,CDM0,SpinP_switch,SO_switch,Hub_U_switch,F_U_flag,Constraint_NCS_switch,Zeeman_NCS_switch,Zeeman_NCO_switch,OLP_CH,RMI1,FNAN,Spe_Total_CNO,WhatSpecies,F_G2M,natn,M2G,Matomnum,List_YOUSO,F_NL_flag) private(Hx0,Hy0,Hz0,Hx1,Hy1,Hz1,OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,dEx,dEy,dEz,Gc_AN,h_AN,Gh_AN,Mh_AN,Hwan,ian,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,kl1,i,j,kk,pref)
-  {
-
-    /* allocation of array */
-
-    Hx0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hx0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hy0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hy0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hy0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hz0 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hz0[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hz0[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hx1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hx1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hx1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hy1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hy1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hy1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    Hz1 = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-    for (i=0; i<3; i++){
-      Hz1[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-      for (j=0; j<List_YOUSO[7]; j++){
-	Hz1[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-      }
-    }
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      dEx = 0.0; 
-      dEy = 0.0; 
-      dEz = 0.0; 
-
-      Gc_AN = M2G[Mc_AN];
-      h_AN = 0;
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      ian = Spe_Total_CNO[Hwan];
-
-      for (q_AN=0; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	Gq_AN = natn[Gc_AN][q_AN];
-	Mq_AN = F_G2M[Gq_AN];
-
-	if (Mq_AN<=Matomnum){
-
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-          dHCH(0,Mc_AN,h_AN,q_AN,OLP_CH,Hx0,Hy0,Hz0);
-
-	  if (SpinP_switch==0){
-
-            if (q_AN==h_AN) pref = 2.0;
-            else            pref = 4.0; 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-
-		dEx += pref*CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r;
-		dEy += pref*CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r;
-		dEz += pref*CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r;
-	      }
-	    }
-	  }
-
-          /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	  else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-	        && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-	    if (q_AN==h_AN) pref = 1.0;
-	    else            pref = 2.0; 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-
-		dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r);
-		dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r);
-		dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-			     + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r);
-	      }
-	    }
-	  }
-
-	  /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	  else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
-		|| 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-            if (q_AN==h_AN){
-
-	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
-
-		  dEx += 
-                      CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
-		- 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz0[2][i][j].r
-		- 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i;
-
-		}
-	      }
-            }
-
-            else{
-
-              for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
-		for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
-
-		  dEx += 
-                      CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
-		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
-		    - iDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].i
-		    + CDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].r
-		    - iDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hz0[2][i][j].i;
-
-		} /* j */
-	      } /* i */
-
-              dHCH(0,Mc_AN,q_AN,h_AN,OLP_CH,Hx1,Hy1,Hz1);
-
-       	      kl1 = RMI1[Mc_AN][q_AN][h_AN];
-
-	      for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
-		for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
-
-		  dEx += 
-		      CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].i
-		+ 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
-		- 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
-
-		  dEy += 
-                      CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
-	        + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-	        - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
-
-		  dEz +=
-                      CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
-		    - iDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].i
-		    + CDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].r
-		    - iDM0[1][Mq_AN][kl1][i][j]*Hz1[1][i][j].i
-	        + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hz1[2][i][j].r
-		- 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hz1[2][i][j].i;
-
-		} /* j */
-	      } /* i */
-
-	    } 
-	  }
-	}
-      }
-
-      /* force from #4B */
-
-      if (F_NL_flag==1){
-        Gxyz[Gc_AN][41] += dEx;
-        Gxyz[Gc_AN][42] += dEy;
-        Gxyz[Gc_AN][43] += dEz;
-      }
-
-      /* timing */
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-    /* freeing of array */
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hx0[i][j]);
-      }
-      free(Hx0[i]);
-    }
-    free(Hx0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hy0[i][j]);
-      }
-      free(Hy0[i]);
-    }
-    free(Hy0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hz0[i][j]);
-      }
-      free(Hz0[i]);
-    }
-    free(Hz0);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hx1[i][j]);
-      }
-      free(Hx1[i]);
-    }
-    free(Hx1);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hy1[i][j]);
-      }
-      free(Hy1[i]);
-    }
-    free(Hy1);
-
-    for (i=0; i<3; i++){
-      for (j=0; j<List_YOUSO[7]; j++){
-	free(Hz1[i][j]);
-      }
-      free(Hz1[i]);
-    }
-    free(Hz1);
-
-  } /* #pragma omp parallel */
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part2 of force_HCH=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HCH2) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-  }
-
-  /*************************************************************
-     THE SECOND CASE:
-     In case of I=k with I!=i and I!=j
-     d [ \sum_k <i|k>ek<k|j> ]/dRI  
-  *************************************************************/
-
-  /************************************************************ 
-    MPI communication of OLP_CH whose basis part is not located 
-    on own site but projector part is located on own site. 
-  ************************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  dtime(&stime);
-
-  for (ID=0; ID<numprocs; ID++) Indicator[ID] = 0;
-
-  for (Mc_AN=1; Mc_AN<=Max_Matomnum; Mc_AN++){
-
-    if (Mc_AN<=Matomnum)  Gc_AN = M2G[Mc_AN];
-    else                  Gc_AN = 0;
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      i = Indicator[IDS]; 
-      po = 0;
-
-      Gh_AN = Pro_Snd_GAtom[IDS][i]; 
-
-      if (Gh_AN!=0){
-
-	/* find the range with the same global atomic number */
-
-	do {
-
-	  i++;
-	  if (Gh_AN!=Pro_Snd_GAtom[IDS][i]) po = 1;
-	} while(po==0);
-
-	i--;
-	SA_num = i - Indicator[IDS] + 1;
-
-	/* find the data size to send the block data */
-
-	size1 = 0;
-	for (q=Indicator[IDS]; q<=(Indicator[IDS]+SA_num-1); q++){
-
-	  Sc_AN = Pro_Snd_MAtom[IDS][q]; 
-	  GSc_AN = F_M2G[Sc_AN];
-	  Sc_wan = WhatSpecies[GSc_AN];
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  Sh_AN = Pro_Snd_LAtom[IDS][q]; 
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_CNO[Sh_wan];
-
-	  size1 += 4*tno1*tno2;
-	  size1 += 3;
-	}
-
-      } /* if (Gh_AN!=0) */
-
-      else {
-	SA_num = 0;
-	size1 = 0;
-      }
-        
-      S_array[IDS][0] = Gh_AN;
-      S_array[IDS][1] = SA_num;
-      S_array[IDS][2] = size1;
-
-      if (ID!=0){
-	MPI_Isend(&S_array[IDS][0], 3, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-	MPI_Recv( &R_array[IDR][0], 3, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	MPI_Wait(&request,&stat);
-      }
-      else {
-	R_array[myid][0] = S_array[myid][0];
-	R_array[myid][1] = S_array[myid][1];
-	R_array[myid][2] = S_array[myid][2];
-      }
-
-      if (R_array[IDR][0]==Gc_AN) R_comm_flag = 1;
-      else                        R_comm_flag = 0;
-
-      if (ID!=0){
-	MPI_Isend(&R_comm_flag, 1, MPI_INT, IDR, tag, mpi_comm_level1, &request);
-	MPI_Recv( &S_comm_flag, 1, MPI_INT, IDS, tag, mpi_comm_level1, &stat);
-	MPI_Wait(&request,&stat);
-      }
-      else{
-	S_comm_flag = R_comm_flag;
-      }
-
-      /*****************************************
-                    send the data
-      *****************************************/
-        
-      /* if (S_comm_flag==1) then, send data to IDS */
-         
-      if (S_comm_flag==1){
-
-	/* allocate tmp_array */
-
-	tmp_array = (double*)malloc(sizeof(double)*size1);
-
-	/* multidimentional array to vector array */
-
-	num = 0;
-
-	for (q=Indicator[IDS]; q<=(Indicator[IDS]+SA_num-1); q++){
-
-	  Sc_AN = Pro_Snd_MAtom[IDS][q]; 
-	  GSc_AN = F_M2G[Sc_AN];
-	  Sc_wan = WhatSpecies[GSc_AN];
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  Sh_AN = Pro_Snd_LAtom[IDS][q]; 
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_CNO[Sh_wan];
-	  Sh_AN2 = Pro_Snd_LAtom2[IDS][q]; 
-
-	  tmp_array[num] = (double)Sc_AN;  num++;
-	  tmp_array[num] = (double)Sh_AN;  num++; 
-	  tmp_array[num] = (double)Sh_AN2; num++; 
-
-	  for (kk=0; kk<=3; kk++){
-	    for (i=0; i<tno1; i++){
-	      for (j=0; j<tno2; j++){
-		tmp_array[num] = OLP_CH[kk][Sc_AN][Sh_AN][i][j];
-		num++;
-	      }
-	    }
-	  }
-	}
-
-	if (ID!=0){
-	  MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-	}
-
-	/* update Indicator[IDS] */
-
-	Indicator[IDS] += SA_num;
-
-      } /* if (S_comm_flag==1) */ 
-
-      /*****************************************
-                   receiving the data
-      *****************************************/
-
-      /* if (R_comm_flag==1) then, receive the data from IDR */
-
-      if (R_comm_flag==1){
-
-	size2 = R_array[IDR][2]; 
-	tmp_array2 = (double*)malloc(sizeof(double)*size2);
-
-	if (ID!=0){
-	  MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-	}
-	else{
-	  for (i=0; i<size2; i++) tmp_array2[i] = tmp_array[i];
-	}
-
-	/* store */
-
-	num = 0;
-
-	for (n=0; n<R_array[IDR][1]; n++){
-            
-	  Sc_AN  = (int)tmp_array2[num]; num++;
-	  Sh_AN  = (int)tmp_array2[num]; num++;
-	  Sh_AN2 = (int)tmp_array2[num]; num++;
-
-	  GSc_AN = natn[Gc_AN][Sh_AN2]; 
-	  Sc_wan = WhatSpecies[GSc_AN]; 
-	  tno1 = Spe_Total_CNO[Sc_wan];
-
-	  GSh_AN = natn[GSc_AN][Sh_AN];
-	  Sh_wan = WhatSpecies[GSh_AN];
-	  tno2 = Spe_Total_CNO[Sh_wan];
-
-	  for (kk=0; kk<=3; kk++){
-	    for (i=0; i<tno1; i++){
-	      for (j=0; j<tno2; j++){
-		OLP_CH[kk][Matomnum+1][Sh_AN2][i][j] = tmp_array2[num];
-		num++;
-	      }
-	    }
-	  }
-	}
-
-	/* free tmp_array2 */
-	free(tmp_array2);
- 
-      } /* if (R_comm_flag==1) */
-
-      if (S_comm_flag==1){
-	if (ID!=0) MPI_Wait(&request,&stat);
-	free(tmp_array);  /* freeing of array */
-      }
-      
-    } /* ID */
-
-    if (Mc_AN<=Matomnum){ 
-
-      /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-      {
-	Nthrds0 = omp_get_num_threads();
-      }
-
-      /* allocation of arrays */
-      dEx_threads = (double*)malloc(sizeof(double)*Nthrds0);
-      dEy_threads = (double*)malloc(sizeof(double)*Nthrds0);
-      dEz_threads = (double*)malloc(sizeof(double)*Nthrds0);
-
-      for (Nloop=0; Nloop<Nthrds0; Nloop++){
-	dEx_threads[Nloop] = 0.0;
-	dEy_threads[Nloop] = 0.0;
-	dEz_threads[Nloop] = 0.0;
-      }
-
-      /* one-dimensionalize the h_AN and q_AN loops */ 
-
-      OneD2h_AN = (int*)malloc(sizeof(int)*(FNAN[Gc_AN]+1)*(FNAN[Gc_AN]+2));
-      OneD2q_AN = (int*)malloc(sizeof(int)*(FNAN[Gc_AN]+1)*(FNAN[Gc_AN]+2));
-
-      ODNloop = 0;
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
-	 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) 
-         || (Solver==5 || Solver==8 || Solver==11) )
-	  start_q_AN = 0;
-	else
-	  start_q_AN = h_AN;
-
-	for (q_AN=start_q_AN; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-	  if (0<=kl){
-	    OneD2h_AN[ODNloop] = h_AN;
-	    OneD2q_AN[ODNloop] = q_AN; 
-	    ODNloop++;      
-	  }
-	}
-      }
-
-#pragma omp parallel shared(ODNloop,OneD2h_AN,OneD2q_AN,Mc_AN,Gc_AN,dEx_threads,dEy_threads,dEz_threads,CDM0,SpinP_switch,SO_switch,Hub_U_switch,Constraint_NCS_switch,Zeeman_NCS_switch,Zeeman_NCO_switch,OLP_CH,RMI1,Spe_Total_CNO,WhatSpecies,F_G2M,natn,FNAN,List_YOUSO,Solver,F_NL_flag,F_U_flag) private(OMPID,Nthrds,Nprocs,Hx,Hy,Hz,i,j,h_AN,Gh_AN,Mh_AN,Hwan,ian,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,km,Nloop,pref)
-      {
-          
-	/* allocation of arrays */
-
-	Hx = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hx[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hx[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	Hy = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hy[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hy[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	Hz = (dcomplex***)malloc(sizeof(dcomplex**)*3);
-	for (i=0; i<3; i++){
-	  Hz[i] = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    Hz[i][j] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-	  }
-	}
-
-	/* get info. on OpenMP */ 
-          
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	for (Nloop=OMPID*ODNloop/Nthrds; Nloop<(OMPID+1)*ODNloop/Nthrds; Nloop++){
-
-	  /* get h_AN and q_AN */
-
-	  h_AN = OneD2h_AN[Nloop];
-	  q_AN = OneD2q_AN[Nloop];
-
-	  /* set informations on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Mh_AN = F_G2M[Gh_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  ian = Spe_Total_CNO[Hwan];
-
-	  /* set informations on q_AN */
-
-	  Gq_AN = natn[Gc_AN][q_AN];
-	  Mq_AN = F_G2M[Gq_AN];
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-          km = RMI1[Mc_AN][q_AN][h_AN];
-
-	  if (0<=kl){
-
-            dHCH(1,Mc_AN,h_AN,q_AN,OLP_CH,Hx,Hy,Hz);
-
-	    /* contribution of force = Trace(CDM0*dH) */
-
-	    /* spin non-polarization */
-
-	    if (SpinP_switch==0){
-
-              if (Solver==5 || Solver==8 || Solver==11){
-	        pref = 2.0;
-              }
-              else {
-	        if (q_AN==h_AN) pref = 2.0;
-  	        else            pref = 4.0; 
-              }
-
-	      for (i=0; i<ian; i++){
-		for (j=0; j<jan; j++){
-		  dEx_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r;
-		  dEy_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r;
-		  dEz_threads[OMPID] += pref*CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r;
-		}
-	      }
-
-	    }
-
-            /* collinear spin polarized or non-colliear without SO and LDA+U */
-
-	    else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-	          && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
-
-              if (Solver==5 || Solver==8 || Solver==11){
-	        pref = 1.0;
-              }
-              else {
-	        if (q_AN==h_AN) pref = 1.0;
-  	        else            pref = 2.0; 
-              }
-
-	      for (i=0; i<ian; i++){
-		for (j=0; j<jan; j++){
-
-		  dEx_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r);
-		  dEy_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r);
-		  dEz_threads[OMPID] += pref*(  CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-					      + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r);
-
-		}
-	      }
-	    }
-
-	    /* spin non-collinear with spin-orbit coupling or with LDA+U */
-
-	    else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
- 		   || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
-
-	      pref = 1.0; 
-
-	      for (i=0; i<ian; i++){
-	        for (j=0; j<jan; j++){
-
-		  dEx_threads[OMPID] += 
-	        pref*(CDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hx[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hx[1][i][j].i
- 	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx[2][i][j].i);
-
-		  dEy_threads[OMPID] += 
-		pref*(CDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].r
-	            - iDM0[0][Mh_AN][kl][i][j]*Hy[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hy[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy[2][i][j].i); 
-
-		  dEz_threads[OMPID] +=
-		pref*(CDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].r
-		    - iDM0[0][Mh_AN][kl][i][j]*Hz[0][i][j].i
-		    + CDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].r
-		    - iDM0[1][Mh_AN][kl][i][j]*Hz[1][i][j].i
-	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz[2][i][j].i); 
-
-		}
-	      }
-	    }
-
-	  } /* if (0<=kl) */
-	} /* Nloop */
-
-        /* freeing of arrays */
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hx[i][j]);
-	  }
-	  free(Hx[i]);
-	}
-	free(Hx);
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hy[i][j]);
-	  }
-	  free(Hy[i]);
-	}
-	free(Hy);
-
-	for (i=0; i<3; i++){
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(Hz[i][j]);
-	  }
-	  free(Hz[i]);
-	}
-	free(Hz);
-
-      } /* #pragma omp parallel */
-
-      /* sum of dEx_threads */
-
-      dEx = 0.0;
-      dEy = 0.0;
-      dEz = 0.0;
-
-      if (F_NL_flag==1){
-        for (Nloop=0; Nloop<Nthrds0; Nloop++){
-	  dEx += dEx_threads[Nloop];
-	  dEy += dEy_threads[Nloop];
-	  dEz += dEz_threads[Nloop];
-        }
-
-        /* force from #4B */
-
-        Gxyz[Gc_AN][41] += dEx;
-        Gxyz[Gc_AN][42] += dEy;
-        Gxyz[Gc_AN][43] += dEz;
-      }
-
-      if (2<=level_stdout){
-        printf("<Force>  force(HCH3) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	       myid,Mc_AN,Gc_AN,dEx,dEy,dEz);fflush(stdout);
-      }
-
-      /* freeing of array */
-      free(OneD2q_AN);
-      free(OneD2h_AN);
-      free(dEx_threads);
-      free(dEy_threads);
-      free(dEz_threads);
-
-    } /* if (Mc_AN<=Matomnum) */
-
-  } /* Mc_AN */
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part3 of force_NL=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  /********************************************************
-    adding Gxyz[Gc_AN][41,42,43] to Gxyz[Gc_AN][17,18,19]
-  ********************************************************/
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-
-    if (2<=level_stdout){
-      printf("<Force>  force(HCH) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %15.12f %15.12f %15.12f\n",
-	     myid,Mc_AN,Gc_AN,Gxyz[Gc_AN][41],Gxyz[Gc_AN][42],Gxyz[Gc_AN][43]);fflush(stdout);
-    }
-
-    Gxyz[Gc_AN][17] += Gxyz[Gc_AN][41];
-    Gxyz[Gc_AN][18] += Gxyz[Gc_AN][42];
-    Gxyz[Gc_AN][19] += Gxyz[Gc_AN][43];
-  }
-
-  /***********************************
-            freeing of arrays 
-  ************************************/
-
-  free(Indicator);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(S_array[ID]);
-  }
-  free(S_array);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(R_array[ID]);
-  }
-  free(R_array);
-
-  free(Snd_OLP_Size);
-  free(Rcv_OLP_Size);
-}
-

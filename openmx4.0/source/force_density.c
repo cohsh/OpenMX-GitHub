@@ -1,5 +1,6 @@
 /* First-neighbor matrices for atomic forces and the stress tensor. */
 #include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,12 +14,74 @@ static void matrix_failure(const char *message)
   exit(EXIT_FAILURE);
 }
 
-static void *storage(size_t count, size_t size)
+void *Force_Buffer(size_t count, size_t size, int clear)
 {
-  void *p = calloc(count, size);
-  if (!p) matrix_failure("allocation failed");
+  if (!count) return NULL;
+  void *p = NULL;
+  if (size && count<=SIZE_MAX/size) p = clear ? calloc(count, size) : malloc(count*size);
+  if (!p){
+    fprintf(stderr, "Cannot allocate derivative workspace.\n");
+    /* MPI_Init permits MPI calls only on the initializing thread. */
+    abort();
+  }
   return p;
 }
+
+void Force_Components(double **x, double **y, double **z)
+{
+  size_t n = (size_t)Matomnum+1;
+  *x = Force_Buffer(n, 3*sizeof(double), 0);
+  *y = *x+n;
+  *z = *y+n;
+}
+
+void Report_Force_Term(const char *label, int rank, int atom, double x, double y, double z)
+{
+  if (level_stdout<2) return;
+  const int width = 15;
+  printf("<Force>  force(%s) myid=%2d  Mc_AN=%2d Gc_AN=%2d  %*.12f %*.12f %*.12f\n",
+         label, rank, atom, M2G[atom], width, x, width, y, width, z);
+  fflush(stdout);
+}
+
+/* Unused slots remain zero if the runtime selects a smaller team. */
+void Sum_Thread_Stress(StressPart *parts, int capacity, double factor, double total[9])
+{
+  for (int i=0; i<capacity; i++)
+    for (int k=0; k<9; k++){
+      total[k] += factor*parts[i][k];
+      parts[i][k] = 0.0;
+    }
+}
+
+/* Preserve typed row pointers for both real and complex matrices. */
+#define ORBITAL_PLANES(type, name, allocate) \
+type ***name(size_t planes) \
+{ \
+  const size_t n = List_YOUSO[7]; \
+  type ***block = Force_Buffer(planes, sizeof(*block), 0); \
+  type **rows = Force_Buffer(planes, n*sizeof(*rows), 0); \
+  type *data = Force_Buffer(planes*n, n*sizeof(*data), 0); \
+  for (size_t i=0; i<planes; i++) block[i] = rows+i*n; \
+  for (size_t i=0; i<planes*n; i++) rows[i] = data+i*n; \
+  return block; \
+} \
+void Free_ ## name(type ***block) \
+{ \
+  free(block[0][0]); \
+  free(block[0]); \
+  free(block); \
+} \
+void allocate(type ****x, type ****y, type ****z) \
+{ \
+  *x = name(9); \
+  *y = *x+3; \
+  *z = *x+6; \
+}
+
+ORBITAL_PLANES(double, Real_Orbitals, Allocate_Real_Gradient)
+ORBITAL_PLANES(dcomplex, Spin_Orbitals, Allocate_Gradient)
+#undef ORBITAL_PLANES
 
 /* Traverse the same component, atom, neighbor and orbital order when
    counting, packing and unpacking. The receive map is F_TopMAN even for
@@ -64,7 +127,7 @@ static void Exchange_Force_Matrix(double *****matrix, int channels, const int *o
     if (!F_Snd_Num[to] && !F_Rcv_Num[from]) continue;
     int send = transfer(matrix, channels, orbitals, to, 1, NULL);
     int recv = transfer(matrix, channels, orbitals, from, 0, NULL);
-    double *buf = storage((size_t)send+recv, sizeof(double));
+    double *buf = Force_Zeros((size_t)send+recv, sizeof(double));
     if (send) transfer(matrix, channels, orbitals, to, 1, buf);
     MPI_Status status;
     MPI_Sendrecv(buf, send, MPI_DOUBLE, send ? to : MPI_PROC_NULL, 999,
@@ -82,20 +145,20 @@ static void Exchange_Force_Matrix(double *****matrix, int channels, const int *o
 
 static double *****with_neighbors(double *****local, int channels, const char *label)
 {
-  double *****matrix = storage(channels, sizeof(*matrix));
+  double *****matrix = Force_Zeros(channels, sizeof(*matrix));
   size_t elements = 0;
   for (int s=0; s<channels; s++){
-    matrix[s] = storage((size_t)Matomnum+MatomnumF+1, sizeof(*matrix[s]));
+    matrix[s] = Force_Zeros((size_t)Matomnum+MatomnumF+1, sizeof(*matrix[s]));
     for (int a=1; a<=Matomnum; a++) matrix[s][a] = local[s][a];
     for (int a=Matomnum+1; a<=Matomnum+MatomnumF; a++){
       int g = F_M2G[a];
       int rows = Spe_Total_CNO[WhatSpecies[g]];
-      matrix[s][a] = storage((size_t)FNAN[g]+1, sizeof(*matrix[s][a]));
+      matrix[s][a] = Force_Zeros((size_t)FNAN[g]+1, sizeof(*matrix[s][a]));
       for (int h=0; h<=FNAN[g]; h++){
         int cols = Spe_Total_CNO[WhatSpecies[natn[g][h]]];
         if (rows<=0 || cols<=0 || rows>INT_MAX/cols) matrix_failure("invalid orbital dimensions");
-        double **block = storage(rows, sizeof(*block));
-        block[0] = storage((size_t)rows*cols, sizeof(double));
+        double **block = Force_Zeros(rows, sizeof(*block));
+        block[0] = Force_Zeros((size_t)rows*cols, sizeof(double));
         for (int i=1; i<rows; i++) block[i] = block[0]+i*cols;
         matrix[s][a][h] = block;
         elements += (size_t)rows*cols;
@@ -148,4 +211,70 @@ void Prepare_Force_Overlap(double *****kinetic, double *****overlap)
   /* The full Hubbard potential acts on primitive orbitals. */
   if (Hub_U_switch==1 && Hub_U_occupation==1)
     Exchange_Force_Matrix(overlap, 4, Spe_Total_NO);
+}
+
+/* Only a differentiated endpoint contributes the radial term. */
+int Damping_Gradient(int global, int h, int q, double cutoff, double weight,
+                     double distance[4], double slope[3])
+{
+  if ((h==0)==(q==0)) return 0;
+  int neighbor = h ? h : q;
+  double r = Dis[global][neighbor];
+  if (r>=cutoff) return 0;
+  double factor = deri_dampingF(cutoff, r)/weight;
+  if (r<1.0e-10) r = 1.0e-10;
+  int left = natn[global][h], right = natn[global][q];
+  for (int d=1; d<=3; d++){
+    double u = Gxyz[left][d]+atv[ncn[global][h]][d];
+    double v = Gxyz[right][d]+atv[ncn[global][q]][d];
+    distance[d] = u-v;
+    slope[d-1] = factor*(h ? v-u : u-v)/r;
+  }
+  return neighbor;
+}
+
+/* The energy density matrix contracts with the same overlap gradient
+   for a Cartesian displacement and a homogeneous strain. */
+void Overlap_Derivatives(double *****overlap, double *****edm,
+                         double *fx, double *fy, double *fz, StressPart *stress)
+{
+  double *****matrix = Cnt_switch ? CntOLP : overlap;
+#pragma omp parallel
+  {
+    ForceRange range = Force_Range(Matomnum);
+    int a, g, species;
+    double begin, end;
+    while (Next_Force_Atom(&range, &a, &g, &species, &begin)){
+      double force[3] = {0.0};
+      int other, neighbor;
+      for (int h=1; Force_Neighbor(g, h, &other, &neighbor); h++){
+        double offset[3];
+        if (stress) Neighbor_Offset(g, h, offset);
+        for (int i=0; i<Spe_Total_CNO[species]; i++){
+          for (int j=0; j<Spe_Total_CNO[neighbor]; j++){
+            double up = edm[0][a][h][i][j];
+            double weight = SpinP_switch ? up+edm[1][a][h][i][j] : 2.0*up;
+            double dx = weight*matrix[1][a][h][i][j];
+            double dy = weight*matrix[2][a][h][i][j];
+            double dz = weight*matrix[3][a][h][i][j];
+            if (stress){
+              Add_Stress_Product(stress[range.id], -1.0, offset[0], offset[1], offset[2], dx, dy, dz);
+            }
+            else {
+              force[0] -= 2.0*dx;
+              force[1] -= 2.0*dy;
+              force[2] -= 2.0*dz;
+            }
+          }
+        }
+      }
+      if (!stress){
+        fx[a] = force[0];
+        fy[a] = force[1];
+        fz[a] = force[2];
+      }
+      dtime(&end);
+      time_per_atom[g] += end-begin;
+    }
+  }
 }

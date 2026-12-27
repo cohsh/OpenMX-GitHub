@@ -16,6 +16,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "force_density.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -1131,9 +1132,7 @@ double Calc_EH0(int MD_iter)
     doubel Fz[Matomnum+1];
   ****************************************************/
 
-  Fx = (double*)malloc(sizeof(double)*(Matomnum+1));
-  Fy = (double*)malloc(sizeof(double)*(Matomnum+1));
-  Fz = (double*)malloc(sizeof(double)*(Matomnum+1));
+  Force_Components(&Fx, &Fy, &Fz);
 
   /****************************************************
              Set of atomic density on grids
@@ -1436,8 +1435,6 @@ double Calc_EH0(int MD_iter)
   ****************************************************/
 
   free(Fx);
-  free(Fy);
-  free(Fz);
 
   /* return */
 
@@ -1696,19 +1693,7 @@ void Calc_EXC_EH1(double ECE[])
     }
   }
 
-  /*********************************************************
-   set RefVxc_Grid, where the CA-LDA exchange-correlation 
-   functional is alway used.
-  *********************************************************/
-
-  XC_P_switch = 0;
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-    tot_den = ADensity_Grid_B[BN_AB] + ADensity_Grid_B[BN_AB];
-    if (PCC_switch==1) {
-      tot_den += PCCDensity_Grid_B[0][BN_AB] + PCCDensity_Grid_B[1][BN_AB];
-    }
-    RefVxc_Grid_B[BN_AB] = XC_Ceperly_Alder(tot_den,XC_P_switch);
-  }
+  Prepare_Reference_Grid(0);
 
   /****************************************************
         calculations of Ena, Eef, EH1, and EXC
