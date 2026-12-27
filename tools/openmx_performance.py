@@ -11,6 +11,7 @@ import time
 
 from openmx_cli import actions, finite, json_main, require
 from openmx_input import OpenMXInput, prepare_case
+from openmx_profile import compact_profile
 
 
 def peak_kib(rss, platform):
@@ -21,7 +22,7 @@ def peak_kib(rss, platform):
     raise ValueError("peak RSS units are supported on Linux and macOS")
 
 
-def measure(directory, exe, source, threads=1, data=None):
+def measure(directory, exe, source, threads=1, data=None, profile=False):
     """Measure one process. The executable must support a direct single-rank launch."""
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
             "direct measurement requires Linux or macOS")
@@ -40,7 +41,10 @@ def measure(directory, exe, source, threads=1, data=None):
         stream.write(case.text)
 
     argv = [str(executable), "input.dat", "-nt", str(threads)]
-    environment = dict(os.environ, OMP_NUM_THREADS=str(threads))
+    environment = dict(os.environ, OMP_NUM_THREADS=str(threads),
+                       OPENMX_PROFILE="1" if profile else "0")
+    environment.setdefault("MKL_NUM_THREADS", "1")
+    environment.setdefault("OMP_DYNAMIC", "FALSE")
     with (directory / "run.std").open("xb") as log:
         start = time.monotonic()
         with subprocess.Popen(argv, cwd=str(directory), env=environment,
@@ -53,7 +57,7 @@ def measure(directory, exe, source, threads=1, data=None):
 
     metrics = dict(wall_seconds=wall, peak_rss_kib=peak_kib(usage.ru_maxrss, sys.platform),
                    rss_scope="direct_process", returncode=child.returncode,
-                   mpi_ranks=1, omp_threads=threads)
+                   mpi_ranks=1, omp_threads=threads, profile=profile)
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")
@@ -102,11 +106,37 @@ def stage_summary(pairs, top):
     return {name: stages[name] for name in available[:top]}
 
 
-def compare(paths, top=None):
+def profile_summary(pairs, top):
+    """Keep process high-water marks separate from external launch metrics."""
+    summaries = [[compact_profile(run["profile"]) if "profile" in run else None
+                  for run in pair] for pair in pairs]
+    available = [item for pair in summaries for item in pair if item]
+    if not available:
+        return {}
+
+    def values(category, name, field):
+        return metric(summaries, lambda row: row[category].get(name, {}).get(field) if row else None)
+
+    names = sorted({name for row in available for name in row["kernels"]
+                    if row["kernels"][name]["active_ranks"]})
+    kernels = {name: values("kernels", name, "max_seconds") for name in names}
+    if top is not None:
+        order = sorted(names, key=lambda name: -max(
+            (kernels[name][side] or {}).get("median", 0.0) for side in ("baseline", "candidate")))
+        kernels = {name: kernels[name] for name in order[:top]}
+    rss = {name: values("rss_kib", name, "max_kib")
+           for name in sorted({k for row in available for k in row["rss_kib"]})}
+    cache = metric(summaries, lambda row: row["cache_bytes"]["max_bytes"] if row else None)
+    return dict(max_rank_kernel_seconds=kernels, max_rank_peak_rss_kib=rss,
+                max_rank_band_cache_bytes=cache)
+
+
+def compare(paths, top=None, *, reader=None, scaling=False):
     """Require fixed sampling and a stable rank/thread layout on each side."""
     from openmx_results import differences, has_energy, read_run, same_structure
 
     require(paths, "supply at least one pair")
+    reader = reader or read_run
     pairs = []
     layouts = {}
     errors = []
@@ -114,16 +144,21 @@ def compare(paths, top=None):
     for left, right in paths:
         for path in (left, right):
             folder = path.resolve()
+            if folder.is_file():
+                folder = folder.parent
             require(folder not in seen, "each measurement needs a distinct directory")
             seen.add(folder)
-        pair = (read_run(left), read_run(right))
+        pair = (reader(left), reader(right))
         pairs.append(pair)
         reference = pairs[0][0]
         for side, run in zip(("baseline", "candidate"), pair):
             require(has_energy(run), "a calculation lacks confirmed convergence or a final energy")
             require(run["grid"] and run["grid"] == reference["grid"], "missing or different FFT grid")
             require(same_structure(reference, run), "different or missing structures")
+            require(reference.get("input_sha256") == run.get("input_sha256"),
+                    "input.dat files differ or are missing on one side")
             layout = {k: run[k] for k in ("mpi_ranks", "omp_threads")}
+            require(all(type(v) is int and v > 0 for v in layout.values()), "unknown parallel layout")
             require(layouts.setdefault(side, layout) == layout, f"mixed {side} layouts")
         errors.append(differences(*pair))
 
@@ -141,7 +176,17 @@ def compare(paths, top=None):
                  if costs[key]["paired_ratios"] and
                  costs[key]["paired_ratios"]["min"] < 1 < costs[key]["paired_ratios"]["max"]]
     samples = [[row.get("scf_samples") for row in pair] for pair in pairs]
+    if scaling:
+        require(reference.get("input_sha256"), "scaling requires input.dat in every run")
+        workers = {k: v["mpi_ranks"] * v["omp_threads"] for k, v in layouts.items()}
+        ratio = workers["candidate"]/workers["baseline"]
+        require(ratio > 1, "scaling requires more candidate workers")
+        costs["worker_ratio"] = ratio
+        costs["parallel_efficiency"] = {
+            key: costs[key]["baseline_over_candidate"]/ratio
+            for key in ("elapsed_seconds", "wall_seconds") if costs[key]["baseline_over_candidate"]}
     return dict(pairs=len(pairs), grid=reference["grid"], layouts=layouts, max_abs_delta=maxima,
+                input_sha256=reference.get("input_sha256"), **profile_summary(pairs, top),
                 scf_samples_by_pair=samples, max_rank_stage_seconds=stages,
                 timing_order_reversals=reversals, **costs)
 
@@ -155,22 +200,36 @@ def main():
     single.add_argument("--input", type=Path, required=True)
     single.add_argument("--threads", type=int, default=1)
     single.add_argument("--data", type=Path)
+    single.add_argument("--profile", action="store_true", help="request and verify detailed rank data")
+    inspect = commands.add_parser("profile", help="summarize one detailed OpenMX profile")
+    inspect.add_argument("run", type=Path)
+    inspect.add_argument("--top", type=int, metavar="N")
     paired = commands.add_parser("compare", help="compare completed baseline and candidate runs")
+    paired.add_argument("--scaling", action="store_true",
+                        help="estimate strong scaling for fixed input and the same build")
     paired.add_argument("--pair", type=Path, nargs=2, action="append", required=True,
                         metavar=("BASELINE", "CANDIDATE"))
     paired.add_argument("--top", type=int, metavar="N",
                         help="limit stages to the largest candidate medians, excluding totals")
     args = parser.parse_args()
+    from openmx_results import has_energy, read_run
+    if args.action == "profile":
+        record = read_run(args.run)
+        require(record.get("profile"), "missing detailed profile")
+        summary = compact_profile(record["profile"], args.top)
+        summary.update(status=record["status"], omp_threads=record["omp_threads"],
+                       elapsed_seconds=record["elapsed_seconds"], scf_samples=record["scf_samples"])
+        return summary, int(not has_energy(record))
     if args.action == "measure":
-        from openmx_results import has_energy, read_run
-        report = measure(args.directory, args.exe, args.input, args.threads, args.data)
+        report = measure(args.directory, args.exe, args.input, args.threads, args.data, args.profile)
         if report["returncode"]:
             return dict(report, status="process_failed"), 1
         record = read_run(args.directory)
+        require(not args.profile or record.get("profile"), "missing detailed profile")
         report.update(status=record["status"], energy_hartree=record["energy_hartree"],
                       scf_samples=record["scf_samples"])
         return report, int(not has_energy(record))
-    return compare(args.pair, args.top), 0
+    return compare(args.pair, args.top, scaling=args.scaling), 0
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@ from unittest.mock import patch
 from openmx_performance import compare, main, measure, peak_kib
 from test_openmx_convergence import run_record
 from test_openmx_input import SAMPLE
+from test_openmx_profile import PROFILE
+from openmx_profile import read_profile
 
 
 def observation(wall, rss, ranks=1, energy=-5):
@@ -77,6 +79,28 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(report["returncode"], 0)
         self.assertEqual(report["status"], "unconverged")
+
+    def test_compare_profile_and_scaling(self):
+        left = dict(observation(10, 100), input_sha256="same")
+        right = dict(observation(6, 100, ranks=2), input_sha256="same",
+                     profile=read_profile(PROFILE.splitlines(), 2))
+        paths = [(Path("base"), Path("large"))]
+        with patch("openmx_results.read_run", side_effect=[left, right]):
+            report = compare(paths, top=1, scaling=True)
+        self.assertEqual(report["parallel_efficiency"]["elapsed_seconds"], 0.9)
+        self.assertEqual(report["max_rank_peak_rss_kib"]["End"]["candidate"]["median"], 8192)
+        self.assertEqual(list(report["max_rank_kernel_seconds"]), ["Matrix assembly"])
+        self.assertIsNone(report["max_rank_kernel_seconds"]["Matrix assembly"]["paired_ratios"])
+        with patch("openmx_results.read_run", side_effect=[left, dict(right, input_sha256="different")]):
+            with self.assertRaisesRegex(ValueError, "input.dat"):
+                compare(paths)
+
+    def test_directory_and_stdout_are_one_observation(self):
+        with tempfile.TemporaryDirectory(dir=".") as tmp:
+            path = Path(tmp)
+            (path / "run.std").touch()
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                compare([(path, path / "run.std")])
 
     def test_rss_units(self):
         self.assertEqual(peak_kib(8192, "darwin"), 8)

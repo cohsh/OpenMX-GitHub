@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from openmx_cli import actions, finite, json_main, number, require
+from openmx_cli import actions, digest, finite, json_main, number, require
 from openmx_scf import summarize
 from openmx_profile import check_stage_times, read_profile
 
@@ -148,6 +148,8 @@ def read_run(path):
     expected = original.read_text(encoding="utf-8") if original.exists() else None
     result = read_output(unique(folder, "*.out"), expected)
     result.update(wall_seconds=None, peak_rss_kib=None)
+    if expected is not None:
+        result["input_sha256"] = digest(expected.encode("utf-8"))
     with stdout.open(encoding="utf-8") as lines:
         scf = summarize(with_stress(lines, result))
     result.update(status=scf["status"], finished=scf["finished"],
