@@ -14,6 +14,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "fft_grid.h"
 #include "mpi.h"
 #include <omp.h>
 #include <fftw3.h>
@@ -4459,7 +4460,7 @@ void Stress_H1()
   int N2D,GNs,GN,BN_CB;
   int N3[4];
   double time0;
-  double tmp0,sk1,sk2,sk3;
+  double tmp0;
   double Gx,Gy,Gz,fac_invG2;
   double TStime,TEtime,etime;
   int numprocs,myid,tag=999,ID,IDS,IDR;
@@ -4511,36 +4512,21 @@ void Stress_H1()
                        4*PI/G2/N^3
   ****************************************************/
 
-  tmp0 = 1.0/(double)(Ngrid1*Ngrid2*Ngrid3);
+  tmp0 = 1.0/((double)Ngrid1*Ngrid2*Ngrid3);
 
-  N2D = Ngrid3*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid1;
+  const size_t cb_start = FFT_CB_Start(myid, numprocs);
 
   for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB++){
 
-    GN = BN_CB + GNs;     
-    k3 = GN/(Ngrid2*Ngrid1);    
-    k2 = (GN - k3*Ngrid2*Ngrid1)/Ngrid1;
-    k1 = GN - k3*Ngrid2*Ngrid1 - k2*Ngrid1; 
-
-    if (k1<Ngrid1/2) sk1 = (double)k1;
-    else             sk1 = (double)(k1 - Ngrid1);
-
-    if (k2<Ngrid2/2) sk2 = (double)k2;
-    else             sk2 = (double)(k2 - Ngrid2);
-
-    if (k3<Ngrid3/2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
-
-    Gx = sk1*rtv[1][1] + sk2*rtv[2][1] + sk3*rtv[3][1];
-    Gy = sk1*rtv[1][2] + sk2*rtv[2][2] + sk3*rtv[3][2]; 
-    Gz = sk1*rtv[1][3] + sk2*rtv[2][3] + sk3*rtv[3][3];
+    if (cb_start+BN_CB==0) continue;
+    OpenMX_FFT_CB_Vector(cb_start + BN_CB, Ngrid1, Ngrid2, Ngrid3, rtv,
+                         &k1, &k2, &k3, &Gx, &Gy, &Gz);
     invG4 =  tmp0/(Gx*Gx + Gy*Gy + Gz*Gz);
     invG4 = 4.0*PI*invG4*invG4*(double)F_dVHart_flag;
     tmp1  = ReRhok[BN_CB]*ReRhok[BN_CB]+ImRhok[BN_CB]*ImRhok[BN_CB];
     tmp1  = tmp1*Cell_Volume;
       
-    if (k1!=0 || k2!=0 || k3!=0){
+    {
       My_Stress[0] += invG4*Gx*Gx*tmp1;
       My_Stress[1] += invG4*Gy*Gx*tmp1;
       My_Stress[2] += invG4*Gz*Gx*tmp1;
