@@ -303,7 +303,7 @@ TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
-test-dos: ../tests/dos.c dos_integral.h
+test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-band: ../tests/band.c libopenmx_api.a band_solver.h

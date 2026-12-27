@@ -1,168 +1,74 @@
-#include <stdio.h>
-
-/*****************************************************************
-   Improved analytical tetrahedron method 
-   Idea: PRB 49, 16223 (1994), by Bloechl, Jepsen and Andersen 
-*******************************************************************/
-
 /*
-  input e[0:3],n
-  output: e[0]<e[1]<e[2]<e[4]
+  Improved analytical tetrahedron method
+  Bloechl, Jepsen and Andersen, Phys. Rev. B 49, 16223 (1994).
+  The sorted vertex energies define three polynomial intervals.
 */
+
+void OrderE(double *e, double *a, int n)
+{
+  for (int i=0; i<n-1; i++){
+    for (int j=i+1; j<n; j++){
+      if (e[j]<e[i]){
+        double t = e[j];
+        e[j] = e[i];
+        e[i] = t;
+        if (a){
+          t = a[j];
+          a[j] = a[i];
+          a[i] = t;
+        }
+      }
+    }
+  }
+}
+
 void OrderE0(double *e, int n)
 {
-
- int i,j;
- double t;
-
- for (i=0;i<n-1;i++) {
-   for (j=i;j<n;j++) {
-      if (e[j]<e[i]) {
-          t = e[j];
-          e[j]=e[i];
-          e[i]=t;
-
-      }
-   }
- }
+  OrderE(e, 0, n);
 }
 
-
-
-/*
-  input e[0:3],a[0:3],n
-  output: e[0]<e[1]<e[2]<e[4] 
-          a[] is also interchanged corresponding to e[]:
-*/
-void OrderE(double *e,double *a, int n)
+/* Use a nonempty adjacent interval at each knot, including repeated
+   energies. A completely flat tetrahedron has only a delta contribution,
+   outside the continuous density evaluated here. */
+static double spectrum(const double *t, const double *a, double x)
 {
+  if (x<t[0] || x>t[3] || t[0]==t[3]) return 0.0;
+  double width = t[3]-t[0];
+  if ((x<=t[1] && t[0]<t[1]) || (x>=t[2] && t[2]<t[3])){
+    /* Reflect the upper interval so both end pieces use the same rule. */
+    int i = x<=t[1] && t[0]<t[1] ? 0 : 3;
+    int step = i==0 ? 1 : -1;
+    double d = x-t[i];
+    double u = d/(t[i+step]-t[i]);
+    double v = d/(t[i+2*step]-t[i]);
+    double dos = 3.0*u*v/width;
+    if (!a) return dos;
+    double w = d/(t[i+3*step]-t[i]);
+    return dos*(a[i] + (u*(a[i+step]-a[i]) + v*(a[i+2*step]-a[i])
+                         + w*(a[i+3*step]-a[i]))/3.0);
+  }
 
- int i,j;
- double t;
-
- for (i=0;i<n-1;i++) {
-   for (j=i;j<n;j++) {
-      if (e[j]<e[i]) {
-          t = e[j];
-          e[j]=e[i];
-          e[i]=t;
-
-          t = a[j];
-          a[j]=a[i];
-          a[i]=t;
-
-      }
-   }
- }
+  /* Evaluate the middle quadratic in Bernstein form to avoid cancellation
+     near the upper knot. The projection interpolates the two end values. */
+  double u = (t[2]-x)/(t[2]-t[1]);
+  double v = (x-t[1])/(t[2]-t[1]);
+  double left = (t[1]-t[0])/(t[2]-t[0]);
+  double right = (t[3]-t[2])/(t[3]-t[1]);
+  double dos = 3.0*(u*u*left + 2.0*u*v + v*v*right)/width;
+  if (!a) return dos;
+  double low = a[0] + ((a[1]-a[0]) + left*(a[2]-a[0])
+                        + (t[1]-t[0])/width*(a[3]-a[0]))/3.0;
+  double high = a[3] - ((a[3]-a[2]) + right*(a[3]-a[1])
+                         + (t[3]-t[2])/width*(a[3]-a[0]))/3.0;
+  return dos*(u*low + v*high);
 }
-
-
-/*
- density of states 
- Appendix C of the paper
-
-   assume that et[] is orderd 
-
-   input et[0:3], *e
-   output dos
-*/
 
 void ATM_Dos(double *et, double *e, double *dos)
 {
-    double e21, e31, e32, e41, e42, e43;
-    double e1,e2,e4;
-
-    /* Parameter adjustments */
-    --et;
-#if 0
-    printf("ATM: %lf %lf %lf %lf %lf\n",*e,et[1],et[2],et[3],et[4]);
-#endif
-
-    e21 = et[2] - et[1];
-    e31 = et[3] - et[1];
-    e32 = et[3] - et[2];
-    e41 = et[4] - et[1];
-    e42 = et[4] - et[2];
-    e43 = et[4] - et[3];
-    if (*e < et[1]) {
-        *dos = 0.;
-    } else if (*e > et[1] && *e < et[2]) {
-        e1=(*e - et[1]);
-        *dos =  3.0 * e1*e1 / (e21 * e31 * e41);
-    } else if (*e > et[2] && *e < et[3]) {
-        e2=(*e - et[2]);
-        *dos = (e21 * 3. + e2 * 6. - (e31 + e42) * 3. * e2 * e2 
-                  / (e32 * e42)) / (e31 * e41);
-    } else if (*e > et[3] && *e < et[4]) {
-        e4= (et[4] - *e);
-        *dos =  3.0* e4*e4 / (e41 * e42 * e43);
-    } else if (*e > et[4]) {
-        *dos = 0.;
-    }
-#if 0
-    printf("ATM_Dos: %lf %lf %lf %lf %lf->%lf\n",*e, et[1],et[2],et[3],et[4],*dos);
-#endif
-
+  *dos = spectrum(et, 0, *e);
 }
 
-
-/* 
- Appendix B of the paper
- In the Appendix B, integrated weight is written, differenciate it. 
-  assume that et[] is ordered. 
-
-  input et[0:3], at[0:3],*e
-  output spectrum
-
-  <at> = sum_i at[i] w[i]
-  w[i] is a function of et[i]
-  An integrated w[i]  is written in the paper. 
-
-*/
-void ATM_Spectrum(double *et,double *at, double *e, double *spectrum)
+void ATM_Spectrum(double *et, double *at, double *e, double *result)
 {
-     double a21, a31, a32, a41;
-     double e21, e31, e32, e41, e42, e43;
-     double a42, a43;
-     double dos;
-
-    /* Parameter adjustments , ---  f2c technique */
-    --at;
-
-    ATM_Dos(et, e, &dos);
-    --et; 
-#if 0
-    printf("DOS-> %lf %lf\n",*e,dos);
-    printf("%lf %lf %lf %lf\n",et[1],et[2],et[3],et[4]);
-#endif
-    e21 = et[2] - et[1];
-    e31 = et[3] - et[1];
-    e32 = et[3] - et[2];
-    e41 = et[4] - et[1];
-    e42 = et[4] - et[2];
-    e43 = et[4] - et[3];
-    a21 = at[2] - at[1];
-    a31 = at[3] - at[1];
-    a32 = at[3] - at[2];
-    a41 = at[4] - at[1];
-    a42 = at[4] - at[2];
-    a43 = at[4] - at[3];
-    if (*e < et[1]) {
-        *spectrum = 0.;
-    } else if (*e > et[1] && *e < et[2]) {
-        *spectrum = dos * (at[1] + (*e - et[1]) * .33333333333333331 * (a21 / 
-                e21 + a31 / e31 + a41 / e41));
-    } else if (*e > et[2] && *e < et[3]) {
-        *spectrum = dos * (at[1] + (a21 + e21 * a31 / e31 + e21 * a41 / e41) *
-                 .33333333333333331 * (et[3] - *e) / e32 + (at[4] - at[1] - (
-                e43 * a41 / e41 + e43 * a42 / e42 + a43) * .33333333333333331)
-                 * (*e - et[2]) / e32);
-    } else if (*e > et[3] && *e < et[4]) {
-        *spectrum = dos * (at[4] + (*e - et[4]) * .33333333333333331 * (a41 / 
-                e41 + a42 / e42 + a43 / e43));
-    } else if (*e > et[4]) {
-        *spectrum = 0.;
-    }
-
+  *result = spectrum(et, at, *e);
 }
-
