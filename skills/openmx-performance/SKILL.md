@@ -49,5 +49,7 @@ adding or subtracting timings.
    more candidate workers. Inspect rank counts, mean and maximum time,
    idle ranks and the decomposition before changing work ownership.
 
+See the [eight-rank diagnosis](../../docs/profile-results.md#eight-rank-diagnosis)
+for examples of repeated runs and process-lifetime memory peaks.
 Report both faster and slower cases. Preserve the unprofiled baseline
 and repeat the final comparison with instrumentation disabled.

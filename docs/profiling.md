@@ -5,6 +5,9 @@ library. Use the tools from the same checkout. Run commands below at the
 repository root, using fresh directories and an execution environment
 that permits the indicated process layout.
 
+See [measured examples](profile-results.md) for numerical differences,
+the cost of enabling the counters and a repeated eight-rank comparison.
+
 ## Compare two executables
 
 Choose the observable and absolute error limits before collecting times.
