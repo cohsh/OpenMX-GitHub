@@ -1,43 +1,60 @@
 ---
 name: openmx-input
-description: Prepare or audit OpenMX input files for molecular or periodic CPU calculations, including species, units, spin, grids, solvers and restart isolation.
+description: Create or review an OpenMX molecular or periodic input from a matching example. Check species, cell geometry, spin, solver, grids and restart choices before running.
 ---
 
 # Prepare an OpenMX input
 
-Start with a small input in the target release matching the intended
-boundary conditions and electronic state. This unofficial fork includes
-a [molecule](../../openmx4.0/work/Methane.dat), a
-[periodic crystal](../../openmx4.0/work/Cdia.dat) and a
-[noncollinear example](../../openmx4.0/work/GaAs.dat).
-Treat example settings as starting points for convergence tests.
+Use the [input manual](https://www.openmx-square.org/openmx_man4.0/s8_2_keywords.html)
+for the target version. The helpers below accompany an unofficial CPU fork.
+For an official archive, use its examples and read the local keyword and
+block handling in `source/Input_std.c`. The optional tools can operate on
+an input outside the fork.
 
-## Check the physical specification
+## Choose a starting point
 
-1. Establish the cell, coordinate convention, species, charge, magnetic
-   state and intended observable. Preserve unknown physical choices as
-   explicit open questions. Record any coordinate conversion and units.
-2. Check `Species.Number` against the entries in
-   `Definition.of.Atomic.Species`. Match every atom label to one entry
-   and verify its basis and pseudopotential in the selected database.
-3. Check `Atoms.Number`, consecutive atom indices, block terminators,
-   `Atoms.SpeciesAndCoordinates.Unit` and `Atoms.UnitVectors.Unit`.
-   For fractional coordinates, verify a known interatomic distance after
-   conversion using the actual cell vectors. Inspect spin occupations
-   and any extra noncollinear fields in a matching release example.
-4. Choose the boundary treatment and solver together. Distinguish
-   `scf.Kgrid` for Brillouin-zone sampling from the real-space FFT mesh.
-   If `scf.Ngrid` is fixed, verify all three dimensions against the
-   factors allowed by that release. Confirm the actual grid in the output.
+Match the physical setting. Examples include a [molecule](../../openmx4.0/work/Methane.dat),
+a [crystal](../../openmx4.0/work/Cdia.dat) and a
+[noncollinear semiconductor](../../openmx4.0/work/GaAs.dat). Keep the exact
+source path. Files in different example directories can share a name.
+Confirm charge, electronic state and boundary conditions before copying
+defaults. A geometry change also requires reviewing symmetry, constraints
+and species-dependent blocks.
 
-## Check the run contract
+## Generate and inspect a case
 
-Consult the release manual and the keyword readers in `Input_std.c`
-for accepted spellings, defaults and compatibility restrictions. Use a
-unique `System.Name` and a fresh run directory. Resolve `DATA.PATH`
-there. Keep restart data separate unless the task explicitly requires
-continuation.
+From the fork root, inspect the template and generate a new file. Quote
+a replacement that contains spaces or shell metacharacters.
 
-Report the changes relative to the starting example and the evidence
-for each choice. For convergence studies, vary one numerical parameter
-at a time and track the requested observable in its physical units.
+```sh
+python3 tools/openmx_input.py check openmx4.0/work/Cdia.dat
+python3 tools/openmx_input.py derive openmx4.0/work/Cdia.dat diamond.dat \
+  --set System.Name=diamond --set 'scf.Kgrid=9 9 9'
+```
+
+The [checker](../../tools/openmx_input.py) writes JSON. A successful check
+returns exit 0. Invalid input or a failed file operation returns exit 1.
+An existing destination is preserved. Compare the generated input with
+the template. Outside this fork, edit a fresh copy and perform the same
+review using the manual.
+
+- Verify species labels against the species table, atomic counts, ordering,
+  spin populations and any extra fields for noncollinear spin or Hubbard U.
+  Check valence populations against the chosen pseudopotentials.
+- Keep cell and coordinate units explicit. Convert a known distance as
+  an independent check, especially with fractional coordinates. Confirm
+  vacuum separation for an isolated molecule or slab.
+- For Band calculations, distinguish reciprocal sampling from the FFT
+  mesh. A fixed `scf.Ngrid` overrides `scf.energycutoff`. Confirm the
+  actual grid and solver in the output.
+- Resolve `DATA.PATH` and `System.CurrentDirectory` from the launch
+  directory. Use a fresh directory and a distinct system name. Record
+  any restart files or live keyword updates.
+
+## Limits
+
+This preflight checks a subset of ordinary 4.0 inputs, with the stock
+FFT factors. It does not certify physical validity or interpret every
+keyword. It rejects duplicate fields and unsupported solvers. Lead
+geometries, specialized blocks and custom builds require their own
+release-specific checks. Report any assumptions about unspecified settings.
