@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 RESIDUAL = re.compile(r"^\s*<DFT>.*?\bNormRD\s*=\s*(\S+)\s+Criterion\s*=\s*(\S+)")
+MD = re.compile(r"\bMD=\s*(\d+)")
 ENERGY = re.compile(r"^\s*Utot\s*=\s*(\S+)")
 OUTCOME = re.compile(r"^\s*The SCF was (not fully )?achieved at MD=\s*(\d+)")
 FINISH = "The calculation was normally finished."
@@ -25,6 +26,7 @@ def summarize(lines):
     steps = []
     samples = 0
     finished = False
+    pending_md = None
     last = best = criterion = energy = None
     for index, line in enumerate(lines, 1):
         match = RESIDUAL.match(line)
@@ -34,6 +36,13 @@ def summarize(lines):
         if finished and (match or outcome or total or done):
             raise ValueError("multiple calculations in one stream")
         try:
+            if match or outcome:
+                md = MD.search(line)
+                if md:
+                    current = int(md.group(1))
+                    if pending_md is not None and pending_md != current:
+                        raise ValueError("missing MD outcome")
+                    pending_md = current
             if match:
                 last, criterion = map(number, match.groups())
                 if last < 0 or criterion < 0:
@@ -48,6 +57,7 @@ def summarize(lines):
                 steps.append(dict(md=int(outcome.group(2)), converged=not outcome.group(1),
                                   samples=samples, best=best, last=last, criterion=criterion))
                 samples = 0
+                pending_md = None
                 last = best = criterion = None
             elif done:
                 finished = True

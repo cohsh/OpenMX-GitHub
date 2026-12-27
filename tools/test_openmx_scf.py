@@ -17,7 +17,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(result["steps"][0]["last"], 3e-8)
 
     def test_finished_with_failed_step(self):
-        result = summarize([STEP, FAILED, STEP, OK, FINISH])
+        result = summarize([STEP.replace("MD= 1", "MD= 2"), FAILED, STEP, OK, FINISH])
         self.assertEqual(result["status"], "unconverged")
         self.assertEqual([s["samples"] for s in result["steps"]], [1, 1])
 
@@ -27,7 +27,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(summarize([OK, STEP, FINISH])["status"], "incomplete")
 
     def test_bad_stream(self):
-        for lines in ([STEP.replace("3.0D-8", "NaN")], ["Utot = inf"],
+        for lines in ([STEP.replace("3.0D-8", "NaN")], ["Utot = inf"], [STEP, FAILED, FINISH],
                       ["<DFT> NormRD = ****"], [OK, FINISH, OK]):
             with self.assertRaises(ValueError):
                 summarize(lines)

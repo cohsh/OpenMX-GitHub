@@ -1,0 +1,49 @@
+---
+name: openmx-scf
+description: Diagnose OpenMX SCF convergence, distinguish incomplete runs from unconverged MD steps, and interpret residual and energy changes in CPU output.
+---
+
+# Diagnose an OpenMX calculation
+
+Identify the release, input file and output belonging to the same run.
+Use the target distribution as the authority for keywords and output.
+The optional reader below comes from an unofficial OpenMX CPU fork.
+
+## Establish what happened
+
+1. For one standard output stream, use `python3 tools/openmx_scf.py run.std`
+   from a checkout containing [the reader](../../tools/openmx_scf.py).
+   It streams the file and emits one JSON record. Exit 0 means a normal
+   finish with explicit convergence for every reported step. Exit 1 means
+   incomplete, unknown or unconverged. Exit 2 indicates a read or format error.
+2. On a distribution without the tool, locate the SCF outcome messages
+   containing `The SCF was` and the final `normally finished` message.
+   A step marked `not fully achieved` disqualifies a run as a converged
+   reference, even if a later step converges. Check the expected step count
+   against the input and account for restarts or early stopping. For a crash,
+   start with the earliest error in standard error or the launcher log.
+   Keep separate runs and restart segments distinct.
+3. Compare the recorded criterion and residual at each affected MD step.
+   A sample count depends on the output verbosity. In OpenMX 4.0,
+   `DFT.c` prints the square root of the absolute stored residual norm.
+   Changing the mixing method may change its normalization.
+4. Confirm the final energy against the corresponding `Utot.` in the
+   system output. Check the force components and spin state before
+   interpreting two close energies as equivalent results.
+
+## Choose a discriminating follow-up
+
+- For a two-cycle, compare alternating residuals and electronic energies.
+  Test a smaller mixing weight with the same initialization.
+- For a sharp rise at the Pulay transition, align the iteration with
+  `scf.Mixing.StartPulay` and inspect the available history. Try a shorter
+  history in a separate run. Isolate repeated or singular residuals.
+- For a residual plateau, check reproducibility at fixed settings first.
+  Then vary a single numerical parameter, such as k-point sampling.
+  Report the resulting change in the observable as well as the residual.
+- For a restarted run, verify the input, database and restart provenance
+  and look for live SCF keyword updates. Preserve the original files.
+
+Report which evidence supports each diagnosis. A change in temperature,
+occupation or magnetic initialization can select another physical state.
+Record such changes explicitly.
