@@ -1,6 +1,6 @@
 ---
 name: openmx-development
-description: Trace an OpenMX CPU calculation from its entry point to a numerical kernel, identify shared state, and plan a focused fix across CLI, API and regression paths.
+description: Trace OpenMX CPU data dependencies, debug SCF and distributed solver failures, and assess the impact of a refactor across CLI, API and regression paths.
 ---
 
 # Trace and change an OpenMX calculation
@@ -19,6 +19,28 @@ before choosing an edit location.
 | Who owns an array? | [Declarations](../../openmx4.0/source/openmx_common.h) | Trace allocation, initialization, redistribution and release. Check each lifetime across consecutive cases. |
 | Which result is compared? | [Regression driver](../../openmx4.0/source/Runtest.c) | Trace the output key to its writer. Check precision, units and the MD step represented. |
 
+## Map the affected paths
+
+Follow one value from its producer to the first consumer that observes
+a change. Write down its physical units, owners, dimensions, indexing
+and last valid step. Check a second caller before changing shared state.
+
+- **Initialization.** [Input and setup](../../openmx4.0/source/readfile.c)
+  include species data and initialization work. Trace the actual default
+  and all later overrides before treating an input change as effective.
+- **SCF.** Locate `Set_Hamiltonian` and the active eigensolver in `DFT.c`.
+  Trace `DM[0]` and `EDM` into mixing, the [grid density](../../openmx4.0/source/Set_Density_Grid.c)
+  and the final force calculation. The order of mixing and gridding
+  depends on the mixed quantity. Check the final evaluation after SCF too.
+- **Forces and stress.** A change to the [shared density derivative](../../openmx4.0/source/force_grid.c)
+  affects both observables. Inspect [energy assembly](../../openmx4.0/source/Total_Energy.c)
+  for the reported stress normalization, then follow
+  [the ionic update](../../openmx4.0/source/MD_pac.c) and the output writer.
+- **Output or interfaces.** Check the [public C declarations](../../openmx4.0/source/openmx_api.h),
+  [build targets](../../openmx4.0/source/makefile) and consumers of a changed
+  format. Match MPI and numerical libraries across caller and callee as
+  described in the [API notes](https://www.openmx-square.org/openmx_man4.0/s71_5_notes.html).
+
 ## Trace a band solve
 
 For the CPU band solver, follow the
@@ -34,6 +56,24 @@ Keep process-grid initialization, eigensolver selection and basis
 transformations in the shared implementation. Distinguish the orbital
 and spinor descriptors when tracing a distributed matrix. Inspect
 the actual solver calls in both the stored and replayed paths.
+
+## Narrow a failure
+
+1. Compare the failing case and a known baseline at the same revision of
+   the input and data. Locate the earliest difference by MD step, SCF
+   iteration, spin and k point. Check for a missing or nonfinite value
+   before comparing the final energy.
+2. For a rank-dependent failure, compare global indices, ownership and
+   collective order. Test an uneven partition and an empty local range.
+   For a thread-dependent failure, locate the last writer, the first
+   reader and the synchronization between them.
+3. For an invalid access, reproduce with symbols in a separate build and
+   inspect the first invalid index against the allocated extent. For a
+   numerical failure, check solver status, residuals and orthogonality
+   before comparing eigenvectors in a degenerate subspace.
+4. Exercise the smallest failing path and a distinct unaffected path
+   using the [regression guide](../../openmx4.0/tests/README.md). Record
+   observed values, the correction and the remaining coverage gap.
 
 ## Define the change
 
