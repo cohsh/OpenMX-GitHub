@@ -28,6 +28,11 @@ Check velocities along fixed directions and any center-of-mass correction.
   `MD.CellPressureControl` with steps and pressures in GPa. Record the
   barostat mass and the degrees of freedom of the cell. Cover every
   step with the pressure schedule, including any extension of a run.
+  This fork checks coverage through `MD.maxIter` before starting NPT.
+  Each control block has room for 29 rows in this version. Check that
+  steps increase, that scaling intervals are positive integers and
+  that the row count matches the table. For NPT with Nosé–Hoover,
+  extend the temperature schedule through the last step as well.
 
 ## Interpret the trajectory
 

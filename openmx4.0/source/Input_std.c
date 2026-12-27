@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include "openmx_common.h"
 #include "Inputtools.h"
+#include "md_schedule.h"
 #include "mpi.h"
 #include <omp.h>
 #include "flpq_dm.h"
@@ -623,75 +624,43 @@ void Input_std(char *file)
     exit(0);
   }
 
-  if (MD_switch==2 || MD_switch==9 || MD_switch==11 || MD_switch==14 || MD_switch==15
-      || MD_switch==27 || MD_switch==28 || MD_switch==29 || MD_switch==30){
-
-    if ( (fp=input_find("<MD.TempControl")) != NULL ) {
-
-      fscanf(fp,"%i",&TempNum);         
-
-      /* added by mari */
-      /* added by MIZUHO for NPT-MD */
-
-      if (MD_switch==2 || MD_switch==11 || MD_switch==14 || MD_switch==27 || MD_switch==28 ) {
-
-	/* NVT_VS or NVT_VS2 or NVT_VS4 or NPT_VS_PR or NPT_VS_WV */
-
-	NumScale[0] = 0;
-
-	for (i=1; i<=TempNum; i++){  
-	  fscanf(fp,"%d %d %lf %lf",&NumScale[i],&IntScale[i],
-                                    &TempScale[i],&RatScale[i]);
-	  TempPara[i][1] = NumScale[i];
-	  TempPara[i][2] = TempScale[i];
-	}
-
-        TempPara[0][1] = 0;
-	TempPara[0][2] = TempPara[1][2];
+  /* Temperature and applied pressure schedules for MD, including NPT
+     control introduced by MIZUHO. Reset both counts between API calls. */
+  const int npt = 27<=MD_switch && MD_switch<=30;
+  const int scale = MD_switch==2 || MD_switch==11 || MD_switch==14
+                    || MD_switch==27 || MD_switch==28;
+  TempNum = PreNum = 0;
+  if (scale || MD_switch==9 || MD_switch==15 || npt){
+    fp = input_find("<MD.TempControl");
+    if (fp || npt){
+      TempNum = MD_ReadSchedule(fp, TempPara, sizeof(TempPara)/sizeof(TempPara[0]),
+                                npt && !scale ? MD_IterNumber : 0,
+                                scale ? IntScale : NULL, scale ? RatScale : NULL);
+      if (!TempNum || !input_last("MD.TempControl>")){
+        if (myid==Host_ID) fprintf(stderr, "Invalid or incomplete MD.TempControl schedule.\n");
+        MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+        exit(EXIT_FAILURE);
       }
-
-      /* added by mari */
-      /* added by MIZUHO for NPT-MD */
-      else if (MD_switch==9 || MD_switch==15 || MD_switch==29 || MD_switch==30) {
-
-	/* NVT_NH or NVT_Langevin or NPT_NH_PR or NPT_NH_WV  */
-
-	for (i=1; i<=TempNum; i++){  
-	  fscanf(fp,"%lf %lf",&TempPara[i][1],&TempPara[i][2]);
-	}  
-
-        TempPara[0][1] = 0;
-	TempPara[0][2] = TempPara[1][2];
+      if (scale){
+        for (i=0; i<=TempNum; i++){
+          NumScale[i] = (int)TempPara[i][1];
+          TempScale[i] = TempPara[i][2];
+        }
       }
-
-      if ( ! input_last("MD.TempControl>") ) {
-	/* format error */
-	printf("Format error for MD.TempControl\n");
-	po++;
-      }
-
     }
   }
-
-  if ( (fp=input_find("<MD.CellPressureControl")) != NULL ) {
-    fscanf(fp,"%i",&PreNum);  
-    /* modified by MIZUHO for NPT-MD */
-    for (i=1; i<=PreNum; i++){  
-      fscanf(fp,"%lf %lf",&PrePara[i][1],&PrePara[i][2]);
-
-      /* 1 [GPa] = 0.3398827*0.0001 [Hartree/Bohr^3] */
-
-      PrePara[i][2] = PrePara[i][2]*0.3398827*0.0001;  /* change from GPa to a.u. */
-    }  
-    /* added by MIZUHO for NPT-MD */
-    PrePara[0][1] = 0;
-    PrePara[0][2] = PrePara[1][2];
-
-    if ( ! input_last("MD.CellPressureControl>") ) {
-      /* format error */
-      printf("Format error for MD.CellPressureControl\n");
-      po++;
+  if (npt){
+    fp = input_find("<MD.CellPressureControl");
+    PreNum = MD_ReadSchedule(fp, PrePara, sizeof(PrePara)/sizeof(PrePara[0]),
+                             MD_IterNumber, NULL, NULL);
+    if (!PreNum || !input_last("MD.CellPressureControl>")
+        || MD_Current_Iter<0 || MD_Current_Iter>=MD_IterNumber){
+      if (myid==Host_ID)
+        fprintf(stderr, "Check MD.CellPressureControl coverage from MD.Current.Iter + 1 through MD.maxIter.\n");
+      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+      exit(EXIT_FAILURE);
     }
+    for (i=0; i<=PreNum; i++) PrePara[i][2] = PrePara[i][2]*0.3398827*0.0001;  /* GPa to Ha/Bohr^3 */
   }
 
   input_double("NH.Mass.HeatBath",&TempQ,(double)20.0);
