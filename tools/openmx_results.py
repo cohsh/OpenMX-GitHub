@@ -241,6 +241,69 @@ def compare(a, b, tolerances):
                 scf_samples=[r["scf_samples"] for r in (a, b)])
 
 
+def consistency(directory, tolerance=None):
+    """Read one finite-difference record and check all SCF outcomes in order."""
+    if tolerance is not None:
+        validate_tolerances(dict(component=tolerance))
+    path = unique(directory, "*test.result")
+    require(path.name in ("forcetest.result", "stresstest.result"), "expected a derivative test")
+    stress = path.name == "stresstest.result"
+    rows = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    indices = [i for i, row in enumerate(rows) if row.startswith("flag=")]
+    require(len(indices) == 1 and indices[0] > 0, "expected exactly one derivative record")
+    start = indices[0]
+    flag = rows[start][5:].strip()
+    require(re.fullmatch("[0-8]", flag), "invalid derivative flag")
+    lines = iter(rows[start+1:])
+    require(next(lines, "").startswith("Numerical stress tensor" if stress else "Numerical force"),
+            "wrong derivative header")
+    label, _, raw = next(lines, "").partition("=")
+    require(label.strip() == ("dep" if stress else "ds"), "missing difference step")
+    step = number(raw)
+    require(step > 0, "nonpositive difference step")
+    if stress:
+        require(next(lines, "") == "Stress tensor", "missing strain derivative tensor")
+    else:
+        require(next(lines, "") == "Forces (Hartree/Bohr) on atom 1"
+                and next(lines, "").split() == list("xyz"), "wrong force units, atom or axes")
+
+    def read_values(name):
+        row = next(lines, "")
+        if stress:
+            require(row == name, "missing stress matrix")
+            return [vector(next(lines, "")) for _ in range(3)]
+        require(row.startswith(name + " "), "missing force vector")
+        return [vector(row[len(name):])]
+
+    field = "stress" if stress else "force"
+    analytic = read_values("Analytic " + field)
+    numerical = read_values("Numerical " + field)
+    delta = read_values("Diff" if stress else "diff")
+    require(next(lines, None) is None, "unexpected trailing derivative data")
+    for a, b, diff in zip(analytic, numerical, delta):
+        for x, y, z in zip(a, b, diff):
+            # Three independently rounded fields with twelve decimal places.
+            error = 1.5e-12 + 4*sys.float_info.epsilon*max(1, abs(x), abs(y), abs(z))
+            require(abs(finite(x-y)-z) <= error, "inconsistent derivative difference")
+
+    with unique(directory, "*.std").open(encoding="utf-8") as stream:
+        scf = summarize(stream, diagnose=True)
+    history = scf["steps"]
+    sequence = [s["md"] for s in history]
+    expected = [1] + [2, 3]*(9 if stress else 3)
+    # Older force drivers recompute the reference geometry for each axis.
+    require(sequence == expected or (not stress and sequence == [1, 2, 3]*3),
+            "missing, extra or reordered derivative samples")
+    require(not scf.get("pending") and not scf.get("unreported_steps")
+            and all(s["converged"] for s in history), "unconfirmed electronic convergence")
+    largest = max(abs(v) for row in delta for v in row)
+    status = "checked" if tolerance is None else "passed" if largest <= tolerance else "failed"
+    return dict(status=status, observable="strain_derivative_ha" if stress else "atom_1_force_ha_bohr",
+                flag=int(flag), step=step, step_unit="strain" if stress else "Bohr",
+                scf_samples=[s["samples"] for s in history], analytic=analytic, numerical=numerical,
+                difference=delta, max_abs_difference=largest, tolerance=tolerance)
+
+
 def add_tolerances(check):
     check.add_argument("--energy-tol", type=float, required=True, help="total energy in Ha")
     check.add_argument("--force-tol", type=float, help="force component in Ha/Bohr")
@@ -263,10 +326,16 @@ def main():
     check.add_argument("reference", type=Path)
     check.add_argument("candidate", type=Path)
     add_tolerances(check)
+    derivative = commands.add_parser("consistency", help="check a single force or stress diagnostic")
+    derivative.add_argument("directory", type=Path)
+    derivative.add_argument("--tol", type=float, help="absolute limit in Ha/Bohr (force) or Ha (strain derivative)")
     args = parser.parse_args()
     if args.action == "show":
         result = read_run(args.run)
         ok = has_energy(result)
+    elif args.action == "consistency":
+        result = consistency(args.directory, args.tol)
+        ok = result["status"] != "failed"
     else:
         result = compare(read_run(args.reference), read_run(args.candidate), tolerances(args))
         ok = result["status"] == "passed"

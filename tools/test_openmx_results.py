@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openmx_results import compare, read_run, same_structure
+from openmx_results import compare, consistency, read_run, same_structure
 from openmx_scf import FINISH
 from test_openmx_scf import OK, STEP
 
@@ -39,6 +39,16 @@ DFT = 0 1.0 1 1.1
 """
 STRESS = "Stress tensor (Hartree/bohr^3)\n***\n\n1 2 3\n2 4 5\n3 5 6"
 STDOUT = "\n".join((STEP, STRESS, "Utot = -5", OK, FINISH))
+FORCE_CHECK = """input.dat
+  flag= 0
+  Numerical force= -(Utot(s+ds)-Utot(s-ds))/(2*ds)
+  ds=0.0003000000
+  Forces (Hartree/Bohr) on atom 1
+  x y z
+  Analytic force  1 2 -3
+  Numerical force 1 2 -2.75
+  diff            0 0 -0.25
+"""
 
 
 class ResultTests(unittest.TestCase):
@@ -51,6 +61,45 @@ class ResultTests(unittest.TestCase):
         self.output.write_text(OUTPUT)
         self.stdout = self.folder / "run.std"
         self.stdout.write_text(STDOUT)
+
+    def write_steps(self, sequence):
+        self.stdout.write_text("\n".join(OK[:-1]+str(md) for md in sequence))
+
+    def test_force_check(self):
+        report = self.folder / "forcetest.result"
+        report.write_text(FORCE_CHECK)
+        for sequence in ([1]+[2, 3]*3, [1, 2, 3]*3):
+            self.write_steps(sequence)
+            self.assertEqual(consistency(self.folder)["observable"], "atom_1_force_ha_bohr")
+            self.assertEqual(consistency(self.folder, 0.25)["status"], "passed")
+            self.assertEqual(consistency(self.folder, 0.24)["status"], "failed")
+        for bad in (FORCE_CHECK*2, FORCE_CHECK.replace("-0.25", "0.25"),
+                    FORCE_CHECK.replace("-2.75", "NaN"), FORCE_CHECK.replace("flag= 0", "flag= 9")):
+            report.write_text(bad)
+            with self.assertRaises(ValueError):
+                consistency(self.folder)
+        report.write_text(FORCE_CHECK)
+        self.write_steps([1, 2, 3])
+        with self.assertRaises(ValueError):
+            consistency(self.folder)
+        self.write_steps([1]+[2, 3]*3)
+        self.stdout.write_text(self.stdout.read_text().replace("was achieved", "was not fully achieved", 1))
+        with self.assertRaises(ValueError):
+            consistency(self.folder)
+
+    def test_strain_derivatives(self):
+        self.write_steps([1]+[2, 3]*9)
+        report = self.folder / "stresstest.result"
+        report.write_text("input.dat\nflag= 4\nNumerical stress tensor = dE/de\ndep=0.0001\n"
+                          "Stress tensor\nAnalytic stress\n1 0 0\n0 2 0\n0 0 3\n"
+                          "Numerical stress\n1 0 0\n0 2 0\n0 0 3\nDiff\n0 0 0\n0 0 0\n0 0 0\n")
+        record = consistency(self.folder, 0)
+        self.assertEqual(record["observable"], "strain_derivative_ha")
+        self.assertEqual(record["max_abs_difference"], 0)
+        self.assertEqual(record["flag"], 4)
+        report.write_text(report.read_text()[:-6])
+        with self.assertRaises(ValueError):
+            consistency(self.folder)
 
     def test_observables(self):
         row = read_run(self.folder)
