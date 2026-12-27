@@ -59,3 +59,6 @@ Check ownership, placement and synchronization before redistributing work.
 If a clock appears in `timing_order_reversals`, the faster build changed
 between pairs. Inspect I/O and startup separately and collect more pairs
 before claiming a speedup.
+
+See [a timing reversal between two pairs](../../docs/workflow-checks.md#timing-pairs-with-conflicting-results)
+for a worked example.

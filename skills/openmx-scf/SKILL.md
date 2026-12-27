@@ -80,3 +80,6 @@ when a setting may have changed during the run.
 Report which evidence supports each diagnosis. A change in temperature,
 occupation or magnetic initialization can select another physical state.
 Record such changes explicitly.
+
+See [an unconverged Kerker calculation](../../docs/workflow-checks.md#an-unconverged-run-that-finished-normally)
+for a worked example.

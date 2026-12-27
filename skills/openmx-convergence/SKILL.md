@@ -68,3 +68,6 @@ Review the input checksums and output provenance. Compare atomic order,
 coordinates, lattice, SCF outcomes and final magnetic state. A matching
 input checksum alone cannot exclude stale outputs. Isolate any failed
 calculation before interpreting numerical trends.
+
+See [a carbon k-mesh study](../../docs/workflow-checks.md#electronic-convergence-at-three-different-k-meshes)
+for a worked example.
