@@ -20,34 +20,33 @@ static FILE *fpnest[MAXNEST];
 static int printlevel=0;
 static int errorlevel=0;
 
-int input_open(const  char *fname)
+/* Commit the new nesting level only after opening the file. A missing
+   optional input must leave the previous input and its cursor intact. */
+int input_open_optional(const char *fname)
 {
-
-  nestlevel++;
-  if (nestlevel>=MAXNEST) {
-    printf("input_open: can not open a further file. nestlevel=%d\n",nestlevel);
-    return 0; 
-  }
-
-  fp=fpnest[nestlevel]=fopen(fname, "r");
-
-  #ifdef DEBUG
-    printf("input_open: nestlevel=%d fp=%x\n",nestlevel,fp);
-  #endif
-
-  errorlevel = 0;
-
-  if (fp==NULL) {
-    printf("input_open: can not open %s\n",fname);
+  FILE *next;
+  if (nestlevel+1 >= MAXNEST){
+    fprintf(stderr, "input_open: nesting limit reached.\n");
     return 0;
   }
-
+  next = fopen(fname, "r");
+  if (!next) return 0;
+  fp = fpnest[++nestlevel] = next;
+  errorlevel = 0;
   return 1;
+}
+
+int input_open(const char *fname)
+{
+  if (input_open_optional(fname)) return 1;
+  fprintf(stderr, "input_open: cannot open %s\n", fname);
+  return 0;
 }
 
 int input_close()
 {
   int ret;
+  if (nestlevel<0) return EOF;
 #ifdef DEBUG
   printf("input_close: closing fp=%x\n",fp);
 #endif

@@ -1,3 +1,4 @@
+int input_open_optional(const char *fname);
 int input_open(const  char *fname);
 int input_close();
 int input_cmpstring( char *str,  int *ret, int nvals,  char **strval,  int *ivals);
