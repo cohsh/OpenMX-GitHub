@@ -387,7 +387,7 @@ double Band_DFT_NonCol(struct BandCache *cache,
         if (active && (multiple || build_overlap)){
           dcomplex *saved_s = multiple ? band_overlap(cache, slot) : NULL;
           if (build_overlap){
-            band_solve_complex(&orbital, n, n, Cs, &ko[1], Ss);
+            band_solve_complex(&orbital, BAND_OVERLAP, n, n, Cs, &ko[1], Ss);
             band_overlap_basis(n, Ss, ko, NULL, BAND_NONCOLLINEAR);
             if (saved_s) memcpy(saved_s, Ss, sizeof(*Ss)*(size_t)n*n);
           }
@@ -408,7 +408,7 @@ double Band_DFT_NonCol(struct BandCache *cache,
             Stime = Etime;
           }
           Hamiltonian_Band_NC_Hs2(Hs11, Hs22, Hs12, Hs2, group);
-          band_solve_complex(&spinor, n2, MaxN, Hs2, &ko[1], Cs2);
+          band_solve_complex(&spinor, BAND_HAMILTONIAN, n2, MaxN, Hs2, &ko[1], Cs2);
           if (2<=level_stdout){
             for (l=1; l<=MaxN; l++)
               printf("  Eigenvalues of Kohn-Sham %2d  %.12e\n", l, ko[l]);

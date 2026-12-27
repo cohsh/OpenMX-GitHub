@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "openmx_common.h"
 #include "band_solver.h"
+#include "openmx_profile.h"
 #include "lapack_prototypes.h"
 
 void F77_NAME(solve_evp_complex,SOLVE_EVP_COMPLEX)(
@@ -41,10 +42,11 @@ BandGrid band_grid_open(MPI_Comm comm, int row, int col, int local_rows,
   return grid;
 }
 
-void band_solve_complex(BandGrid *grid, int n, int states, dcomplex *matrix,
+void band_solve_complex(BandGrid *grid, enum BandMatrix kind, int n, int states,
+                        dcomplex *matrix,
                         double *eigenvalues, dcomplex *vectors)
 {
-  double start = level_stdout>=2 ? MPI_Wtime() : 0.0;
+  double start = OpenMX_StartTimer(level_stdout>=2);
   int ld = grid->local_rows;
 #ifndef kcomp
   if (grid->two_stage){
@@ -60,7 +62,8 @@ void band_solve_complex(BandGrid *grid, int n, int states, dcomplex *matrix,
       &grid->row_comm, &grid->col_comm);
   }
   grid->solves++;
-  if (level_stdout>=2) grid->seconds += MPI_Wtime()-start;
+  grid->seconds += OpenMX_StopTimer(kind==BAND_OVERLAP ? PROFILE_OVERLAP : PROFILE_HAMILTONIAN,
+                                   start, level_stdout>=2);
 }
 
 void band_grid_close(BandGrid *grid)
@@ -140,8 +143,9 @@ void band_prepare(BandCache *cache, int iteration, int basis, int order,
   cache->points = points;
   cache->spins = spins;
   cache->iteration = iteration;
+  size_t used = sizeof(dcomplex)*points*(spins*cache->vector_size + cache->overlap_size);
+  OpenMX_ProfileCache(used);
   if (level_stdout>=2 || memoryusage_fileout){
-    size_t used = sizeof(dcomplex)*points*(spins*cache->vector_size + cache->overlap_size);
     if (level_stdout>=2){
       int rank;
       MPI_Comm_rank(comm, &rank);
@@ -177,8 +181,10 @@ dcomplex *band_overlap(BandCache *cache, int point)
 static void copy_columns(dcomplex *dest, size_t ld_dest, const dcomplex *src,
                          size_t ld_src, int columns, int rows)
 {
+  double start = OpenMX_StartTimer(0);
   for (int j=0; j<columns; j++)
     memcpy(dest+j*ld_dest, src+j*ld_src, rows*sizeof(*dest));
+  OpenMX_StopTimer(PROFILE_PACK, start, 0);
 }
 
 void band_pack_vectors(dcomplex *packed, const dcomplex *src, int n, int states)
@@ -209,6 +215,7 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
     band_pack_vectors(dst, src, order, states);
     return;
   }
+  double start = OpenMX_StartTimer(0);
   MPI_Comm_rank(comm, &rank);
   MPI_Comm_rank(grid->rows, &row);
   MPI_Comm_rank(grid->cols, &col);
@@ -236,7 +243,9 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
     }
     send[owner] += grid->local_cols;
   }
+  double exchange = OpenMX_StartTimer(0);
   MPI_Alltoall(send, 1, MPI_INT, recv, 1, MPI_INT, comm);
+  OpenMX_StopTimer(PROFILE_EXCHANGE, exchange, 0);
 
   int ns = 1, nr = 1;
   for (int p=0; p<size; p++){
@@ -274,10 +283,12 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
         values[k++] = value.i;
       }
     }
+    exchange = OpenMX_StartTimer(0);
     MPI_Sendrecv(indices, k, MPI_INT, to, 999, incoming, 2*recv[from], MPI_INT,
                  from, 999, comm, MPI_STATUS_IGNORE);
     MPI_Sendrecv(values, k, MPI_DOUBLE, to, 999, received, 2*recv[from], MPI_DOUBLE,
                  from, 999, comm, MPI_STATUS_IGNORE);
+    OpenMX_StopTimer(PROFILE_EXCHANGE, exchange, 0);
     for (k=0; k<2*recv[from]; k+=2){
       size_t index = (size_t)(incoming[k+1]-1)*(hi[rank]-lo[rank]+1) + (incoming[k]-lo[rank]);
       dst[index] = (dcomplex){received[k], received[k+1]};
@@ -287,6 +298,7 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
   free(indices);
   free(values);
   free(counts);
+  OpenMX_StopTimer(PROFILE_DISTRIBUTE, start, 0);
 }
 
 
@@ -343,15 +355,19 @@ static void band_product(char trans_a, char trans_b, int rows, int n,
    Both products overwrite the entire result because beta is zero. */
 void band_transform_block(int n, dcomplex *x, dcomplex *h, dcomplex *work)
 {
+  double start = OpenMX_StartTimer(0);
   band_product('N', 'N', n, n, h, descH, x, descS, work, descC);
   band_product('C', 'N', n, n, x, descS, work, descC, h, descH);
+  OpenMX_StopTimer(PROFILE_TRANSFORM, start, 0);
 }
 
 /* Only the requested eigenvectors have been computed. */
 void band_back_transform(int n, int states, dcomplex *vectors, dcomplex *x,
                          dcomplex *result, int *cv, int *sx, int *rh)
 {
+  double start = OpenMX_StartTimer(0);
   band_product('T', 'T', states, n, vectors, cv, x, sx, result, rh);
+  OpenMX_StopTimer(PROFILE_BACK_TRANSFORM, start, 0);
 }
 
 /* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col.
@@ -366,6 +382,7 @@ static inline int local_orbital(int index, int processes, int coordinate)
 void band_build(const int *offset, const int *atoms, double k1, double k2, double k3,
                 const BandBlock *blocks, int count)
 {
+  double start = OpenMX_StartTimer(0);
   size_t bytes = (size_t)na_rows*na_cols*sizeof(dcomplex);
   for (int m=0; m<count; m++){
     if (!blocks[m].imaginary) memset(blocks[m].matrix, 0, bytes);
@@ -403,6 +420,7 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
       }
     }
   }
+  OpenMX_StopTimer(PROFILE_ASSEMBLE, start, 0);
 }
 
 /* Use the same contiguous k-point allocation for both spin treatments.

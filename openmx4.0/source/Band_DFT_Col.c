@@ -83,7 +83,7 @@ static void solve_point(CollinearBand *band, double k1, double k2, double k3,
   band_build(band->offset, band->atoms, k1, k2, k3, blocks, build_s ? 2 : 1);
   if (build_s){
     if (measure_time) dtime(&start);
-    band_solve_complex(band->grid, n, n, c, values+1, s);
+    band_solve_complex(band->grid, BAND_OVERLAP, n, n, c, values+1, s);
     if (measure_time){
       dtime(&end);
       *s_time += end-start;
@@ -98,7 +98,7 @@ static void solve_point(CollinearBand *band, double k1, double k2, double k3,
     *product_time += end-start;
     start = end;
   }
-  band_solve_complex(band->grid, n, band->states, h, values+1, c);
+  band_solve_complex(band->grid, BAND_HAMILTONIAN, n, band->states, h, values+1, c);
   if (measure_time){
     dtime(&end);
     *h_time += end-start;

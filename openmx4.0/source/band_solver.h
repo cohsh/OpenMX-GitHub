@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 /* Include after openmx_common.h. The caller owns the parent communicator. */
+enum BandMatrix { BAND_OVERLAP, BAND_HAMILTONIAN };
 enum BandSpin { BAND_COLLINEAR, BAND_NONCOLLINEAR };
 
 typedef struct {
@@ -17,7 +18,8 @@ typedef struct {
 BandGrid band_grid_open(MPI_Comm comm, int row, int col, int local_rows,
                         int local_cols, int block, enum BandSpin mode);
 void band_grid_close(BandGrid *grid);
-void band_solve_complex(BandGrid *grid, int n, int states, dcomplex *matrix,
+void band_solve_complex(BandGrid *grid, enum BandMatrix kind, int n, int states,
+                        dcomplex *matrix,
                         double *eigenvalues, dcomplex *vectors);
 
 /* One owner per fixed-geometry SCF loop. Vector contents are valid only
