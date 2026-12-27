@@ -14,8 +14,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include "openmx_common.h"
+#include "mixing_weight.h"
 #include "mpi.h"
-
 
 void Simple_Mixing_DM(int Change_switch,
                       double Mix_wgt,
@@ -29,32 +29,10 @@ void Simple_Mixing_DM(int Change_switch,
                       double *****iRDM)
 {
   int ian,jan,Mc_AN,Gc_AN;
-  int h_AN,Gh_AN,m,n,spin,i;
-  double Mix_wgt1,Mix_wgt2,Norm,My_Norm,tmp0;
-  double Min_Weight,Max_Weight;
-  double nc_weight[4];
-  int numprocs,myid,ID;
+  int h_AN,Gh_AN,m,n,spin;
+  double Mix_wgt1,Mix_wgt2,Norm,My_Norm;
 
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* start... */
-
-  Min_Weight = Min_Mixing_weight;
-  if (SCF_RENZOKU==-1){
-    Max_Weight = Max_Mixing_weight;
-    Max_Mixing_weight2 = Max_Mixing_weight;
-  }
-  else if (SCF_RENZOKU==1000){  /* past 3 */
-    Max_Mixing_weight2 = 2.0*Max_Mixing_weight2;
-    if (0.7<Max_Mixing_weight2) Max_Mixing_weight2 = 0.7;
-    Max_Weight = Max_Mixing_weight2;
-    SCF_RENZOKU = 0;
-  }
-  else{
-    Max_Weight = Max_Mixing_weight2;
-  }
+  const double limit = Mixing_Weight_Limit();
 
   /****************************************************
                         NormRD
@@ -109,115 +87,17 @@ void Simple_Mixing_DM(int Change_switch,
     find an optimum mixing weight
   ****************************************************/
 
-  for (i=4; 1<=i; i--){
-    NormRD[i] = NormRD[i-1];
-    History_Uele[i] = History_Uele[i-1];
-  }
-  NormRD[0] = Norm;
-  History_Uele[0] = Uele;
+  Store_Mixing_History(Norm);
 
-
-
-
-  if (Change_switch==1){
-
-    if ( (int)sgn(History_Uele[0]-History_Uele[1])
-	  ==(int)sgn(History_Uele[1]-History_Uele[2])
-       && NormRD[0]<NormRD[1]){
-
-      /* tmp0 = 1.6*Mixing_weight; */
-
-      tmp0 = NormRD[1]/(largest(NormRD[1]-NormRD[0],10e-10))*Mixing_weight;
-
-      if (tmp0<Max_Weight){
-        if (Min_Weight<tmp0){
-          Mixing_weight = tmp0;
-	}
-        else{ 
-          Mixing_weight = Min_Weight;
-	}
-      }
-      else{ 
-        Mixing_weight = Max_Weight;
-        SCF_RENZOKU++;  
-      }
-    }
-   
-    else if ( (int)sgn(History_Uele[0]-History_Uele[1])
-            ==(int)sgn(History_Uele[1]-History_Uele[2])
-             && NormRD[1]<NormRD[0]){
-
-      tmp0 = NormRD[1]/(largest(NormRD[1]+NormRD[0],10e-10))*Mixing_weight;
-
-      /* tmp0 = Mixing_weight/1.6; */
-
-      if (tmp0<Max_Weight){
-        if (Min_Weight<tmp0)
-          Mixing_weight = tmp0;
-        else 
-          Mixing_weight = Min_Weight;
-      }
-      else 
-        Mixing_weight = Max_Weight;
-
-      SCF_RENZOKU = -1;  
-    }
-
-    else if ( (int)sgn(History_Uele[0]-History_Uele[1])
-	       !=(int)sgn(History_Uele[1]-History_Uele[2])
-             && NormRD[0]<NormRD[1]){
-
-      /* tmp0 = Mixing_weight*1.2; */
-
-      tmp0 = NormRD[1]/(largest(NormRD[1]-NormRD[0],10e-10))*Mixing_weight;
-
-      if (tmp0<Max_Weight){
-        if (Min_Weight<tmp0)
-          Mixing_weight = tmp0;
-        else 
-          Mixing_weight = Min_Weight;
-      }
-      else{ 
-        Mixing_weight = Max_Weight;
-        SCF_RENZOKU++;
-      }
-    }
-
-    else if ( (int)sgn(History_Uele[0]-History_Uele[1])
-	       !=(int)sgn(History_Uele[1]-History_Uele[2])
-             && NormRD[1]<NormRD[0]){
-
-      /* tmp0 = Mixing_weight/2.0; */
-
-      tmp0 = NormRD[1]/(largest(NormRD[1]+NormRD[0],10e-10))*Mixing_weight;
-
-      if (tmp0<Max_Weight){
-        if (Min_Weight<tmp0)
-          Mixing_weight = tmp0;
-        else 
-          Mixing_weight = Min_Weight;
-      }
-      else 
-        Mixing_weight = Max_Weight;
-
-      SCF_RENZOKU = -1;
-    }
-
-    Mix_wgt = Mixing_weight;
-  }
+  if (Change_switch==1) Mix_wgt = Update_Mixing_Weight(limit, MIX_RESIDUAL);
 
   /****************************************************
                         Mixing
   ****************************************************/
 
-  nc_weight[0] = 1.0;
-  nc_weight[1] = 1.0;
-  nc_weight[2] = 1.0;
-  nc_weight[3] = 1.0;
-
   for (spin=0; spin<=SpinP_switch; spin++){
 
-    Mix_wgt1 = nc_weight[spin]*Mix_wgt;
+    Mix_wgt1 = Mix_wgt;
     Mix_wgt2 = 1.0 - Mix_wgt1;
  
     for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){

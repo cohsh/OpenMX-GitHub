@@ -107,8 +107,8 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           Gauss_Legendre.o zero_cfrac.o xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o \
           VNAF.o Dr_VNAF.o VH_AtomF.o Dr_VH_AtomF.o RF_BesselF.o QuickSort.o Nonlocal_RadialF.o \
           KumoF.o Dr_KumoF.o Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
-          EulerAngle_Spin.o Smoothing_Func.o Orbital_Moment.o Pot_NeutralAtom.o Simple_Mixing_DM.o \
-          DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
+          EulerAngle_Spin.o Smoothing_Func.o Orbital_Moment.o Pot_NeutralAtom.o mixing_weight.o Simple_Mixing_DM.o \
+          pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
           Total_Energy.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o Cont_Matrix2.o \
           Cont_Matrix3.o Cont_Matrix4.o Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
           Set_XC_Grid.o \
@@ -212,6 +212,12 @@ openmx.o openmx_api.o openmx_run.o Runtest.o Maketest.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h
 openmx_api.o: openmx_api.h
 openmx_run.o: tran_prototypes.h tran_variables.h
+mixing_grid.o pulay.o: openmx_common.h
+DIIS_Mixing_Rhok.o pulay.o: lapack_prototypes.h
+DIIS_Mixing_Rhok.o pulay.o DIIS_Mixing_DM.o Mixing_H.o: pulay.h
+mixing_weight.o: openmx_common.h
+mixing_weight.o Simple_Mixing_DM.o DIIS_Mixing_DM.o Mixing_H.o: mixing_weight.h
+DIIS_Mixing_DM.o Mixing_H.o: mixing_block.h
 openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Hamiltonian_Cluster.o Hamiltonian_Cluster_Hs.o Hamiltonian_Cluster_NC_Hs2.o \
     Hamiltonian_Band_NC_Hs2.o Overlap_Cluster_NC_Ss2.o Overlap_Band_NC_Ss2.o Overlap_Cluster.o \
