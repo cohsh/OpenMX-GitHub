@@ -3011,9 +3011,9 @@ void Memory_Leak_test(int argc, char *argv[]);
 void Get_VSZ(int MD_iter);
 void Get_VSZ2(int MD_iter);
 void Force_test(int argc, char *argv[]);
-void Check_Force(char *argv[]);
+int Check_Force(char *argv[]);
 void Stress_test(int argc, char *argv[]); 
-void Check_Stress(char *argv[]);
+int Check_Stress(char *argv[]);
 
 double RF_BesselF(int Gensi, int GL, int Mul, double R);
 double RF_BesselF2(int Gensi, int GL, int Mul, int LB, double R);

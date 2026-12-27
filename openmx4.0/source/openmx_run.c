@@ -43,6 +43,18 @@ void OpenMX_PrintBanner(void)
   }
 }
 
+/* Advance the orbital optimization schedule once per ionic step. */
+double DFT_Step(int MD_iter)
+{
+  if (orbitalOpt_per_MDIter<=0){
+    if (MYID_MPI_COMM_WORLD==Host_ID)
+      fprintf(stderr, "orbitalOpt.per.MDIter must be positive.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  return DFT(MD_iter, (MD_iter-1)%orbitalOpt_per_MDIter+1);
+}
+
 static void calculate(int argc, char *argv[], int myid)
 {
   int MD_iter = 1;
@@ -69,7 +81,7 @@ static void calculate(int argc, char *argv[], int myid)
 
     if (Solver!=4 || TRAN_SCF_skip==0){
 
-      CompTime[3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
+      CompTime[3] += DFT_Step(MD_iter);
       OpenMX_ProfileMemory(PROFILE_DFT);
       iterout(MD_iter+MD_Current_Iter,MD_TimeStep*(MD_iter+MD_Current_Iter-1),filepath,filename);
 
@@ -196,6 +208,12 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   OpenMX_ProfileMemory(PROFILE_INPUT);
   MPI_Barrier(MPI_COMM_WORLD1);
 
+  if (diagnostic && (orbitalOpt_Force_Skip || (StressConsistency_flag && !scf_stress_flag))){
+    if (myid==Host_ID)
+      fprintf(stderr, "Consistency checks require forces and the selected derivative enabled.\n");
+    return EXIT_FAILURE;
+  }
+
   /* Use the paths resolved by Input_std, before opening any result files. */
   if (files){
     if (myid==Host_ID) ready = OpenMX_PrepareTest(files);
@@ -214,8 +232,9 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   init();
   OpenMX_ProfileMemory(PROFILE_INIT);
 
-  if (ForceConsistency_flag) Check_Force(argv);
-  else if (StressConsistency_flag) Check_Stress(argv);
+  int status = EXIT_SUCCESS;
+  if (ForceConsistency_flag) status = Check_Force(argv);
+  else if (StressConsistency_flag) status = Check_Stress(argv);
   else calculate(argc, argv, myid);
 
   CompTime[20] = OutData(argv[1]);
@@ -234,7 +253,7 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
     TRAN_Deallocate_RestartFile("right");
   }
   Free_Arrays(0);
-  if (diagnostic) return EXIT_SUCCESS;
+  if (diagnostic) return status;
 
   PrintMemory("total",0,"sum");
   MPI_Barrier(MPI_COMM_WORLD1);

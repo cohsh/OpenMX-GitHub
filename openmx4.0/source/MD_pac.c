@@ -8963,17 +8963,6 @@ static double npt_advance(int iter, double dt, double Omega, double L[4][4],
   return GivenPres;
 }
 
-static void cell_product(double left[4][4], double right[4][4], double result[4][4])
-{
-  for (int i=1; i<=3; i++){
-    for (int j=1; j<=3; j++){
-      double value = 0.0;
-      for (int k=1; k<=3; k++) value += left[i][k]*right[k][j];
-      result[i][j] = value;
-    }
-  }
-}
-
 static void npt_step(int iter)
 {
   const int wv = MD_switch==28 || MD_switch==30;
@@ -9146,7 +9135,7 @@ static void npt_step(int iter)
       }
     }
 
-    cell_product(dF, dL, dLdF);
+    MD_CellProduct(dF, dL, dLdF);
   }
 
   // Step 3. setup coords from Gxyz
@@ -9201,7 +9190,7 @@ static void npt_step(int iter)
       }
     }
 
-    cell_product(invF, Wa, d2L);
+    MD_CellProduct(invF, Wa, d2L);
   }
 
   // Step 10. evolve dL and L

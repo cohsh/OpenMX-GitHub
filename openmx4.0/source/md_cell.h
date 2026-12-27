@@ -4,6 +4,18 @@
 /* OpenMX stores lattice and cofactor vectors as rows starting at one. */
 double Dot_Product(double a[4], double b[4]);
 
+static inline void MD_CellProduct(const double left[4][4], const double right[4][4],
+                                  double result[4][4])
+{
+  for (int i=1; i<=3; i++){
+    for (int j=1; j<=3; j++){
+      double value = 0.0;
+      for (int k=1; k<=3; k++) value += left[i][k]*right[k][j];
+      result[i][j] = value;
+    }
+  }
+}
+
 static inline void MD_MetricRate(double basis[4][4], double rate[4][4], double result[4][4])
 {
   for (int i=1; i<=3; i++){

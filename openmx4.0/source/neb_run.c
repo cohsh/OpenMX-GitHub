@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include "openmx_common.h"
 #include "openmx_profile.h"
+#include "openmx_run.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -106,7 +107,7 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
 
   MD_iter = 1;
   CompTime[2] += truncation(MD_iter,1);
-  CompTime[3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
+  CompTime[3] += DFT_Step(MD_iter);
 
   /****************************************************
    store the total energy, coordinates, and gradients

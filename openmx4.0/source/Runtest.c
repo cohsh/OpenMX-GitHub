@@ -273,8 +273,8 @@ static const char *consistency_path(int stress)
 }
 
 /* The host appends one complete diagnostic record per input. */
-void OpenMX_WriteConsistency(int stress, const char *input, double step,
-                             const double *analytic, const double *numerical)
+static void write_consistency(int stress, const char *input, double step,
+                              const double *analytic, const double *numerical)
 {
   if (MYID_MPI_COMM_WORLD!=Host_ID) return;
   const char *path = consistency_path(stress);
@@ -308,6 +308,46 @@ void OpenMX_WriteConsistency(int stress, const char *input, double step,
   fprintf(stderr, "Cannot append a consistency record to %s.\n", path);
   MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
   exit(EXIT_FAILURE);
+}
+
+/* All sample energies must belong to converged electronic states. */
+int OpenMX_ConsistencyStep(int md, int stress)
+{
+  if (md==1) OpenMX_SetForceTerms(stress ? stress_flag : force_flag);
+  else Scf_RestartFromFile = 0;
+  truncation(md, 1);
+  if (stress) DFT(md, 0);
+  else DFT_Step(md);
+  int ok = scf_convergence_flag==1;
+  MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, mpi_comm_level1);
+  if (!ok && MYID_MPI_COMM_WORLD==Host_ID)
+    fprintf(stderr, "Unconverged consistency calculation at step %d.\n", md);
+  return ok;
+}
+
+int OpenMX_Differences(const char *input, int stress, double step, const double *analytic,
+                       const void *reference, OpenMX_Perturbation perturb)
+{
+  double numerical[9];
+  for (int component=0; component<(stress ? 9 : 3); component++){
+    double energy[2];
+    for (int side=0; side<2; side++){
+      perturb(component, side, step, reference);
+      if (!OpenMX_ConsistencyStep(2+side, stress)) return EXIT_FAILURE;
+      energy[side] = Utot;
+    }
+    numerical[component] = (stress ? 0.5 : -0.5)*(energy[1]-energy[0])/step;
+  }
+  int ok = 1;
+  for (int i=0; i<(stress ? 9 : 3); i++)
+    if (!isfinite(analytic[i]) || !isfinite(numerical[i])) ok = 0;
+  MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, mpi_comm_level1);
+  if (!ok){
+    if (MYID_MPI_COMM_WORLD==Host_ID) fprintf(stderr, "Nonfinite consistency result.\n");
+    return EXIT_FAILURE;
+  }
+  write_consistency(stress, input, step, analytic, numerical);
+  return EXIT_SUCCESS;
 }
 
 static int write_terms(const char *path)
