@@ -6,6 +6,8 @@ database restoration and example compiler flags.
 
 See the [CPU comparison](../../docs/cpu-comparison.md) for a worked example
 with odd and even grids, mixing variants, timings and memory measurements.
+The [band and grid measurements](../../docs/band-performance.md) include
+cases with longer elapsed times and changes in SCF iteration counts.
 
 ## Numerical checks
 
