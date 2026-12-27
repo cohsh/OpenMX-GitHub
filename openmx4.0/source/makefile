@@ -315,9 +315,10 @@ test-damping: ../tests/damping.c dampingF.o deri_dampingF.o openmx_common.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
+test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell test-damping:
+test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-damping:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
@@ -464,7 +465,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell test-damping *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-damping *.o *.mod *.dbg
 
 #
 #
