@@ -137,40 +137,25 @@ int main(int argc, char *argv[])
     return EXIT_SUCCESS;
   }
 
-  if ((argc==3 || argc==4) &&
-      (strcmp(argv[1], "-forcetest")==0 || strcmp(argv[1], "-stresstest")==0)){
-    if (strlen(argv[2])!=1 || argv[2][0]<'0' || argv[2][0]>'8'){
-      if (myid==Host_ID) fprintf(stderr, "Unsupported flag for %s.\n", argv[1]);
-      MPI_Finalize();
-      return EXIT_FAILURE;
-    }
-    if (strcmp(argv[1], "-forcetest")==0){
-      force_flag = argv[2][0] - '0';
-      Force_test(argc,argv);
-    }
-    else {
-      stress_flag = argv[2][0] - '0';
-      Stress_test(argc,argv);
-    }
-    MPI_Finalize();
-    return EXIT_SUCCESS;
-  }
-
   ML_flag = option_index(argc, argv, "-mltest2") >= 0;
   force = option_index(argc, argv, "-forcetest2");
   stress = option_index(argc, argv, "-stresstest2");
-  if (force+1>=argc || stress+1>=argc){
-    if (myid==Host_ID) fprintf(stderr, "Missing consistency test flag.\n");
-    MPI_Finalize();
-    return EXIT_FAILURE;
-  }
-  if (force>=0){
-    force_flag = atoi(argv[force+1]);
-    ForceConsistency_flag = 1;
-  }
-  else if (stress>=0){
-    stress_flag = atoi(argv[stress+1]);
-    StressConsistency_flag = 1;
+  if (force>=0 || stress>=0){
+    int index = force>=0 ? force : stress;
+    int flag = OpenMX_ConsistencyFlag(index+1<argc ? argv[index+1] : NULL);
+    if (flag<0 || index==1 || (force>=0 && stress>=0)){
+      if (myid==Host_ID) fprintf(stderr, "Expected one consistency test with a valid flag after the input.\n");
+      MPI_Finalize();
+      return EXIT_FAILURE;
+    }
+    if (force>=0){
+      force_flag = flag;
+      ForceConsistency_flag = 1;
+    }
+    else {
+      stress_flag = flag;
+      StressConsistency_flag = 1;
+    }
   }
 
   status = OpenMX_Run(argc, argv, start);

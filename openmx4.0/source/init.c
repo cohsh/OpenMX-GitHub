@@ -15,6 +15,7 @@
 #include <math.h>
 #include <complex.h>
 #include "openmx_common.h"
+#include "openmx_run.h"
 #include "mpi.h"
 
 
@@ -53,14 +54,8 @@ void init()
                       force flag
   ****************************************************/
 
-  F_Kin_flag    = 1;
-  F_NL_flag     = 1;
+  OpenMX_SetForceTerms(0);
   F_CH_flag     = 1;
-  F_VNA_flag    = 1;
-  F_VEF_flag    = 1;
-  F_dVHart_flag = 1;
-  F_Vxc_flag    = 1;
-  F_U_flag      = 1;
   F_dftD_flag   = 1; /* okuno */
 
   /****************************************************

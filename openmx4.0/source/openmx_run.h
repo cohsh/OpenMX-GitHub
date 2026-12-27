@@ -15,6 +15,10 @@ int OpenMX_PrepareTest(struct OpenMX_TestFiles *files);
 
 /* Zero means an ordinary calculation, a negative value an invalid request. */
 int OpenMX_TestCommand(int argc, char *argv[]);
+int OpenMX_ConsistencyFlag(const char *value);
+void OpenMX_SetForceTerms(int flag);
+void OpenMX_WriteConsistency(int stress, const char *input, double step,
+                             const double *analytic, const double *numerical);
 void OpenMX_RunSuite(char *mode, int argc, char *argv[], int generate);
 int OpenMX_SaveReference(const char *source, const char *target);
 

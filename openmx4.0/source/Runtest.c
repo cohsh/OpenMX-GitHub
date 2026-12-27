@@ -18,6 +18,8 @@
 #include <strings.h>
 #include <dirent.h>
 #include <errno.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 #include "openmx_common.h"
 #include "openmx_run.h"
@@ -40,8 +42,63 @@ static const char *suffix(const char *mode)
   return strcmp(mode,"S")==0 ? "" : mode;
 }
 
+/* Columns follow the order of the force terms in both diagnostic reports. */
+static const int terms[][7] = {
+  {1,1,1,1,1,1,1},
+  {0,0,0,0,0,0,0},
+  {1,0,0,0,0,0,0},
+  {1,1,0,0,0,0,0},
+  {1,0,1,0,0,0,0},
+  {1,0,0,1,0,0,0},
+  {1,0,0,0,1,0,0},
+  {1,0,0,0,0,1,0},
+  {1,0,0,0,0,0,1}
+};
+enum { FLAG_COUNT = sizeof(terms)/sizeof(terms[0]) };
+
+int OpenMX_ConsistencyFlag(const char *value)
+{
+  if (!value || !value[0] || value[1]) return -1;
+  int flag = value[0]-'0';
+  return 0<=flag && flag<FLAG_COUNT ? flag : -1;
+}
+
+void OpenMX_SetForceTerms(int flag)
+{
+  if (flag<0 || FLAG_COUNT<=flag){
+    fprintf(stderr, "Invalid force term selection.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  const int *row = terms[flag];
+  F_Kin_flag = row[0];
+  F_NL_flag = row[1];
+  F_VNA_flag = row[2];
+  F_dVHart_flag = row[3];
+  F_Vxc_flag = row[4];
+  F_VEF_flag = row[5];
+  F_U_flag = row[6];
+}
+
 int OpenMX_TestCommand(int argc, char *argv[])
 {
+  int forces = strcmp(argv[1], "-forcetest")==0;
+  if (forces || strcmp(argv[1], "-stresstest")==0){
+    int flag = OpenMX_ConsistencyFlag(argc>2 ? argv[2] : NULL);
+    if (flag<0 || argc>4){
+      if (MYID_MPI_COMM_WORLD==Host_ID) fprintf(stderr, "Invalid arguments for %s.\n", argv[1]);
+      return -1;
+    }
+    if (forces){
+      force_flag = flag;
+      Force_test(argc, argv);
+    }
+    else {
+      stress_flag = flag;
+      Stress_test(argc, argv);
+    }
+    return 1;
+  }
   int generate = strncmp(argv[1], "-maketest", 9)==0;
   if (!generate && strncmp(argv[1], "-runtest", 8)!=0) return 0;
   const char *option = argv[1] + (generate ? 9 : 8);
@@ -70,6 +127,30 @@ static int is_input(const struct dirent *entry)
 static int compare_names(const struct dirent **a, const struct dirent **b)
 {
   return strcmp((*a)->d_name, (*b)->d_name);
+}
+
+static int list_inputs(const char *directory, struct dirent ***entries)
+{
+  int n = scandir(directory, entries, is_input, compare_names);
+  if (n<0) perror(directory);
+  else if (!n) fprintf(stderr, "No inputs in %s.\n", directory);
+  else printf(" %2d dat files are found in the directory '%s'.\n\n\n", n, directory);
+  return n;
+}
+
+static void release_inputs(int count, struct dirent **entries)
+{
+  for (int i=0; i<count; i++) free(entries[i]);
+  if (count>=0) free(entries);
+}
+
+static int input_path(char *path, const char *directory, const struct dirent *entry)
+{
+  int n = snprintf(path, YOUSO10, "%s/%s", directory, entry->d_name);
+  if (n>=0 && n<YOUSO10) return 1;
+  fprintf(stderr, "Test input path is too long.\n");
+  path[0] = '\0';
+  return 0;
 }
 
 void Runtest(char *mode, int argc, char *argv[])
@@ -186,6 +267,157 @@ static int independent_file(const char *path)
   return S_ISREG(file.st_mode) && file.st_nlink==1;
 }
 
+static const char *consistency_path(int stress)
+{
+  return stress ? "stresstest.result" : "forcetest.result";
+}
+
+/* The host appends one complete diagnostic record per input. */
+void OpenMX_WriteConsistency(int stress, const char *input, double step,
+                             const double *analytic, const double *numerical)
+{
+  if (MYID_MPI_COMM_WORLD!=Host_ID) return;
+  const char *path = consistency_path(stress);
+  FILE *out = independent_file(path) ? fopen(path, "a") : NULL;
+  if (out){
+    fprintf(out, "\n%s\n  flag=%2d\n", input, stress ? stress_flag : force_flag);
+    const int width = 15;
+    fprintf(out, "%s\n", stress
+        ? "  Numerical stress tensor = (Utot(s+dep)-Utot(s-dep))/(2*dep)"
+        : "  Numerical force= -(Utot(s+ds)-Utot(s-ds))/(2*ds)");
+    fprintf(out, "  %s=%*.10f\n", stress ? "dep" : "ds", width, step);
+    if (stress) fprintf(out, "  Stress tensor\n");
+    else {
+      fprintf(out, "  Forces (Hartree/Bohr) on atom 1\n");
+      fprintf(out, "                               x              y               z\n");
+    }
+    const char *tensors[] = {"Analytic stress", "Numerical stress", "Diff"};
+    const char *vectors[] = {"Analytic force", "Numerical force", "diff"};
+    for (int k=0; k<3; k++){
+      if (stress) fprintf(out, "  %s\n", tensors[k]);
+      else fprintf(out, "  %-20s", vectors[k]);
+      for (int i=0; i<(stress ? 9 : 3); i++){
+        double a = analytic[i], b = numerical[i];
+        fprintf(out, " %*.12f%s", width, k==0 ? a : k==1 ? b : a-b, stress ? " " : "");
+        if (i%3==2) fputc('\n', out);
+      }
+    }
+    int ok = !ferror(out);
+    if (fclose(out)==0 && ok) return;
+  }
+  fprintf(stderr, "Cannot append a consistency record to %s.\n", path);
+  MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  exit(EXIT_FAILURE);
+}
+
+static int write_terms(const char *path)
+{
+  static const char *labels[] = {"Kinetic", "Non-local", "Neutral atom", "diff Hartree",
+                                 "Ex-Corr", "E. Field", "Hubbard U"};
+  FILE *out = independent_file(path) ? fopen(path, "w") : NULL;
+  if (!out) return 0;
+  fprintf(out, "\n %-14s", "flag");
+  for (int i=0; i<FLAG_COUNT; i++) fprintf(out, "%2d  ", i);
+  fprintf(out, "\n\n");
+  for (size_t j=0; j<sizeof(labels)/sizeof(labels[0]); j++){
+    fprintf(out, " %-14s", labels[j]);
+    for (int i=0; i<FLAG_COUNT; i++) fprintf(out, "%2d  ", terms[i][j]);
+    fprintf(out, "\n");
+  }
+  fprintf(out, "\n\n");
+  int ok = !ferror(out);
+  return fclose(out)==0 && ok;
+}
+
+/* Preserve the optional launcher form "mpirun -np N ./openmx -nt T".
+   Each input remains a single argument, even when its name contains spaces. */
+static int run_diagnostics(int argc, char *argv[], int stress)
+{
+  extern char **environ;
+  const char *directory = stress ? "stress_example" : "force_example";
+  const char *report = consistency_path(stress);
+  char path[YOUSO10], *args[10], *launcher = NULL;
+  int n = 0;
+  if (argc==4){
+    launcher = strdup(argv[3]);
+    if (!launcher) return 0;
+    char *state;
+    for (char *word=strtok_r(launcher, " \t", &state); word;
+         word=strtok_r(NULL, " \t", &state)){
+      if (n==6){
+        free(launcher);
+        return 0;
+      }
+      args[n++] = word;
+    }
+    if (!n){
+      free(launcher);
+      return 0;
+    }
+  }
+  else args[n++] = argv[0];
+
+  int at = n>4 ? 4 : n;
+  if (n>=3 && strcmp(args[n-2], "-nt")==0) at = n-2;
+  memmove(args+at+1, args+at, (n-at)*sizeof(*args));
+  args[at] = path;
+  args[n+1] = stress ? "-stresstest2" : "-forcetest2";
+  args[n+2] = argv[2];
+  args[n+3] = NULL;
+
+  struct dirent **entries = NULL;
+  int count = list_inputs(directory, &entries);
+  int ok = count>0 && write_terms(report);
+  for (int i=0; ok && i<count; i++){
+    ok = input_path(path, directory, entries[i]);
+    if (!ok) break;
+    struct stat before, after;
+    if (stat(report, &before)){
+      ok = 0;
+      break;
+    }
+    pid_t child, finished;
+    int error = posix_spawnp(&child, args[0], NULL, NULL, args, environ);
+    if (error){
+      fprintf(stderr, "Cannot start %s: %s\n", args[0], strerror(error));
+      ok = 0;
+      break;
+    }
+    int status;
+    do finished = waitpid(child, &status, 0); while (finished<0 && errno==EINTR);
+    ok = finished==child && WIFEXITED(status) && WEXITSTATUS(status)==0
+      && stat(report, &after)==0 && after.st_size>before.st_size;
+    if (!ok) fprintf(stderr, "Consistency test failed for %s.\n", path);
+  }
+  if (ok) printf("Consistency results are in %s.\n", report);
+  release_inputs(count, entries);
+  free(launcher);
+  return ok;
+}
+
+static void consistency_suite(int argc, char *argv[], int stress)
+{
+  OpenMX_PrintBanner();
+  int ok = 0;
+  if (MYID_MPI_COMM_WORLD==Host_ID) ok = run_diagnostics(argc, argv, stress);
+  MPI_Bcast(&ok, 1, MPI_INT, Host_ID, mpi_comm_level1);
+  if (!ok){
+    if (MYID_MPI_COMM_WORLD==Host_ID) fprintf(stderr, "Could not complete %s.\n", argv[1]);
+    MPI_Finalize();
+    exit(EXIT_FAILURE);
+  }
+}
+
+void Force_test(int argc, char *argv[])
+{
+  consistency_suite(argc, argv, 0);
+}
+
+void Stress_test(int argc, char *argv[])
+{
+  consistency_suite(argc, argv, 1);
+}
+
 int OpenMX_PrepareTest(struct OpenMX_TestFiles *files)
 {
   const char *extensions[] = {"out", "df_re", "df_im"};
@@ -296,13 +528,7 @@ void OpenMX_RunSuite(char *mode, int argc, char *argv[], int generate)
     if (generate) printf("Generating references for runtest%s.\n", suffix(mode));
     else printf("Comparing calculated and reference files.\n");
 
-    Num_DatFiles = scandir(input_dir, &entries, is_input, compare_names);
-    if (Num_DatFiles < 0) perror(input_dir);
-    else {
-      if (Num_DatFiles==0) fprintf(stderr, "No inputs in %s.\n", input_dir);
-      printf(" %2d dat files are found in the directory '%s'.\n\n\n",
-             Num_DatFiles, input_dir);
-    }
+    Num_DatFiles = list_inputs(input_dir, &entries);
   }
   MPI_Bcast(&Num_DatFiles, 1, MPI_INT, Host_ID, mpi_comm_level1);
   if (Num_DatFiles<=0) failed = 1;
@@ -313,13 +539,9 @@ void OpenMX_RunSuite(char *mode, int argc, char *argv[], int generate)
       .count = strcasecmp(mode, "CDDF")==0 ? 3 : 1
     };
     double start;
-    if (myid==Host_ID){
-      int n = snprintf(fname_dat, sizeof(fname_dat), "%s/%s", input_dir, entries[i]->d_name);
-      if (n < 0 || (size_t)n >= sizeof(fname_dat)) fname_dat[0] = '\0';
-    }
+    if (myid==Host_ID) input_path(fname_dat, input_dir, entries[i]);
     MPI_Bcast(fname_dat, YOUSO10, MPI_CHAR, Host_ID, mpi_comm_level1);
     if (!fname_dat[0]){
-      if (myid==Host_ID) fprintf(stderr, "Test input path is too long.\n");
       failed = 1;
       break;
     }
@@ -359,8 +581,7 @@ void OpenMX_RunSuite(char *mode, int argc, char *argv[], int generate)
   }
 
   if (myid==Host_ID && Num_DatFiles>=0){
-    for (i=0; i<Num_DatFiles; i++) free(entries[i]);
-    free(entries);
+    release_inputs(Num_DatFiles, entries);
     if (!failed){
       if (generate)
         printf("Generated out files are stored in the directory '%s'.\n", input_dir);
