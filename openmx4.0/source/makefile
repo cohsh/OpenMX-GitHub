@@ -312,8 +312,9 @@ test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
+test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-band test-dos test-schedule test-cell:
+test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
@@ -459,7 +460,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band test-dos test-schedule test-cell *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell *.o *.mod *.dbg
 
 #
 #
