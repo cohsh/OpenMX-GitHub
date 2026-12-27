@@ -18,6 +18,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "fft_grid.h"
 #include "mpi.h"
 #include <fftw3.h> 
 
@@ -33,9 +34,7 @@ double Poisson(int fft_charge_flag,
   int k1,k2,k3;
   int N2D,GNs,GN,BN_CB,BN_AB;
   int N3[4];
-  double time0,Rc;
-  double tmp0,sk1,sk2,sk3;
-  double Gx,Gy,Gz,fac_invG2;
+  double time0;
   double TStime,TEtime,etime;
   int numprocs,myid,tag=999,ID,IDS,IDR;
   MPI_Status stat;
@@ -67,82 +66,9 @@ double Poisson(int fft_charge_flag,
                        4*PI/G2/N^3
   ****************************************************/
 
-  /*
-  sk1 = (double)Ngrid1;
-  sk2 = (double)Ngrid2;
-  sk3 = (double)Ngrid3;
-  Gx = sk1*rtv[1][1] + sk2*rtv[2][1] + sk3*rtv[3][1];
-  Gy = sk1*rtv[1][2] + sk2*rtv[2][2] + sk3*rtv[3][2]; 
-  Gz = sk1*rtv[1][3] + sk2*rtv[2][3] + sk3*rtv[3][3];
-  printf("ABC1 %15.12f %15.12f %15.12f\n",Gx,Gy,Gz);
-  */
-
-  double Gxmin=1000.0,Gxmax=-1000.0;
-
-
-  tmp0 = 4.0*PI/(double)(Ngrid1*Ngrid2*Ngrid3);
-
-  N2D = Ngrid3*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid1;
-
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB++){
-
-    GN = BN_CB + GNs;     
-    k3 = GN/(Ngrid2*Ngrid1);    
-    k2 = (GN - k3*Ngrid2*Ngrid1)/Ngrid1;
-    k1 = GN - k3*Ngrid2*Ngrid1 - k2*Ngrid1; 
-
-    if (k1<Ngrid1/2) sk1 = (double)k1;
-    else             sk1 = (double)(k1 - Ngrid1);
-
-    if (k2<Ngrid2/2) sk2 = (double)k2;
-    else             sk2 = (double)(k2 - Ngrid2);
-
-    if (k3<Ngrid3/2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
-    
-    Gx = sk1*rtv[1][1] + sk2*rtv[2][1] + sk3*rtv[3][1];
-    Gy = sk1*rtv[1][2] + sk2*rtv[2][2] + sk3*rtv[3][2]; 
-    Gz = sk1*rtv[1][3] + sk2*rtv[2][3] + sk3*rtv[3][3];
-
-    if (Gx<Gxmin) Gxmin = Gx;
-    if (Gxmax<Gx) Gxmax = Gx;
-
-    /* spherical Coulomb cutoff */ 
-
-    if ( (scf_coulomb_cutoff==1 && fft_charge_flag!=2) || fft_charge_flag==11 ){
-
-      Rc = 0.5*Shortest_CellVec;
-      fac_invG2 = tmp0/(Gx*Gx + Gy*Gy + Gz*Gz)*(1.0-cos(sqrt(Gx*Gx+Gy*Gy+Gz*Gz)*Rc));
-
-      if (k1==0 && k2==0 && k3==0){
-	ReRhok[BN_CB] *= 2.0*PI*Rc*Rc/(double)(Ngrid1*Ngrid2*Ngrid3);
-	ImRhok[BN_CB] *= 2.0*PI*Rc*Rc/(double)(Ngrid1*Ngrid2*Ngrid3);
-      }
-      else{
-	ReRhok[BN_CB] *= fac_invG2;
-	ImRhok[BN_CB] *= fac_invG2;
-      }
-    }
-
-    /* no Coulomb cutoff */ 
-
-    else {
-
-      fac_invG2 = tmp0/(Gx*Gx + Gy*Gy + Gz*Gz);
-
-      if (k1==0 && k2==0 && k3==0){
-	ReRhok[BN_CB] = 0.0;
-	ImRhok[BN_CB] = 0.0;
-      }
-      else{
-	ReRhok[BN_CB] *= fac_invG2;
-	ImRhok[BN_CB] *= fac_invG2;
-      }
-    }
-  }  
-
-  //printf("ABC1 %15.12f %15.12f\n",Gxmin,Gxmax);
+  const int cutoff = (scf_coulomb_cutoff==1 && fft_charge_flag!=2) || fft_charge_flag==11;
+  Apply_CB_Coulomb_Kernel(ReRhok, ImRhok, cutoff ? 0.5*Shortest_CellVec : 0.0,
+                          myid, numprocs);
 
   /****************************************************
         find the Hartree potential in real space
@@ -199,731 +125,194 @@ double Poisson(int fft_charge_flag,
 
 
 
-void FFT_Poisson(double *ReRhor, double *ImRhor, 
-                 double *ReRhok, double *ImRhok) 
+/* Each transform reads a complete line before writing its result, so
+   the source and destination may refer to the same arrays. */
+static void FFT_Axis(int direction, int axis, int myid,
+                     fftw_complex *in, fftw_complex *out,
+                     const double *src_re, const double *src_im,
+                     double *dst_re, double *dst_im)
 {
-  static int firsttime=1;
-  int i,BN_AB,BN_CB,BN_CA,gp,NN_S,NN_R;
-  double *array0,*array1;
-  double *ReTmp,*ImTmp; 
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  double Stime_proc, Etime_proc;
-  MPI_Status stat;
-  MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  fftw_complex *in, *out;
-  fftw_plan p;
-  
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-    allocation of arrays:
-  ****************************************************/
-
-  in  = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-  out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-
-  ReTmp = (double*)malloc(sizeof(double)*My_NumGridB_AB);
-  ImTmp = (double*)malloc(sizeof(double)*My_NumGridB_AB);
-
-  /* store ReRhor and ImRhor */
-
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-    ReTmp[BN_AB] = ReRhor[BN_AB];
-    ImTmp[BN_AB] = ImRhor[BN_AB];
+  const int lengths[] = {Ngrid1, Ngrid2, Ngrid3};
+  const int sizes[] = {My_NumGridB_CB, My_NumGridB_CA, My_NumGridB_AB};
+  const int length = lengths[axis-1], points = sizes[axis-1];
+  double start, end;
+  if (measure_time) dtime(&start);
+  fftw_plan plan = fftw_plan_dft_1d(length,in,out,direction,FFTW_ESTIMATE);
+  if (!plan){
+    fprintf(stderr, "Cannot plan FFT axis %d.\n", axis);
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
   }
-
-  /*------------------ FFT along the C-axis in the AB partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid3,in,out,-1,FFTW_ESTIMATE);
-
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB+=Ngrid3){
-
-    for (i=0; i<Ngrid3; i++){
-      in[i][0] = ReRhor[BN_AB+i];
-      in[i][1] = ImRhor[BN_AB+i];
+  for (int offset=0; offset<points; offset+=length){
+    for (int i=0; i<length; i++){
+      in[i][0] = src_re[offset+i];
+      in[i][1] = src_im[offset+i];
     }
-    
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid3; i++){
-      ReRhor[BN_AB+i] = out[i][0];
-      ImRhor[BN_AB+i] = out[i][1];
+    fftw_execute(plan);
+    for (int i=0; i<length; i++){
+      dst_re[offset+i] = out[i][0];
+      dst_im[offset+i] = out[i][1];
     }
   }
-
-  fftw_destroy_plan(p);  
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time FFT-C  = %15.12f\n",myid,Etime_proc-Stime_proc);
+  fftw_destroy_plan(plan);
+  if (axis==(direction==FFTW_FORWARD ? 1 : 3)) fftw_cleanup();
+  if (measure_time){
+    dtime(&end);
+    printf("myid=%2d  Time %sFFT-%c  = %.12e\n", myid,
+           direction==FFTW_FORWARD ? "" : "Inverse ", 'A'+axis-1, end-start);
   }
-
-  /*------------------ MPI: AB to CA partitions ------------------*/
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Stime_proc);
-  }
-
-  array0 = (double*)malloc(sizeof(double)*2*GP_B_AB2CA_S[NN_B_AB2CA_S]); 
-  array1 = (double*)malloc(sizeof(double)*2*GP_B_AB2CA_R[NN_B_AB2CA_R]); 
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B_AB2CA_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B_AB2CA_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B_AB2CA_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B_AB2CA_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B_AB2CA_R; ID++){
-
-    IDR = ID_NN_B_AB2CA_R[ID];
-    gp = GP_B_AB2CA_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &array1[2*gp], Num_Rcv_Grid_B_AB2CA[IDR]*2, 
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++; 
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B_AB2CA_S; ID++){
-
-    IDS = ID_NN_B_AB2CA_S[ID];
-    gp = GP_B_AB2CA_S[ID];
-
-    if (IDS!=myid){
-
-      for (i=0; i<Num_Snd_Grid_B_AB2CA[IDS]; i++){
-        BN_AB = Index_Snd_Grid_B_AB2CA[IDS][i];
-        array0[2*gp+2*i  ] = ReRhor[BN_AB];
-        array0[2*gp+2*i+1] = ImRhor[BN_AB];
-      }     
-
-      MPI_Isend( &array0[2*gp], Num_Snd_Grid_B_AB2CA[IDS]*2, 
-    	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;  
-    }
-  }
-  
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  /* copy them to ReRhok and ImRhok */
-
-  for (ID=0; ID<NN_B_AB2CA_R; ID++){
-
-    IDR = ID_NN_B_AB2CA_R[ID];
-    gp = GP_B_AB2CA_R[ID];
-
-    if (IDR!=myid){
-      for (i=0; i<Num_Rcv_Grid_B_AB2CA[IDR]; i++){
-	BN_CA = Index_Rcv_Grid_B_AB2CA[IDR][i];
-	ReRhok[BN_CA] = array1[2*gp+2*i  ];
-	ImRhok[BN_CA] = array1[2*gp+2*i+1];
-      }
-    }
-
-    else{
-      for (i=0; i<Num_Snd_Grid_B_AB2CA[IDR]; i++){
-	BN_AB = Index_Snd_Grid_B_AB2CA[IDR][i];
-	BN_CA = Index_Rcv_Grid_B_AB2CA[IDR][i];
-	ReRhok[BN_CA] = ReRhor[BN_AB];
-	ImRhok[BN_CA] = ImRhor[BN_AB];
-      }
-    }
-  }
-
-  free(array0);
-  free(array1);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time MPI: AB to CB = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ FFT along the B-axis in the CA partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid2,in,out,-1,FFTW_ESTIMATE);
-
-  for (BN_CA=0; BN_CA<My_NumGridB_CA; BN_CA+=Ngrid2){
-
-    for (i=0; i<Ngrid2; i++){
-      in[i][0] = ReRhok[BN_CA+i];
-      in[i][1] = ImRhok[BN_CA+i];
-    }
-
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid2; i++){
-      ReRhok[BN_CA+i] = out[i][0];
-      ImRhok[BN_CA+i] = out[i][1];
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time FFT-B  = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ MPI: CA to CB partitions ------------------*/
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Stime_proc);
-  }
-
-  array0 = (double*)malloc(sizeof(double)*2*GP_B_CA2CB_S[NN_B_CA2CB_S]); 
-  array1 = (double*)malloc(sizeof(double)*2*GP_B_CA2CB_R[NN_B_CA2CB_R]); 
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B_CA2CB_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B_CA2CB_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B_CA2CB_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B_CA2CB_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B_CA2CB_R; ID++){
-
-    IDR = ID_NN_B_CA2CB_R[ID];
-    gp = GP_B_CA2CB_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &array1[2*gp], Num_Rcv_Grid_B_CA2CB[IDR]*2, 
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++; 
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B_CA2CB_S; ID++){
-
-    IDS = ID_NN_B_CA2CB_S[ID];
-    gp = GP_B_CA2CB_S[ID];
-
-    if (IDS!=myid){
-
-      for (i=0; i<Num_Snd_Grid_B_CA2CB[IDS]; i++){
-        BN_CA = Index_Snd_Grid_B_CA2CB[IDS][i];
-        array0[2*gp+2*i  ] = ReRhok[BN_CA];
-        array0[2*gp+2*i+1] = ImRhok[BN_CA];
-      }     
-
-      MPI_Isend( &array0[2*gp], Num_Snd_Grid_B_CA2CB[IDS]*2, 
-  	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;  
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  /* copy them to ReRhor and ImRhor */
-
-  for (ID=0; ID<NN_B_CA2CB_R; ID++){
-
-    IDR = ID_NN_B_CA2CB_R[ID];
-    gp = GP_B_CA2CB_R[ID];
-
-    if (IDR!=myid){
-      for (i=0; i<Num_Rcv_Grid_B_CA2CB[IDR]; i++){
-        BN_CB = Index_Rcv_Grid_B_CA2CB[IDR][i];
-        ReRhor[BN_CB] = array1[2*gp+2*i  ];
-        ImRhor[BN_CB] = array1[2*gp+2*i+1];
-      }
-    }
-
-    else{
-      for (i=0; i<Num_Snd_Grid_B_CA2CB[IDR]; i++){
-	BN_CA = Index_Snd_Grid_B_CA2CB[IDR][i];
-	BN_CB = Index_Rcv_Grid_B_CA2CB[IDR][i];
-	ReRhor[BN_CB] = ReRhok[BN_CA];
-	ImRhor[BN_CB] = ImRhok[BN_CA];
-      }
-    }
-  }
-
-  free(array0);
-  free(array1);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time MPI: CA to CB = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ FFT along the A-axis in the CB partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid1,in,out,-1,FFTW_ESTIMATE);
-
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB+=Ngrid1){
-
-    for (i=0; i<Ngrid1; i++){
-      in[i][0] = ReRhor[BN_CB+i];
-      in[i][1] = ImRhor[BN_CB+i];
-    }
-
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid1; i++){
-      ReRhok[BN_CB+i] = out[i][0];
-      ImRhok[BN_CB+i] = out[i][1];
-    }
-  }
-
-  fftw_destroy_plan(p);  
-  fftw_cleanup();
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time FFT-A  = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /* back to ReRhor and ImRhor */
-
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-    ReRhor[BN_AB] = ReTmp[BN_AB];
-    ImRhor[BN_AB] = ImTmp[BN_AB];
-  }
-
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  fftw_free(in);
-  fftw_free(out);
-
-  free(ReTmp);
-  free(ImTmp);
-
-  /* PrintMemory */
-
-  if (firsttime) {
-
-    if (GP_B_CA2CB_S[NN_B_CA2CB_S]<GP_B_AB2CA_S[NN_B_AB2CA_S]){
-      PrintMemory("Poisson: array0",sizeof(double)*2*GP_B_AB2CA_S[NN_B_AB2CA_S],NULL);
-    } 
-    else{
-      PrintMemory("Poisson: array0",sizeof(double)*2*GP_B_CA2CB_S[NN_B_CA2CB_S],NULL);
-    }
-
-    if (GP_B_CA2CB_R[NN_B_CA2CB_R]<GP_B_AB2CA_R[NN_B_AB2CA_R]){
-      PrintMemory("Poisson: array1",sizeof(double)*2*GP_B_AB2CA_R[NN_B_AB2CA_R],NULL);
-    } 
-    else{
-      PrintMemory("Poisson: array1",sizeof(double)*2*GP_B_CA2CB_R[NN_B_CA2CB_R],NULL);
-    }
- 
-    if (NN_B_CA2CB_S<NN_B_AB2CA_S){
-      PrintMemory("Poisson: request_send",sizeof(MPI_Request)*NN_B_AB2CA_S,NULL);
-      PrintMemory("Poisson: stat_send   ",sizeof(MPI_Status)*NN_B_AB2CA_S,NULL);
-    }
-    else{
-      PrintMemory("Poisson: request_send",sizeof(MPI_Request)*NN_B_CA2CB_S,NULL);
-      PrintMemory("Poisson: stat_send   ",sizeof(MPI_Status)*NN_B_CA2CB_S,NULL);
-    } 
-
-    if (NN_B_CA2CB_R<NN_B_AB2CA_R){
-      PrintMemory("Poisson: request_recv",sizeof(MPI_Request)*NN_B_AB2CA_R,NULL);
-      PrintMemory("Poisson: stat_recv   ",sizeof(MPI_Status)*NN_B_AB2CA_R,NULL);
-    }
-    else{
-      PrintMemory("Poisson: request_recv",sizeof(MPI_Request)*NN_B_CA2CB_R,NULL);
-      PrintMemory("Poisson: stat_recv   ",sizeof(MPI_Status)*NN_B_CA2CB_R,NULL);
-    } 
-
-    /* turn off firsttime flag */
-    firsttime=0;
-  }
-
 }
 
 
+typedef struct {
+  int peers;
+  int *rank, *offset, *count, **index;
+} FFT_Map;
 
-
-void Inverse_FFT_Poisson(double *ReRhor, double *ImRhor, 
-                         double *ReRhok, double *ImRhok) 
+static void transpose_grid(FFT_Map send, FFT_Map recv, int myid,
+                           const double *src_re, const double *src_im,
+                           double *dst_re, double *dst_im)
 {
-  int i,BN_AB,BN_CB,BN_CA,gp,NN_S,NN_R;
-  double *array0,*array1;
-  double *ReTmp,*ImTmp; 
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  double Stime_proc, Etime_proc;
-  MPI_Status stat;
-  MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  fftw_complex *in, *out;
-  fftw_plan p;
-  
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-    allocation of arrays:
-
-    fftw_complex  in[List_YOUSO[17]];
-    fftw_complex out[List_YOUSO[17]];
-  ****************************************************/
-
-  in  = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-  out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-
-  ReTmp = (double*)malloc(sizeof(double)*My_NumGridB_CB);
-  ImTmp = (double*)malloc(sizeof(double)*My_NumGridB_CB);
-
-  /* store ReRhok and ImRhok */
-
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB++){
-    ReTmp[BN_CB] = ReRhok[BN_CB];
-    ImTmp[BN_CB] = ImRhok[BN_CB];
-  }
-
-  /*------------------ Inverse FFT along the A-axis in the CB partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid1,in,out,1,FFTW_ESTIMATE);
-
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB+=Ngrid1){
-
-    for (i=0; i<Ngrid1; i++){
-      in[i][0] = ReRhok[BN_CB+i];
-      in[i][1] = ImRhok[BN_CB+i];
-    }
-
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid1; i++){
-      ReRhok[BN_CB+i] = out[i][0];
-      ImRhok[BN_CB+i] = out[i][1];
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time Inverse FFT-A  = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ MPI: CB to CA partitions ------------------*/
-
-  if (measure_time==1){
+  const int tag = 999;
+  double start, end;
+  if (measure_time){
     MPI_Barrier(mpi_comm_level1);
-    dtime(&Stime_proc);
+    dtime(&start);
   }
 
-  array0 = (double*)malloc(sizeof(double)*2*GP_B_CA2CB_R[NN_B_CA2CB_R]); 
-  array1 = (double*)malloc(sizeof(double)*2*GP_B_CA2CB_S[NN_B_CA2CB_S]); 
+  size_t ns = send.offset[send.peers], nr = recv.offset[recv.peers];
+  double *out = malloc(2*ns*sizeof(*out));
+  double *in = malloc(2*nr*sizeof(*in));
+  int capacity = send.peers + recv.peers;
+  MPI_Request *requests = malloc(sizeof(*requests)*capacity);
+  if ((ns && !out) || (nr && !in) || (capacity && !requests)){
+    fprintf(stderr, "Cannot allocate FFT transpose buffers.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
 
-  request_send = malloc(sizeof(MPI_Request)*NN_B_CA2CB_R);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B_CA2CB_S);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B_CA2CB_R);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B_CA2CB_S);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B_CA2CB_S; ID++){
-
-    IDR = ID_NN_B_CA2CB_S[ID];
-    gp = GP_B_CA2CB_S[ID];
-
-    if (IDR!=myid){
-
-      MPI_Irecv( &array1[2*gp], Num_Snd_Grid_B_CA2CB[IDR]*2, 
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
+  int pending = 0;
+  for (int p=0; p<recv.peers; p++){
+    int r = recv.rank[p];
+    if (r==myid) continue;
+    MPI_Irecv(in+2*(size_t)recv.offset[p], 2*recv.count[r], MPI_DOUBLE,
+              r, tag, mpi_comm_level1, &requests[pending++]);
+  }
+  for (int p=0; p<send.peers; p++){
+    int r = send.rank[p];
+    if (r==myid) continue;
+    double *buffer = out+2*(size_t)send.offset[p];
+    for (int i=0; i<send.count[r]; i++){
+      int src = send.index[r][i];
+      buffer[2*i] = src_re[src];
+      buffer[2*i+1] = src_im[src];
     }
+    MPI_Isend(buffer, 2*send.count[r], MPI_DOUBLE, r, tag,
+              mpi_comm_level1, &requests[pending++]);
   }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B_CA2CB_R; ID++){
-
-    IDS = ID_NN_B_CA2CB_R[ID];
-    gp = GP_B_CA2CB_R[ID];
-
-    if (IDS!=myid){ 
-
-      for (i=0; i<Num_Rcv_Grid_B_CA2CB[IDS]; i++){
-        BN_CB = Index_Rcv_Grid_B_CA2CB[IDS][i];
-        array0[2*gp+2*i  ] = ReRhok[BN_CB];
-        array0[2*gp+2*i+1] = ImRhok[BN_CB];
-      }     
-
-      MPI_Isend( &array0[2*gp], Num_Rcv_Grid_B_CA2CB[IDS]*2, 
-  	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  /* copy them to ReRhor and ImRhor */
-
-  for (ID=0; ID<NN_B_CA2CB_S; ID++){
-
-    IDR = ID_NN_B_CA2CB_S[ID];
-    gp = GP_B_CA2CB_S[ID];
-
-    if (IDR!=myid){
-      for (i=0; i<Num_Snd_Grid_B_CA2CB[IDR]; i++){
-        BN_CA = Index_Snd_Grid_B_CA2CB[IDR][i];
-        ReRhor[BN_CA] = array1[2*gp+2*i  ];
-        ImRhor[BN_CA] = array1[2*gp+2*i+1];
+  if (pending) MPI_Waitall(pending, requests, MPI_STATUSES_IGNORE);
+  for (int p=0; p<recv.peers; p++){
+    int r = recv.rank[p];
+    for (int i=0; i<recv.count[r]; i++){
+      int dst = recv.index[r][i];
+      if (r==myid){
+        int src = send.index[r][i];
+        dst_re[dst] = src_re[src];
+        dst_im[dst] = src_im[src];
       }
-    }
-    else{
-      for (i=0; i<Num_Rcv_Grid_B_CA2CB[IDR]; i++){
-	BN_CB = Index_Rcv_Grid_B_CA2CB[IDR][i];
-	BN_CA = Index_Snd_Grid_B_CA2CB[IDR][i];
-	ReRhor[BN_CA] = ReRhok[BN_CB];
-	ImRhor[BN_CA] = ImRhok[BN_CB];
+      else {
+        size_t offset = 2*((size_t)recv.offset[p]+i);
+        dst_re[dst] = in[offset];
+        dst_im[dst] = in[offset+1];
       }
     }
   }
-
-  free(array0);
-  free(array1);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  if (measure_time==1){
+  free(requests);
+  free(in);
+  free(out);
+  if (measure_time){
     MPI_Barrier(mpi_comm_level1);
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time MPI: CB to CA = %15.12f\n",myid,Etime_proc-Stime_proc);
+    dtime(&end);
+    printf("myid=%2d  FFT transpose time = %.12e\n", myid, end-start);
   }
-
-  /*------------------ Inverse FFT along the B-axis in the CA partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid2,in,out,1,FFTW_ESTIMATE);
-
-  for (BN_CA=0; BN_CA<My_NumGridB_CA; BN_CA+=Ngrid2){
-
-    for (i=0; i<Ngrid2; i++){
-      in[i][0] = ReRhor[BN_CA+i];
-      in[i][1] = ImRhor[BN_CA+i];
-    }
-
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid2; i++){
-      ReRhor[BN_CA+i] = out[i][0];
-      ImRhor[BN_CA+i] = out[i][1];
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time Inverse FFT-B  = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ MPI: CA to AB partitions ------------------*/
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Stime_proc);
-  }
-
-  array0 = (double*)malloc(sizeof(double)*2*GP_B_AB2CA_R[NN_B_AB2CA_R]); 
-  array1 = (double*)malloc(sizeof(double)*2*GP_B_AB2CA_S[NN_B_AB2CA_S]); 
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B_AB2CA_R);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B_AB2CA_S);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B_AB2CA_R);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B_AB2CA_S);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B_AB2CA_S; ID++){
-
-    IDR = ID_NN_B_AB2CA_S[ID];
-    gp = GP_B_AB2CA_S[ID];
-
-    if (IDR!=myid){
-
-      MPI_Irecv( &array1[2*gp], Num_Snd_Grid_B_AB2CA[IDR]*2, 
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B_AB2CA_R; ID++){
-
-    IDS = ID_NN_B_AB2CA_R[ID];
-    gp = GP_B_AB2CA_R[ID];
-
-    if (IDS!=myid){ 
-
-      for (i=0; i<Num_Rcv_Grid_B_AB2CA[IDS]; i++){
-        BN_CB = Index_Rcv_Grid_B_AB2CA[IDS][i];
-        array0[2*gp+2*i  ] = ReRhor[BN_CB];
-        array0[2*gp+2*i+1] = ImRhor[BN_CB];
-      }     
-
-      MPI_Isend( &array0[2*gp], Num_Rcv_Grid_B_AB2CA[IDS]*2, 
-  	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  /* copy them to ReRhok and ImRhok */
-
-  for (ID=0; ID<NN_B_AB2CA_S; ID++){
-
-    IDR = ID_NN_B_AB2CA_S[ID];
-    gp = GP_B_AB2CA_S[ID];
-
-    if (IDR!=myid){
-      for (i=0; i<Num_Snd_Grid_B_AB2CA[IDR]; i++){
-	BN_AB = Index_Snd_Grid_B_AB2CA[IDR][i];
-	ReRhok[BN_AB] = array1[2*gp+2*i  ];
-	ImRhok[BN_AB] = array1[2*gp+2*i+1];
-      }
-    }
-    else {
-      for (i=0; i<Num_Rcv_Grid_B_AB2CA[IDR]; i++){
-	BN_CA = Index_Rcv_Grid_B_AB2CA[IDR][i];
-	BN_AB = Index_Snd_Grid_B_AB2CA[IDR][i];
-	ReRhok[BN_AB] = ReRhor[BN_CA];
-	ImRhok[BN_AB] = ImRhor[BN_CA];
-      }
-    }
-  }
-
-  free(array0);
-  free(array1);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  if (measure_time==1){
-    MPI_Barrier(mpi_comm_level1);
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time MPI: CA to AB = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /*------------------ Inverse FFT along the C-axis in the AB partition ------------------*/
-
-  if (measure_time==1) dtime(&Stime_proc);
-
-  p = fftw_plan_dft_1d(Ngrid3,in,out,1,FFTW_ESTIMATE);
-
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB+=Ngrid3){
-
-    for (i=0; i<Ngrid3; i++){
-      in[i][0] = ReRhok[BN_AB+i];
-      in[i][1] = ImRhok[BN_AB+i];
-    }
-
-    fftw_execute(p);
-
-    for (i=0; i<Ngrid3; i++){
-      ReRhor[BN_AB+i] = out[i][0];
-      ImRhor[BN_AB+i] = out[i][1];
-    }
-  }
-
-  fftw_destroy_plan(p);  
-  fftw_cleanup();
-
-  if (measure_time==1){
-    dtime(&Etime_proc);
-    printf("myid=%2d  Time Inverse FFT-C  = %15.12f\n",myid,Etime_proc-Stime_proc);
-  }
-
-  /* back to ReRhok and ImRhok */
-
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB++){
-    ReRhok[BN_CB] = ReTmp[BN_CB];
-    ImRhok[BN_CB] = ImTmp[BN_CB];
-  }
-
-  /****************************************************
-    freeing of arrays:
-
-    fftw_complex  in[List_YOUSO[17]];
-    fftw_complex out[List_YOUSO[17]];
-  ****************************************************/
-
-  free(ReTmp);
-  free(ImTmp);
-
-  fftw_free(in);
-  fftw_free(out);
 }
 
+/* The inverse traverses the same two communication maps in reverse.
+   Both arrays must accommodate the intermediate CA partition. */
+static void transform_grid(int direction, double *src_re, double *src_im,
+                           double *dst_re, double *dst_im)
+{
+  static int firsttime = 1;
+  int myid;
+  MPI_Comm_rank(mpi_comm_level1, &myid);
+  const FFT_Map ab = {NN_B_AB2CA_S, ID_NN_B_AB2CA_S, GP_B_AB2CA_S,
+                      Num_Snd_Grid_B_AB2CA, Index_Snd_Grid_B_AB2CA};
+  const FFT_Map ca_recv = {NN_B_AB2CA_R, ID_NN_B_AB2CA_R, GP_B_AB2CA_R,
+                           Num_Rcv_Grid_B_AB2CA, Index_Rcv_Grid_B_AB2CA};
+  const FFT_Map ca_send = {NN_B_CA2CB_S, ID_NN_B_CA2CB_S, GP_B_CA2CB_S,
+                           Num_Snd_Grid_B_CA2CB, Index_Snd_Grid_B_CA2CB};
+  const FFT_Map cb = {NN_B_CA2CB_R, ID_NN_B_CA2CB_R, GP_B_CA2CB_R,
+                      Num_Rcv_Grid_B_CA2CB, Index_Rcv_Grid_B_CA2CB};
+  int forward = direction==FFTW_FORWARD;
+  size_t bytes = sizeof(fftw_complex)*List_YOUSO[17];
+  fftw_complex *in = fftw_malloc(bytes), *out = fftw_malloc(bytes);
+  if (!in || !out){
+    fprintf(stderr, "Cannot allocate FFT line buffers.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  FFT_Axis(direction, forward ? 3 : 1, myid, in, out, src_re, src_im, src_re, src_im);
+  transpose_grid(forward ? ab : cb, forward ? ca_recv : ca_send, myid,
+                 src_re, src_im, dst_re, dst_im);
+  FFT_Axis(direction, 2, myid, in, out, dst_re, dst_im, dst_re, dst_im);
+  transpose_grid(forward ? ca_send : ca_recv, forward ? cb : ab, myid,
+                 dst_re, dst_im, src_re, src_im);
+  FFT_Axis(direction, forward ? 1 : 3, myid, in, out, src_re, src_im, dst_re, dst_im);
+  fftw_free(in);
+  fftw_free(out);
+  if (firsttime){
+    size_t a = (size_t)ab.offset[ab.peers] + ca_recv.offset[ca_recv.peers];
+    size_t b = (size_t)cb.offset[cb.peers] + ca_send.offset[ca_send.peers];
+    int na = ab.peers + ca_recv.peers, nb = cb.peers + ca_send.peers;
+    PrintMemory("Poisson: transpose buffers", 2*sizeof(double)*(a>b ? a : b), NULL);
+    PrintMemory("Poisson: MPI requests", sizeof(MPI_Request)*(na>nb ? na : nb), NULL);
+    firsttime = 0;
+  }
+}
 
+/* Preserve the input on the two public paths. FFT_Density owns its
+   temporary input and can call transform_grid directly. */
+static void transform_preserving_input(int direction, size_t points,
+                                       double *src_re, double *src_im,
+                                       double *dst_re, double *dst_im)
+{
+  double *saved = malloc(2*points*sizeof(*saved));
+  if (!saved && points){
+    fprintf(stderr, "Cannot preserve the FFT input.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  for (size_t i=0; i<points; i++){
+    saved[i] = src_re[i];
+    saved[i+points] = src_im[i];
+  }
+  transform_grid(direction, src_re, src_im, dst_re, dst_im);
+  for (size_t i=0; i<points; i++){
+    src_re[i] = saved[i];
+    src_im[i] = saved[i+points];
+  }
+  free(saved);
+}
 
+void FFT_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok)
+{
+  transform_preserving_input(FFTW_FORWARD, My_NumGridB_AB, ReRhor, ImRhor, ReRhok, ImRhok);
+}
+
+void Inverse_FFT_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok)
+{
+  transform_preserving_input(FFTW_BACKWARD, My_NumGridB_CB, ReRhok, ImRhok, ReRhor, ImRhor);
+}
 
 double FFT_Density(int den_flag,
                    double *ReRhok, double *ImRhok)
@@ -1063,9 +452,9 @@ double FFT_Density(int den_flag,
     break;
   }
 
-  /* FFT of Density */
+  /* These input arrays are disposable once the density is transformed. */
 
-  FFT_Poisson(ReRhor, ImRhor, ReRhok, ImRhok);
+  transform_grid(FFTW_FORWARD, ReRhor, ImRhor, ReRhok, ImRhok);
 
   /* freeing of arrays */
 
