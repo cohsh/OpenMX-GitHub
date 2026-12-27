@@ -9,9 +9,9 @@ import subprocess
 import sys
 import time
 
-from openmx_cli import actions, finite, json_main, require
+from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_input import OpenMXInput, prepare_case
-from openmx_profile import compact_profile
+from openmx_profile import TOTALS, compact_profile
 
 
 def peak_kib(rss, platform):
@@ -40,6 +40,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False):
     with (directory / "input.dat").open("x", encoding="utf-8") as stream:
         stream.write(case.text)
 
+    identity = file_digest(executable)
     argv = [str(executable), "input.dat", "-nt", str(threads)]
     environment = dict(os.environ, OMP_NUM_THREADS=str(threads),
                        OPENMX_PROFILE="1" if profile else "0")
@@ -57,7 +58,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False):
 
     metrics = dict(wall_seconds=wall, peak_rss_kib=peak_kib(usage.ru_maxrss, sys.platform),
                    rss_scope="direct_process", returncode=child.returncode,
-                   mpi_ranks=1, omp_threads=threads, profile=profile)
+                   mpi_ranks=1, omp_threads=threads, profile=profile, executable_sha256=identity)
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")
@@ -85,7 +86,7 @@ def stage_summary(pairs, top):
     names = {name for pair in pairs for run in pair for name in run["stages"]}
     if top is not None:
         require(top > 0, "the number of stages must be positive")
-        names.difference_update(("Total Computational Time", "DFT"))
+        names.difference_update(TOTALS)
     stages = {}
     for name in sorted(names):
         def timing(row):
@@ -139,6 +140,7 @@ def compare(paths, top=None, *, reader=None, scaling=False):
     reader = reader or read_run
     pairs = []
     layouts = {}
+    builds = {}
     errors = []
     seen = set()
     for left, right in paths:
@@ -157,6 +159,8 @@ def compare(paths, top=None, *, reader=None, scaling=False):
             require(same_structure(reference, run), "different or missing structures")
             require(reference.get("input_sha256") == run.get("input_sha256"),
                     "input.dat files differ or are missing on one side")
+            binary = run.get("executable_sha256")
+            require(builds.setdefault(side, binary) == binary, f"mixed {side} executables")
             layout = {k: run[k] for k in ("mpi_ranks", "omp_threads")}
             require(all(type(v) is int and v > 0 for v in layout.values()), "unknown parallel layout")
             require(layouts.setdefault(side, layout) == layout, f"mixed {side} layouts")
@@ -178,6 +182,7 @@ def compare(paths, top=None, *, reader=None, scaling=False):
     samples = [[row.get("scf_samples") for row in pair] for pair in pairs]
     if scaling:
         require(reference.get("input_sha256"), "scaling requires input.dat in every run")
+        require(builds["baseline"] == builds["candidate"], "different builds in scaling comparison")
         workers = {k: v["mpi_ranks"] * v["omp_threads"] for k, v in layouts.items()}
         ratio = workers["candidate"]/workers["baseline"]
         require(ratio > 1, "scaling requires more candidate workers")
@@ -186,7 +191,8 @@ def compare(paths, top=None, *, reader=None, scaling=False):
             key: costs[key]["baseline_over_candidate"]/ratio
             for key in ("elapsed_seconds", "wall_seconds") if costs[key]["baseline_over_candidate"]}
     return dict(pairs=len(pairs), grid=reference["grid"], layouts=layouts, max_abs_delta=maxima,
-                input_sha256=reference.get("input_sha256"), **profile_summary(pairs, top),
+                executable_sha256=builds, input_sha256=reference.get("input_sha256"),
+                **profile_summary(pairs, top),
                 scf_samples_by_pair=samples, max_rank_stage_seconds=stages,
                 timing_order_reversals=reversals, **costs)
 

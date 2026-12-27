@@ -5,6 +5,8 @@ import re
 
 from openmx_cli import finite, number, require
 
+TOTALS = ("Total Computational Time", "DFT")
+
 
 def counter(text):
     # Preserve large byte and call counts exactly, including values above 2^53.
@@ -72,12 +74,13 @@ def check_stage_times(profile, stages):
             "missing timing table for profile")
     for name, entry in stages.items():
         require(name in ranks[0]["stages"], "missing stage in profile")
-        values = [rank["stages"][name] for rank in ranks]
-        for key, operation in (("min", min), ("max", max)):
-            extreme = operation(values)
-            require(entry[key + "_rank"] == values.index(extreme) and
-                    abs(entry[key + "_seconds"] - extreme) <= 0.000501,
+        exact = rank_statistics([rank["stages"][name] for rank in ranks])
+        for key in ("min", "max"):
+            require(entry[key + "_rank"] == exact[key + "_rank"] and
+                    abs(entry[key + "_seconds"] - exact[key + "_seconds"]) <= 0.000501,
                     "profile and timing table disagree")
+        # Preserve the legacy table on disk and use unrounded times for comparisons.
+        entry.update(exact)
 
 
 def peak(values):
@@ -87,6 +90,19 @@ def peak(values):
         return None, None
     rank = max(observed, key=values.__getitem__)
     return rank, values[rank]
+
+
+def rank_statistics(times):
+    low = min(times)
+    rank, high = peak(times)
+    mean = finite(math.fsum(t/len(times) for t in times))
+    return dict(max_rank=rank, max_seconds=high, min_rank=times.index(low),
+                min_seconds=low, mean_seconds=mean)
+
+
+def ranked(rows, top):
+    keys = sorted(rows, key=lambda name: (-rows[name]["max_seconds"], name))
+    return {key: rows[key] for key in keys[:top]}
 
 
 def compact_profile(profile, top=None):
@@ -99,12 +115,10 @@ def compact_profile(profile, top=None):
         entries = [rank["kernels"][name] for rank in ranks]
         times = [entry["seconds"] for entry in entries]
         calls = [entry["calls"] for entry in entries]
-        rank, high = peak(times)
-        mean = finite(math.fsum(t/len(ranks) for t in times))
-        kernels[name] = dict(max_rank=rank, mean_seconds=mean, max_seconds=high,
-                             active_ranks=sum(n > 0 for n in calls),
+        kernels[name] = dict(rank_statistics(times), active_ranks=sum(n > 0 for n in calls),
                              min_calls=min(calls), max_calls=max(calls))
-    order = sorted(kernels, key=lambda name: (-kernels[name]["max_seconds"], name))
+    stages = {name: rank_statistics([r["stages"][name] for r in ranks])
+              for name in ranks[0]["stages"] if name not in TOTALS}
 
     rss = {}
     for name in ranks[0]["rss_kib"]:
@@ -113,5 +127,5 @@ def compact_profile(profile, top=None):
         rss[name] = dict(max_rank=rank, max_kib=high,
                          observed_ranks=sum(v is not None for v in values))
     rank, high = peak([r["cache_bytes"] for r in ranks])
-    return dict(rank_count=len(ranks), kernels={name: kernels[name] for name in order[:top]},
+    return dict(rank_count=len(ranks), kernels=ranked(kernels, top), stages=ranked(stages, top),
                 rss_kib=rss, cache_bytes=dict(max_rank=rank, max_bytes=high))

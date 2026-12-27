@@ -95,6 +95,13 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "input.dat"):
                 compare(paths)
 
+    def test_scaling_rejects_a_changed_executable(self):
+        base = dict(observation(10, 200), input_sha256="same", executable_sha256="first")
+        candidate = dict(base, mpi_ranks=2, executable_sha256="second")
+        with patch("openmx_results.read_run", side_effect=[base, candidate]):
+            with self.assertRaisesRegex(ValueError, "different builds"):
+                compare([(Path("a"), Path("b"))], scaling=True)
+
     def test_directory_and_stdout_are_one_observation(self):
         with tempfile.TemporaryDirectory(dir=".") as tmp:
             path = Path(tmp)

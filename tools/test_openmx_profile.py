@@ -54,10 +54,11 @@ class ProfileTests(unittest.TestCase):
         profile = read_profile(PROFILE.splitlines(), 2)
         result = compact_profile(profile)
         self.assertEqual(result["rank_count"], 2)
-        self.assertNotIn("stages", result)
+        self.assertEqual(list(result["stages"]), ["Others"])
+        self.assertEqual(result["stages"]["Others"]["mean_seconds"], -5e-9)
         self.assertEqual(list(result["kernels"]), ["Matrix assembly", "Solve", "Unused"])
         self.assertEqual(result["kernels"]["Matrix assembly"],
-                         dict(max_rank=1, max_seconds=5.5, mean_seconds=3.5,
+                         dict(max_rank=1, max_seconds=5.5, mean_seconds=3.5, min_rank=0, min_seconds=1.5,
                               active_ranks=2, min_calls=3, max_calls=4))
         self.assertEqual(result["kernels"]["Solve"]["max_rank"], 0)
         self.assertEqual(result["kernels"]["Unused"]["active_ranks"], 0)

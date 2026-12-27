@@ -168,6 +168,11 @@ def read_run(path):
                 and type(rss) is int and rss > 0, "invalid wall time or peak RSS")
         for key in ("mpi_ranks", "omp_threads"):
             require(key not in meta or meta[key] == result[key], "measurement layout mismatch")
+        if "executable_sha256" in meta:
+            identity = meta["executable_sha256"]
+            require(isinstance(identity, str) and re.fullmatch("[0-9a-f]{64}", identity),
+                    "invalid executable checksum")
+            result["executable_sha256"] = identity
         result.update(wall_seconds=wall, peak_rss_kib=rss)
     return result
 

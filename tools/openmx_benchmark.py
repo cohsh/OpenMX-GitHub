@@ -77,6 +77,8 @@ def evaluate(directory, plan, launch=None):
                 input_hash = input_hash or hashes["input"]
                 require(input_hash == hashes["input"], "different inputs")
                 record = records[folder] = results.read_run(folder)
+                require(record.get("executable_sha256") == plan["sha256"][side],
+                        "executable checksum mismatch")
                 require(results.has_energy(record), "missing converged energy")
                 require(record["mpi_ranks"] == 1 and record["omp_threads"] == plan["threads"],
                         "unexpected layout")
