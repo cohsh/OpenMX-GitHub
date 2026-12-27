@@ -44,4 +44,24 @@ void band_transform_block(int n, dcomplex *x, dcomplex *h, dcomplex *work);
 void band_back_transform(int n, int states, dcomplex *vectors, dcomplex *x,
                          dcomplex *result, int *cv, int *sx, int *rh);
 
+void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int states,
+                                 const int *lo, const int *hi, const dcomplex *src,
+                                 dcomplex *dst, int firsttime);
+void band_partition(int states, int ranks, int *lo, int *hi);
+
+typedef struct {
+  const double *values;
+  dcomplex *matrix;
+  int imaginary;
+} BandBlock;
+
+void band_build(const int *offset, const int *atoms, double k1, double k2, double k3,
+                const BandBlock *blocks, int count);
+
+int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
+                    int *owners, int *first, int *local);
+double band_window(double energy);
+
+int band_mesh(enum BandSpin spin, int ni, int nj, int nk, int ***map,
+              int *weights, double **axis, double *sum);
 #endif

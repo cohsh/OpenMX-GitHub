@@ -69,49 +69,6 @@ static int gather_spin(CollinearBand *band, double *****nh, int spin,
   return size;
 }
 
-/* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col.
-   A negative local index denotes a block owned by another process. */
-static inline int local_orbital(int index, int processes, int coordinate)
-{
-  int block = index/nblk;
-  if (block%processes!=coordinate) return -1;
-  return (block/processes)*nblk + index%nblk;
-}
-
-static void build_point(CollinearBand *band, int build_s, double k1, double k2, double k3)
-{
-  size_t bytes = (size_t)na_rows*na_cols*sizeof(dcomplex);
-  memset(band->hamiltonian, 0, bytes);
-  if (build_s) memset(band->work, 0, bytes);
-  size_t pos = 0;
-  for (int index=1; index<=atomnum; index++){
-    int a = band->atoms[index];
-    int rows = Spe_Total_CNO[WhatSpecies[a]];
-    for (int h=0; h<=FNAN[a]; h++){
-      int b = natn[a][h];
-      int cols = Spe_Total_CNO[WhatSpecies[b]];
-      int cell = ncn[a][h];
-      double phase = k1*atv_ijk[cell][1] + k2*atv_ijk[cell][2] + k3*atv_ijk[cell][3];
-      double sine = sin(2.0*PI*phase), cosine = cos(2.0*PI*phase);
-      for (int i=0; i<rows; i++, pos+=cols){
-        int row = local_orbital(band->offset[a]-1+i, np_rows, my_prow);
-        if (row<0) continue;
-        for (int j=0; j<cols; j++){
-          int col = local_orbital(band->offset[b]-1+j, np_cols, my_pcol);
-          if (col<0) continue;
-          size_t ix = (size_t)col*na_rows+row;
-          if (build_s){
-            band->work[ix].r += band->s[pos+j]*cosine;
-            band->work[ix].i += band->s[pos+j]*sine;
-          }
-          band->hamiltonian[ix].r += band->h[pos+j]*cosine;
-          band->hamiltonian[ix].i += band->h[pos+j]*sine;
-        }
-      }
-    }
-  }
-}
-
 /* Both the initial pass and any memory-limited replay use this solver. */
 static void solve_point(CollinearBand *band, double k1, double k2, double k3,
                         int build_s, dcomplex *saved_s,
@@ -122,7 +79,8 @@ static void solve_point(CollinearBand *band, double k1, double k2, double k3,
   dcomplex *s = saved_s ? saved_s : band->transform;
   double *values = band->energies;
   double start, end;
-  build_point(band, build_s, k1, k2, k3);
+  BandBlock blocks[] = {{band->h, h, 0}, {band->s, c, 0}};
+  band_build(band->offset, band->atoms, k1, k2, k3, blocks, build_s ? 2 : 1);
   if (build_s){
     if (measure_time) dtime(&start);
     band_solve_complex(band->grid, n, n, c, values+1, s);
@@ -198,55 +156,46 @@ double Band_DFT_Col(struct BandCache *cache,
 		    MPI_Comm *MPI_CommWD2)
 {
   static int firsttime=1;
-  int i,j,k,l,m,n,p,q,wan,MaxN,i0,ks;
-  int i1,i1s,j1,ia,jb,lmax,kmin,kmax,po,po1,spin,s1,e1;
-  int num2,RnB,l1,l2,l3,loop_num,ns,ne,n1,n2;
-  int ct_AN,h_AN,wanA,tnoA,wanB,tnoB;
+  BandGrid grid;
+  int n, MaxN;
+  int i,j,k,l,p;
+  int i1,j1,kmin,kmax,po,spin;
+  int l1,l2,l3,loop_num;
+  int wanA,tnoA,wanB,tnoB;
   int MA_AN,GA_AN,Anum,num_kloop0;
-  int T_knum,S_knum,E_knum,kloop,kloop0;
-  double av_num,lumos;
-  double time0,be[4];
+  int T_knum,S_knum,kloop,kloop0;
+  double lumos;
+  double time0;
   int LB_AN,GB_AN,Bnum;
-  double k1,k2,k3,Fkw;
-  double sum,sumi,sum_weights;
+  double k1,k2,k3;
+  double sum,sum_weights;
   double Num_State;
-  double My_Num_State;
-  double FermiF,tmp0,tmp1,tmp2;
-  double tmp,eig,kw,EV_cut0;
-  double x,Dnum,Dnum2,AcP,ChemP_MAX,ChemP_MIN;
-  int *is1,*ie1;
+  double FermiF,tmp1;
+  double eig,kw;
+  double x,Dnum,ChemP_MAX,ChemP_MIN;
   int *is2,*ie2;
   int *My_NZeros;
   int *SP_NZeros;
   int *SP_Atoms;
 
   int all_knum; 
-  dcomplex ctmp1,ctmp2;
-  int ii,ij,ik;
-  int BM,BN,BK;
-  double u2,v2,uv,vu,fac;
   double d1,d2,d3,d4,ReA,ImA;
   double My_Eele1[2]; 
-  double TZ,dum,sumE,kRn,si,co;
-  double Resum,ResumE,Redum,Redum2;
-  double Imsum,ImsumE,Imdum,Imdum2;
+  double TZ,dum,kRn,si,co;
   double TStime,TEtime,SiloopTime,EiloopTime;
   double Stime,Etime,Stime0,Etime0;
   double Stime1,Etime1;
   double FermiEps=1.0e-13;
   double x_cut=60.0;
-  double My_Eele0[2];
 
   char file_EV[YOUSO10];
   FILE *fp_EV;
   char buf[fp_bsize];          /* setvbuf */
-  int AN,Rn,size_H1;
+  int Rn,size_H1;
   int numprocs0,myid0;
-  int ID,ID0,ID1;
-  int numprocs1,myid1;
+  int ID;
+  int myid1;
   int numprocs2,myid2;
-  int Num_Comm_World1;
-  int Num_Comm_World2;
 
   int tag=999,IDS,IDR;
   MPI_Status stat;
@@ -260,16 +209,7 @@ double Band_DFT_Col(struct BandCache *cache,
   double time84,time85;
   double time51,time11A,time11B;
 
-  BandGrid grid;
-  int info,ig,jg,ig1,jg1,il,jl,prow,pcol,brow,bcol;
-  int LOCr, LOCc, node, irow, icol;
-  double mC_spin_i1,C_spin_i1;
-  int Max_Num_Snd_EV,Max_Num_Rcv_EV;
-  int *Num_Snd_EV,*Num_Rcv_EV;
-  int *index_Snd_i,*index_Snd_j,*index_Rcv_i,*index_Rcv_j;
-  double *EVec_Snd,*EVec_Rcv,tmparray[3];
   double *TmpEIGEN,**ReEVec0,**ImEVec0,**ReEVec1,**ImEVec1;
-  dcomplex **ABC,*Vs,*Qs;
   double *ParDM1;
 
   /* for time */
@@ -299,33 +239,26 @@ double Band_DFT_Col(struct BandCache *cache,
   MPI_Comm_rank(mpi_comm_level1,&myid0);
   MPI_Barrier(mpi_comm_level1);
 
-  Num_Comm_World1 = SpinP_switch + 1; 
 
   /*********************************************** 
        for pallalel calculations in myworld1
   ***********************************************/
 
-  MPI_Comm_size(MPI_CommWD1[myworld1],&numprocs1);
   MPI_Comm_rank(MPI_CommWD1[myworld1],&myid1);
+  MPI_Comm group = MPI_CommWD2[myworld2];
+  MPI_Comm_size(group, &numprocs2);
+  MPI_Comm_rank(group, &myid2);
 
   /****************************************************
    find the number of basis functions, n
   ****************************************************/
 
   n = 0;
-  for (i=1; i<=atomnum; i++){
-    wanA  = WhatSpecies[i];
-    n += Spe_Total_CNO[wanA];
-  }
-
-  /****************************************************
-   find TZ
-  ****************************************************/
-
   TZ = 0.0;
-  for (i=1; i<=atomnum; i++){
-    wan = WhatSpecies[i];
-    TZ += Spe_Core_Charge[wan];
+  for (int atom=1; atom<=atomnum; atom++){
+    const int species = WhatSpecies[atom];
+    n += Spe_Total_CNO[species];
+    TZ += Spe_Core_Charge[species];
   }
 
   /***********************************************
@@ -373,473 +306,27 @@ double Band_DFT_Col(struct BandCache *cache,
     for (i=0; i<size_H1; i++){ ParDM1[i] = 0.0; }
   }
 
-  /***********************************************
-              k-points by regular mesh 
-  ***********************************************/
-   
-  if (way_of_kpoint==1){
-
-    /**************************************************************
-     k_op[i][j][k]: weight of DOS 
-                 =0   no calc.
-                 =1   G-point
-                 =2   which has k<->-k point
-        Now, only the relation, E(k)=E(-k), is used. 
-
-    Future release: k_op will be used for symmetry operation 
-    *************************************************************/
-
-    for (i=0;i<knum_i;i++) {
-      for (j=0;j<knum_j;j++) {
-	for (k=0;k<knum_k;k++) {
-	  k_op[i][j][k]=-999;
-	}
-      }
-    }
-
-    for (i=0;i<knum_i;i++) {
-      for (j=0;j<knum_j;j++) {
-	for (k=0;k<knum_k;k++) {
-
-	  if ( k_op[i][j][k]==-999 ) {
-	    k_inversion(i,j,k,knum_i,knum_j,knum_k,&ii,&ij,&ik);
-	    if ( i==ii && j==ij && k==ik ) {
-	      k_op[i][j][k]    = 1;
-	    }
-
-	    else {
-	      k_op[i][j][k]    = 2;
-	      k_op[ii][ij][ik] = 0;
-	    }
-	  }
-
-	} /* k */
-      } /* j */
-    } /* i */
-
-    /***********************************
-       one-dimentionalize for MPI
-    ************************************/
-
-    /* set T_KGrids1,2,3 and T_k_op */
-
-    T_knum = 0;
-    for (i=0; i<knum_i; i++){
-
-      if (knum_i==1)  k1 = 0.0;
-      else            k1 = -0.5 + (2.0*(double)i+1.0)/(2.0*(double)knum_i) + Shift_K_Point;
-
-      for (j=0; j<knum_j; j++){
-
-	if (knum_j==1)  k2 = 0.0;
-	else            k2 = -0.5 + (2.0*(double)j+1.0)/(2.0*(double)knum_j) - Shift_K_Point;
-
-	for (k=0; k<knum_k; k++){
-
-	  if (knum_k==1)  k3 = 0.0;
-	  else            k3 = -0.5 + (2.0*(double)k+1.0)/(2.0*(double)knum_k) + 2.0*Shift_K_Point;
-
-	  if (0<k_op[i][j][k]){
-
-	    T_KGrids1[T_knum] = k1;
-	    T_KGrids2[T_knum] = k2;
-	    T_KGrids3[T_knum] = k3;
-	    T_k_op[T_knum]    = k_op[i][j][k];
-
-	    T_knum++;
-	  }
-	}
-      }
-    }
-
-    if (myid0==Host_ID && 0<level_stdout){
-
-      printf(" KGrids1: ");fflush(stdout);
-      for (i=0;i<=knum_i-1;i++){
-	if (knum_i==1)  k1 = 0.0;
-	else            k1 = -0.5 + (2.0*(double)i+1.0)/(2.0*(double)knum_i) + Shift_K_Point;
-	printf("%9.5f ",k1);fflush(stdout);
-      }
-      printf("\n");fflush(stdout);
-
-      printf(" KGrids2: ");fflush(stdout);
-
-      for (i=0;i<=knum_j-1;i++){
-	if (knum_j==1)  k2 = 0.0;
-	else            k2 = -0.5 + (2.0*(double)i+1.0)/(2.0*(double)knum_j) - Shift_K_Point;
-	printf("%9.5f ",k2);fflush(stdout);
-      }
-      printf("\n");fflush(stdout);
-
-      printf(" KGrids3: ");fflush(stdout);
-      for (i=0;i<=knum_k-1;i++){
-	if (knum_k==1)  k3 = 0.0;
-	else            k3 = -0.5 + (2.0*(double)i+1.0)/(2.0*(double)knum_k) + 2.0*Shift_K_Point;
-	printf("%9.5f ",k3);fflush(stdout);
-      }
-      printf("\n");fflush(stdout);
-    }
-
-  }
-
-  /***********************************************
-              Monkhorst-Pack k-points 
-  ***********************************************/
-
-  else if (way_of_kpoint==2){
-
-    T_knum = num_non_eq_kpt; 
-   
-    for (k=0; k<num_non_eq_kpt; k++){
-      T_KGrids1[k] = NE_KGrids1[k];
-      T_KGrids2[k] = NE_KGrids2[k];
-      T_KGrids3[k] = NE_KGrids3[k];
-      T_k_op[k]    = NE_T_k_op[k];
-    }
-  }
-
-  /*************************************************************
-     k-points by a Gamma-centered mesh
-
-     k_op[i][j][k]: weight of DOS 
-                 =0  no calc.
-                 =1  time reversal invariant momentum (TRIM)
-                 =2  which has k<->-k point
-        Now, only the relation, E(k)=E(-k), is used. 
-  *************************************************************/
-  
-  else if (way_of_kpoint==3){
-
-    for (i=0; i<knum_i; i++) {
-      for (j=0; j<knum_j; j++) {
-	for (k=0; k<knum_k; k++) {
-	  k_op[i][j][k]=-999;
-	}
-      }
-    }
-
-    for (i=0; i<knum_i; i++) {
-      for (j=0; j<knum_j; j++) {
-	for (k=0; k<knum_k; k++) {
-	  if ( k_op[i][j][k]==-999 ) {
-
-	    if (i==0 || 2*i==knum_i){
-              ii=i;
-            } else {
-              ii=knum_i-i;
-	    }
-
-	    if (j==0 || 2*j==knum_j){
-              ij=j;
-            } else {
-              ij=knum_j-j;
-            }
-
-	    if (k==0 || 2*k==knum_k){
-              ik=k;
-            } else {
-              ik=knum_k-k;
-            }
-
-	    if ((i==0 || 2*i==knum_i) && (j==0 || 2*j==knum_j) && (k==0 || 2*k==knum_k)){
-	      k_op[i][j][k]    = 1;
-	    } 
-            else {
-	      k_op[i][j][k]    = 2;
-	      k_op[ii][ij][ik] = 0;
-	    }
-	  }
-
-	} /* k */
-      } /* j */
-    } /* i */
-
-    /***********************************
-       one-dimentionalize for MPI
-    ************************************/
-
-    /* set T_KGrids1,2,3 and T_k_op */
-
-    T_knum = 0;
-    for (i=0; i<knum_i; i++){
-      if (knum_i==1)  k1 = 0.0;
-      else            k1 = ((double)i)/((double)knum_i) + Shift_K_Point;
-
-      for (j=0; j<knum_j; j++){
-
-	if (knum_j==1)  k2 = 0.0;
-	else            k2 = ((double)j)/((double)knum_j) - Shift_K_Point;
-
-	for (k=0; k<knum_k; k++){
-	  if (knum_k==1)  k3 = 0.0;
-	  else            k3 = ((double)k)/((double)knum_k) + 2.0*Shift_K_Point;
-
-	  if (0<k_op[i][j][k]){
-	    T_KGrids1[T_knum] = k1;
-	    T_KGrids2[T_knum] = k2;
-	    T_KGrids3[T_knum] = k3;
-	    T_k_op[T_knum]    = k_op[i][j][k];
-	    T_knum++;
-	  }
-	}
-      }
-    }
-
-    if (myid0==Host_ID && 0<level_stdout){
-
-      printf(" KGrids1: ");fflush(stdout);
-      for (i=0;i<=knum_i-1;i++){
-	if (knum_i==1)  k1 = 0.0;
-	else            k1 = ((double)i)/((double)knum_i) + Shift_K_Point;
-	printf("%9.5f ",k1);fflush(stdout);
-      }
-
-      printf("\n");fflush(stdout);
-      printf(" KGrids2: ");fflush(stdout);
-      for (i=0;i<=knum_j-1;i++){
-	if (knum_j==1)  k2 = 0.0;
-	else            k2 = ((double)i)/((double)knum_j) - Shift_K_Point;
-	printf("%9.5f ",k2);fflush(stdout);
-      }
-
-      printf("\n");fflush(stdout);
-      printf(" KGrids3: ");fflush(stdout);
-
-      for (i=0;i<=knum_k-1;i++){
-	if (knum_k==1)  k3 = 0.0;
-	else            k3 = ((double)i)/((double)knum_k) + 2.0*Shift_K_Point;
-	printf("%9.5f ",k3);fflush(stdout);
-      }
-      printf("\n");fflush(stdout);
-    }
-  }
-
-  /***********************************************
-            calculate the sum of weights
-  ***********************************************/
-
-  sum_weights = 0.0;
-  for (k=0; k<T_knum; k++){
-    sum_weights += (double)T_k_op[k];
-  }
-
-  /***********************************************
-           allocate k-points into processors 
-  ***********************************************/
-
-  if (numprocs1<T_knum){
-
-
-    /* allocation of kloop to ID */     
-
-    for (ID=0; ID<numprocs1; ID++){
-      tmp = (double)T_knum/(double)numprocs1;
-      S_knum = (int)((double)ID*(tmp+1.0e-12)); 
-      E_knum = (int)((double)(ID+1)*(tmp+1.0e-12)) - 1;
-      if (ID==(numprocs1-1)) E_knum = T_knum - 1;
-      if (E_knum<0)          E_knum = 0;
-
-      for (k=S_knum; k<=E_knum; k++){
-        /* ID in the first level world */
-        T_k_ID[myworld1][k] = ID;
-      }
-    }
-
-    /* find own informations */
-
-    tmp = (double)T_knum/(double)numprocs1; 
-    S_knum = (int)((double)myid1*(tmp+1.0e-12)); 
-    E_knum = (int)((double)(myid1+1)*(tmp+1.0e-12)) - 1;
-    if (myid1==(numprocs1-1)) E_knum = T_knum - 1;
-    if (E_knum<0)             E_knum = 0;
-
-    num_kloop0 = E_knum - S_knum + 1;
-
-    MPI_Comm_size(MPI_CommWD2[myworld2],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2[myworld2],&myid2);
-  }
-
-  else {
-
-    num_kloop0 = 1;
-
-    Num_Comm_World2 = T_knum;
-    MPI_Comm_size(MPI_CommWD2[myworld2],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2[myworld2],&myid2);
-
-    S_knum = myworld2;
-
-    /* allocate k-points into processors */
-    
-    for (k=0; k<T_knum; k++){
-      /* ID in the first level world */
-      T_k_ID[myworld1][k] = Comm_World_StartID2[k];
-    }
-  }
-
-  /****************************************************
-   find all_knum
-   if (all_knum==1), all the calculation will be made 
-   by the first diagonalization loop, and the second 
-   diagonalization will be skipped. 
-  ****************************************************/
-
-  MPI_Allreduce(&num_kloop0, &all_knum, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
-
+  double *axes[] = {T_KGrids1, T_KGrids2, T_KGrids3};
+  T_knum = band_mesh(BAND_COLLINEAR, knum_i, knum_j, knum_k, k_op, T_k_op, axes, &sum_weights);
+  all_knum = band_distribute(T_knum, MPI_CommWD1[myworld1], myworld2,
+                                  Comm_World_StartID2, T_k_ID[myworld1],
+                                  &S_knum, &num_kloop0);
   if (SpinP_switch==1 && numprocs0==1 && all_knum==1){
     all_knum = 0;
   }
 
-  /****************************************************
-    if (all_knum==1)
-     make is1, ie1, is2, ie2
-  ****************************************************/
-
   if (all_knum==1){
-
-    /* allocation */
-
-    is1 = (int*)malloc(sizeof(int)*numprocs2);
-    ie1 = (int*)malloc(sizeof(int)*numprocs2);
-
-    is2 = (int*)malloc(sizeof(int)*numprocs2);
-    ie2 = (int*)malloc(sizeof(int)*numprocs2);
-
-    Num_Snd_EV = (int*)malloc(sizeof(int)*numprocs2);
-    Num_Rcv_EV = (int*)malloc(sizeof(int)*numprocs2);
-
-    /* make is1 and ie1 */ 
-
-    if ( numprocs2<=n ){
-
-      av_num = (double)n/(double)numprocs2;
-
-      for (ID=0; ID<numprocs2; ID++){
-	is1[ID] = (int)(av_num*(double)ID) + 1; 
-	ie1[ID] = (int)(av_num*(double)(ID+1)); 
-      }
-
-      is1[0] = 1;
-      ie1[numprocs2-1] = n; 
-
-    }
-
-    else{
-
-      for (ID=0; ID<n; ID++){
-	is1[ID] = ID + 1; 
-	ie1[ID] = ID + 1;
-      }
-      for (ID=n; ID<numprocs2; ID++){
-	is1[ID] =  1;
-	ie1[ID] =  0;
-      }
-    }
-
-    /* make is2 and ie2 */ 
-
-    if ( numprocs2<=MaxN ){
-
-      av_num = (double)MaxN/(double)numprocs2;
-
-      for (ID=0; ID<numprocs2; ID++){
-	is2[ID] = (int)(av_num*(double)ID) + 1; 
-	ie2[ID] = (int)(av_num*(double)(ID+1)); 
-      }
-
-      is2[0] = 1;
-      ie2[numprocs2-1] = MaxN; 
-    }
-
-    else{
-      for (ID=0; ID<MaxN; ID++){
-	is2[ID] = ID + 1; 
-	ie2[ID] = ID + 1;
-      }
-      for (ID=MaxN; ID<numprocs2; ID++){
-	is2[ID] = 1;
-	ie2[ID] = 0;
-      }
-    }
-
-    /****************************************************************
-       making data structure of MPI communicaition for eigenvectors 
-    ****************************************************************/
-
-    for (ID=0; ID<numprocs2; ID++){
-      Num_Snd_EV[ID] = 0;
-      Num_Rcv_EV[ID] = 0;
-    }
-
-    for(i=0; i<na_rows; i++){
-
-      ig = np_rows*nblk*((i)/nblk) + (i)%nblk + ((np_rows+my_prow)%np_rows)*nblk + 1;
-
-      po = 0;
-      for (ID=0; ID<numprocs2; ID++){
-	if (is2[ID]<=ig && ig <=ie2[ID]){
-	  po = 1;
-	  ID0 = ID;
-	  break;
-	}
-      }
-
-      if (po==1) Num_Snd_EV[ID0] += na_cols;
-    }
-
-    for (ID=0; ID<numprocs2; ID++){
-      IDS = (myid2 + ID) % numprocs2;
-      IDR = (myid2 - ID + numprocs2) % numprocs2;
-      if (ID!=0){
-	MPI_Isend(&Num_Snd_EV[IDS], 1, MPI_INT, IDS, 999, MPI_CommWD2[myworld2], &request);
-	MPI_Recv(&Num_Rcv_EV[IDR],  1, MPI_INT, IDR, 999, MPI_CommWD2[myworld2], &stat);
-	MPI_Wait(&request,&stat);
-      }
-      else{
-	Num_Rcv_EV[IDR] = Num_Snd_EV[IDS];
-      }
-    }
-
-    Max_Num_Snd_EV = 0;
-    Max_Num_Rcv_EV = 0;
-    for (ID=0; ID<numprocs2; ID++){
-      if (Max_Num_Snd_EV<Num_Snd_EV[ID]) Max_Num_Snd_EV = Num_Snd_EV[ID];
-      if (Max_Num_Rcv_EV<Num_Rcv_EV[ID]) Max_Num_Rcv_EV = Num_Rcv_EV[ID];
-    }  
-
-    Max_Num_Snd_EV++;
-    Max_Num_Rcv_EV++;
-
-    index_Snd_i = (int*)malloc(sizeof(int)*Max_Num_Snd_EV);
-    index_Snd_j = (int*)malloc(sizeof(int)*Max_Num_Snd_EV);
-    EVec_Snd = (double*)malloc(sizeof(double)*Max_Num_Snd_EV*2);
-    index_Rcv_i = (int*)malloc(sizeof(int)*Max_Num_Rcv_EV);
-    index_Rcv_j = (int*)malloc(sizeof(int)*Max_Num_Rcv_EV);
-    EVec_Rcv = (double*)malloc(sizeof(double)*Max_Num_Rcv_EV*2);
-
-  } /* if (all_knum==1) */
-
-  /****************************************************
-     PrintMemory
-  ****************************************************/
+    is2 = malloc(sizeof(*is2)*numprocs2);
+    ie2 = malloc(sizeof(*ie2)*numprocs2);
+    band_partition(MaxN, numprocs2, is2, ie2);
+  }
 
   if (firsttime && memoryusage_fileout) {
     PrintMemory("Band_DFT_Col: My_NZeros", sizeof(int)*numprocs0,NULL);
     PrintMemory("Band_DFT_Col: SP_NZeros", sizeof(int)*numprocs0,NULL);
     PrintMemory("Band_DFT_Col: SP_Atoms", sizeof(int)*numprocs0,NULL);
     if (all_knum==1){
-      PrintMemory("Band_DFT_Col: is1", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: ie1", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: is2", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: ie2", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: Num_Snd_EV", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: Num_Rcv_EV", sizeof(int)*numprocs2,NULL);
-      PrintMemory("Band_DFT_Col: index_Snd_i", sizeof(int)*Max_Num_Snd_EV,NULL);
-      PrintMemory("Band_DFT_Col: index_Snd_j", sizeof(int)*Max_Num_Snd_EV,NULL);
-      PrintMemory("Band_DFT_Col: EVec_Snd", sizeof(double)*Max_Num_Snd_EV*2,NULL);
-      PrintMemory("Band_DFT_Col: index_Rcv_i", sizeof(int)*Max_Num_Rcv_EV,NULL);
-      PrintMemory("Band_DFT_Col: index_Rcv_j", sizeof(int)*Max_Num_Rcv_EV,NULL);
-      PrintMemory("Band_DFT_Col: EVec_Rcv", sizeof(double)*Max_Num_Rcv_EV*2,NULL);
+      PrintMemory("Band_DFT_Col: state ranges", 2*sizeof(int)*numprocs2,NULL);
     }
   }
 
@@ -864,7 +351,7 @@ double Band_DFT_Col(struct BandCache *cache,
         for overlap and Hamiltonian matrices
   ****************************************************/
 
-  grid = band_grid_open(MPI_CommWD2[myworld2], my_prow, my_pcol, na_rows,
+  grid = band_grid_open(group, my_prow, my_pcol, na_rows,
                         na_cols, nblk, BAND_COLLINEAR);
   if (measure_time) dtime(&Stime);
 
@@ -886,7 +373,7 @@ double Band_DFT_Col(struct BandCache *cache,
 diagonalize1:
   size_H1 = gather_spin(&band, nh, spin, gather_both, CDM1);
 
-  if (measure_time){ 
+  if (measure_time){
     dtime(&Etime);
     time1 += Etime - Stime;
   }
@@ -927,9 +414,7 @@ diagonalize1:
       }
     }
 
-    /**************************************************
-      if (all_knum==1), wave functions are calculated. 
-    **************************************************/
+    /* Retain unweighted states until occupations are available. */
 
     if (measure_time) dtime(&Stime);
 
@@ -938,88 +423,8 @@ diagonalize1:
     if (saved) band_pack_vectors(saved, Hs, n, MaxN);
 
     if (all_knum==1){
-      /* MPI communications of Hs and store them to EVec1 */
-
-      for (ID=0; ID<numprocs2; ID++){
-
-	IDS = (myid2 + ID) % numprocs2;
-	IDR = (myid2 - ID + numprocs2) % numprocs2;
-
-	k = 0;
-	for(i=0; i<na_rows; i++){
-
-	  ig = np_rows*nblk*((i)/nblk) + (i)%nblk + ((np_rows+my_prow)%np_rows)*nblk + 1;
-	  if (is2[IDS]<=ig && ig <=ie2[IDS]){
-
-	    for (j=0; j<na_cols; j++){
-	      jg = np_cols*nblk*((j)/nblk) + (j)%nblk + ((np_cols+my_pcol)%np_cols)*nblk + 1;
-
-	      index_Snd_i[k] = ig;
-	      index_Snd_j[k] = jg;
-	      EVec_Snd[2*k  ] = Hs[j*na_rows+i].r;
-	      EVec_Snd[2*k+1] = Hs[j*na_rows+i].i;
-
-	      k++;
-	    }
-	  }
-	}
-
-	if (ID!=0){
-
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Isend(index_Snd_i, Num_Snd_EV[IDS], MPI_INT, IDS, 999, MPI_CommWD2[myworld2], &request);
-	  }
-	  if (Num_Rcv_EV[IDR]!=0){
-	    MPI_Recv(index_Rcv_i, Num_Rcv_EV[IDR], MPI_INT, IDR, 999, MPI_CommWD2[myworld2], &stat);
-	  }
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Wait(&request,&stat);
-	  }
-
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Isend(index_Snd_j, Num_Snd_EV[IDS], MPI_INT, IDS, 999, MPI_CommWD2[myworld2], &request);
-	  }
-	  if (Num_Rcv_EV[IDR]!=0){
-	    MPI_Recv(index_Rcv_j, Num_Rcv_EV[IDR], MPI_INT, IDR, 999, MPI_CommWD2[myworld2], &stat);
-	  }
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Wait(&request,&stat);
-	  }
-
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Isend(EVec_Snd, Num_Snd_EV[IDS]*2, MPI_DOUBLE, IDS, 999, MPI_CommWD2[myworld2], &request);
-	  }
-	  if (Num_Rcv_EV[IDR]!=0){
-	    MPI_Recv(EVec_Rcv, Num_Rcv_EV[IDR]*2, MPI_DOUBLE, IDR, 999, MPI_CommWD2[myworld2], &stat);
-	  }
-	  if (Num_Snd_EV[IDS]!=0){
-	    MPI_Wait(&request,&stat);
-	  }
-
-	}
-	else{
-	  for(k=0; k<Num_Snd_EV[IDS]; k++){
-	    index_Rcv_i[k] = index_Snd_i[k];
-	    index_Rcv_j[k] = index_Snd_j[k];
-
-	    EVec_Rcv[2*k  ] = EVec_Snd[2*k  ];
-	    EVec_Rcv[2*k+1] = EVec_Snd[2*k+1];
-	  }
-	}
-
-
-	for(k=0; k<Num_Rcv_EV[IDR]; k++){
-
-	  ig = index_Rcv_i[k];
-	  jg = index_Rcv_j[k];
-	  m = (jg-1)*(ie2[myid2]-is2[myid2]+1)+ig-is2[myid2];
-
-	  EVec1[spin][m].r = EVec_Rcv[2*k  ];
-	  EVec1[spin][m].i = EVec_Rcv[2*k+1];
-	}
-
-      } /* ID */
-
+      band_collect_vectors(&grid, group, n, MaxN, is2, ie2,
+                           Hs, EVec1[spin], firsttime);
     } /* if (all_knum==1) */
 
     if (measure_time){
@@ -2234,20 +1639,8 @@ diagonalize1:
 
   if (all_knum==1){
 
-    free(EVec_Rcv);
-    free(index_Rcv_j);
-    free(index_Rcv_i);
-    free(EVec_Snd);
-    free(index_Snd_j);
-    free(index_Snd_i);
-
-    free(Num_Rcv_EV);
-    free(Num_Snd_EV);
-
     free(ie2);
     free(is2);
-    free(ie1);
-    free(is1);
   }
 
   free(SP_Atoms);
@@ -2363,34 +1756,7 @@ void Calculate_ParDM_AK1( int myworld1, int myworld2, int numprocs0,
 
   kw = (double)T_k_op[kloop];
 
-  /* set the window function */
-
-  for (k=kmin; k<=kmax; k++){
-
-    if (CWF_WindowF_switch==0){ // Poly
-
-      double in0,in1,out0,out1; 
-
-      out0 = CWF_disentangling_Erange[0];
-      in0 = CWF_disentangling_Erange[1];
-      in1 = CWF_disentangling_Erange[2];
-      out1 = CWF_disentangling_Erange[3];
-
-      e = EIGEN[spin][kloop][k];  
-      windowF[k] = weight_CWF2(e,ChemP,in0,in1,out0,out1); 
-    }
-
-    else if (CWF_WindowF_switch==1){ // Fermi
-
-      e = EIGEN[spin][kloop][k];
-      b0 = 1.0/CWF_disentangling_smearing_kBT0;
-      b1 = 1.0/CWF_disentangling_smearing_kBT1;
-      e0 = CWF_disentangling_Erange[0] + ChemP; 
-      e1 = CWF_disentangling_Erange[1] + ChemP; 
-
-      windowF[k] = (1.0/(exp(b0*(e0-e))+1.0))*(1.0/(exp(b1*(e-e1))+1.0)) + CWF_disentangling_smearing_bound;
-    }
-  }
+  for (k=kmin; k<=kmax; k++) windowF[k] = band_window(EIGEN[spin][kloop][k]);
 
   /* get k1, k2, k3 */
   
@@ -2630,35 +1996,7 @@ void Calculate_ParDM_NonAK1(int spin, int kloop, int MaxN, int *MP,
   k2 = T_KGrids2[kloop];
   k3 = T_KGrids3[kloop];
 
-  /* set the window function */
-
-  for (k=kmin; k<=kmax; k++){
-
-    /* polynomial */
-    if (CWF_WindowF_switch==0){
-
-      double in0,in1,out0,out1; 
-
-      out0 = CWF_disentangling_Erange[0];
-      in0 = CWF_disentangling_Erange[1];
-      in1 = CWF_disentangling_Erange[2];
-      out1 = CWF_disentangling_Erange[3];
-
-      e = EIGEN[spin][kloop][k];  
-      windowF[k] = weight_CWF2(e,ChemP,in0,in1,out0,out1); 
-    }
-
-    /* Fermi */
-    else if (CWF_WindowF_switch==1){
-      e = EIGEN[spin][kloop][k];
-      b0 = 1.0/CWF_disentangling_smearing_kBT0;
-      b1 = 1.0/CWF_disentangling_smearing_kBT1;
-      e0 = CWF_disentangling_Erange[0] + ChemP; 
-      e1 = CWF_disentangling_Erange[1] + ChemP; 
-
-      windowF[k] = (1.0/(exp(b0*(e0-e))+1.0))*(1.0/(exp(b1*(e-e1))+1.0)) + CWF_disentangling_smearing_bound;
-    }
-  }
+  for (k=kmin; k<=kmax; k++) windowF[k] = band_window(EIGEN[spin][kloop][k]);
 
   /* calculation of ParDM */ 
 

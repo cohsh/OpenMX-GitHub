@@ -3610,7 +3610,7 @@ double Band_DFT_Col(struct BandCache *cache,
 
 
 
-double Band_DFT_NonCol(
+double Band_DFT_NonCol(struct BandCache *cache,
                     char *mode,
                     int SCF_iter,
                     int knum_i, int knum_j, int knum_k,

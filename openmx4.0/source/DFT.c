@@ -702,7 +702,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
           if (GB_switch==0){
 
-  	    time5 += Band_DFT_NonCol("scf", 
+            time5 += Band_DFT_NonCol(&band_cache, "scf",
                                      LSCF_iter,
 	  			     Kspace_grid1,Kspace_grid2,Kspace_grid3,
 				     SpinP_switch,H,iHNL,OLP[0],DM[0],EDM,Eele0,Eele1, 
@@ -873,7 +873,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
           if (GB_switch==0){
 
-	    time5 += Band_DFT_NonCol("scf",
+	    time5 += Band_DFT_NonCol(NULL, "scf",
                                      LSCF_iter,
 				     Kspace_grid1,Kspace_grid2,Kspace_grid3,
 				     SpinP_switch,CntH,iCntHNL,CntOLP[0],DM[0],EDM,Eele0,Eele1, 
@@ -1662,7 +1662,7 @@ double DFT(int MD_iter, int Cnt_Now)
   	  printf("\n<DFT>  Calculation of MO-type guiding functions for CWFs\n");fflush(stdout);
 	}
 
-	time5 += Band_DFT_NonCol("ParDM", 
+	time5 += Band_DFT_NonCol(NULL, "ParDM",
 				 LSCF_iter,
 				 Kspace_grid1,Kspace_grid2,Kspace_grid3,
 				 SpinP_switch,H,iHNL,OLP[0],DM[0],EDM,Eele0,Eele1, 
@@ -2977,11 +2977,210 @@ double Calc_optical_conductivities_dielectric_functions(
 }
 
 
+/* A single layout serves both the scalar orbitals and the doubled
+   spinor space. Keep the pointer views used by the output routines. */
+static void *band_storage(size_t count, size_t size)
+{
+  void *ptr = calloc(count, size);
+  if (!ptr && count){
+    fprintf(stderr, "Cannot allocate band mesh storage.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  return ptr;
+}
+
+static void allocate_band_mesh(enum BandSpin mode, int spins, int ranks)
+{
+  double tmp;
+  n = 0;
+  for (int a=1; a<=atomnum; a++) n += Spe_Total_CNO[WhatSpecies[a]];
+  n2 = 2*n;
+  const int states = mode==BAND_COLLINEAR ? n : n2;
+
+  is2 = band_storage(ranks, sizeof(int));
+  ie2 = band_storage(ranks, sizeof(int));
+  MP = band_storage(List_YOUSO[1], sizeof(int));
+  order_GA = band_storage(List_YOUSO[1]+1, sizeof(int));
+  My_NZeros = band_storage(ranks, sizeof(int));
+  SP_NZeros = band_storage(ranks, sizeof(int));
+  SP_Atoms = band_storage(ranks, sizeof(int));
+  ko = band_storage(n+1, sizeof(double));
+  koS = band_storage(n+1, sizeof(double));
+  size_H1 = Get_OneD_HS_Col(0, H[0], &tmp, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
+  H1 = band_storage(size_H1, sizeof(double));
+  if (mode==BAND_COLLINEAR){
+    S1 = band_storage(size_H1, sizeof(double));
+    CDM1 = band_storage(size_H1, sizeof(double));
+    EDM1 = band_storage(size_H1, sizeof(double));
+  }
+  else ko_noncol = band_storage(n2+1, sizeof(double));
+
+  if (CDDF_on){
+    dcomplex ***target = mode==BAND_COLLINEAR ? &H_Band_Col : &S_Band;
+    *target = band_storage(n+1, sizeof(dcomplex *));
+    for (int i=0; i<=n; i++) (*target)[i] = band_storage(n+1, sizeof(dcomplex));
+  }
+  size_t lines = (size_t)Kspace_grid1*Kspace_grid2;
+  k_op = band_storage(Kspace_grid1, sizeof(*k_op));
+  k_op[0] = band_storage(lines, sizeof(**k_op));
+  k_op[0][0] = band_storage(lines, (size_t)Kspace_grid3*sizeof(int));
+  for (int i=1; i<Kspace_grid1; i++)
+    k_op[i] = k_op[0] + (size_t)i*Kspace_grid2;
+  for (size_t line=1; line<lines; line++)
+    k_op[0][line] = k_op[0][0] + line*Kspace_grid3;
+
+  T_knum = band_mesh(mode, Kspace_grid1, Kspace_grid2, Kspace_grid3,
+                     k_op, NULL, NULL, NULL);
+  if (T_knum<=0){
+    fprintf(stderr, "Empty band mesh.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  global_T_knum = T_knum;
+  T_KGrids1 = band_storage(T_knum, 3*sizeof(double));
+  T_KGrids2 = T_KGrids1+T_knum;
+  T_KGrids3 = T_KGrids2+T_knum;
+  T_k_op = band_storage(T_knum, 3*sizeof(int));
+  T_k_ID = band_storage(2, sizeof(*T_k_ID));
+  T_k_ID[0] = T_k_op+T_knum;
+  T_k_ID[1] = T_k_ID[0]+T_knum;
+
+  size_t stride = (size_t)states+1;
+  EIGEN_Band = band_storage(spins, sizeof(*EIGEN_Band));
+  for (int spin=0; spin<spins; spin++){
+    double **levels = band_storage(T_knum, sizeof(*levels));
+    double *data = band_storage(T_knum, stride*sizeof(*data));
+    EIGEN_Band[spin] = levels;
+    for (int point=0; point<T_knum; point++) levels[point] = data+point*stride;
+    for (size_t i=0; i<T_knum*stride; i++) data[i] = 1.0e5;
+  }
+}
+
+static void release_band_mesh(enum BandSpin mode, int spins)
+{
+  free(is2);
+  free(ie2);
+  free(MP);
+  free(order_GA);
+  free(My_NZeros);
+  free(SP_NZeros);
+  free(SP_Atoms);
+  free(ko);
+  free(koS);
+  free(H1);
+  if (mode==BAND_COLLINEAR){
+    free(S1);
+    free(CDM1);
+    free(EDM1);
+  }
+  else free(ko_noncol);
+
+  if (CDDF_on){
+    dcomplex **target = mode==BAND_COLLINEAR ? H_Band_Col : S_Band;
+    for (int i=0; i<=n; i++) free(target[i]);
+    free(target);
+  }
+  free(k_op[0][0]);
+  free(k_op[0]);
+  free(k_op);
+  free(T_KGrids1);
+  free(T_k_op);
+  free(T_k_ID);
+
+  for (int spin=0; spin<spins; spin++){
+    free(EIGEN_Band[spin][0]);
+    free(EIGEN_Band[spin]);
+  }
+  free(EIGEN_Band);
+}
+
+static MPI_Comm split_band_group(MPI_Comm parent, int rank, int size, int groups, int *id,
+                                 MPI_Comm **comms, int **ranks, int **worlds,
+                                 int **sizes, int **roots)
+{
+  *ranks = band_storage(size, sizeof(int));
+  *worlds = band_storage(size, sizeof(int));
+  *sizes = band_storage(groups, sizeof(int));
+  *roots = band_storage(groups, sizeof(int));
+  *comms = band_storage(groups, sizeof(MPI_Comm));
+  Make_Comm_Worlds(parent, rank, size, groups, id, *comms, *ranks, *worlds, *sizes, *roots);
+  return (*comms)[*id];
+}
+
+/* Different BLACS descriptors are required for orbital and spinor blocks. */
+static void allocate_band_matrices(MPI_Comm grid, int size, int rank, int spinor)
+{
+  int order = spinor ? n2 : n;
+  int *desc = spinor ? descS2 : descS;
+  int *rows = spinor ? &na_rows2 : &na_rows;
+  int *cols = spinor ? &na_cols2 : &na_cols;
+  int *row_max = spinor ? &na_rows_max2 : &na_rows_max;
+  int *col_max = spinor ? &na_cols_max2 : &na_cols_max;
+  Set_BLACS_variables(grid, size, rank, order, order,
+                      spinor ? &np_rows2 : &np_rows, spinor ? &np_cols2 : &np_cols,
+                      spinor ? &nblk2 : &nblk, spinor ? &my_prow2 : &my_prow,
+                      spinor ? &my_pcol2 : &my_pcol, rows, cols,
+                      spinor ? &bhandle1_2 : &bhandle2, spinor ? &ictxt1_2 : &ictxt2,
+                      row_max, col_max, desc);
+  memcpy(spinor ? descH2 : descH, desc, sizeof(descS));
+  memcpy(spinor ? descC2 : descC, desc, sizeof(descS));
+  size_t block = (size_t)(*rows)*(*cols);
+  *(spinor ? &Ss2_Cx : &Ss_Cx) = band_storage(block, sizeof(dcomplex));
+  *(spinor ? &Hs2_Cx : &Hs_Cx) = band_storage(block, sizeof(dcomplex));
+  *(spinor ? &Cs2_Cx : &Cs_Cx) = band_storage((size_t)(*row_max)*(*col_max), sizeof(dcomplex));
+}
+
+/* Split spin channels first, then k points within a spin channel. */
+static size_t allocate_band_groups(int spins, int order, int rank, int ranks, int *spin_size,
+                                   int *grid_rank, int *grid_size)
+{
+  MPI_Comm spin = split_band_group(mpi_comm_level1, rank, ranks, Num_Comm_World1,
+                                   &myworld1, &MPI_CommWD1, &NPROCS_ID1, &Comm_World1,
+                                   &NPROCS_WD1, &Comm_World_StartID1);
+  int local_rank;
+  MPI_Comm_rank(spin, &local_rank);
+  MPI_Comm_size(spin, spin_size);
+  Num_Comm_World2 = T_knum<*spin_size ? T_knum : *spin_size;
+  MPI_Comm grid = split_band_group(spin, local_rank, *spin_size, Num_Comm_World2,
+                                   &myworld2, &MPI_CommWD2, &NPROCS_ID2, &Comm_World2,
+                                   &NPROCS_WD2, &Comm_World_StartID2);
+  MPI_Comm_rank(grid, grid_rank);
+  MPI_Comm_size(grid, grid_size);
+
+  allocate_band_matrices(grid, *grid_size, *grid_rank, 0);
+  size_t local = ((size_t)order+*grid_size-1)/(*grid_size);
+  size_t count = (local+1)*order;
+  EVec1_Cx = band_storage(spins, sizeof(*EVec1_Cx));
+  for (int i=0; i<spins; i++) EVec1_Cx[i] = band_storage(count, sizeof(dcomplex));
+  return spins*count;
+}
+
+static void release_band_groups(int ranks, int spins)
+{
+  for (int spin=0; spin<spins; spin++) free(EVec1_Cx[spin]);
+  free(EVec1_Cx);
+
+  MPI_Comm_free(&MPI_CommWD2[myworld2]);
+  free(MPI_CommWD2);
+  free(Comm_World_StartID2);
+  free(NPROCS_WD2);
+  free(Comm_World2);
+  free(NPROCS_ID2);
+  if (Num_Comm_World1<=ranks) MPI_Comm_free(&MPI_CommWD1[myworld1]);
+  free(MPI_CommWD1);
+  free(Comm_World_StartID1);
+  free(NPROCS_WD1);
+  free(Comm_World1);
+  free(NPROCS_ID1);
+}
+
 void Allocate_Free_Band_Col(int todo_flag)
 {
   static int firsttime=1;
   int ZERO=0, ONE=1,info,myid0,numprocs0,myid1,numprocs1,myid2,numprocs2;;
-  int spinmax,i,j,k,ii,ij,ik,nblk_m,nblk_m2,wanA,spin,size_EVec1_Cx=0;
+  int spinmax,i,j,k,nblk_m,nblk_m2,wanA,spin;
+  size_t size_EVec1_Cx=0;
   int size_EVec1_guiding=0;
   double av_num;
   int ke,ks,n3;
@@ -3000,221 +3199,10 @@ void Allocate_Free_Band_Col(int todo_flag)
     spinmax = SpinP_switch + 1; 
     Num_Comm_World1 = SpinP_switch + 1; 
 
-    n = 0;
-    for (i=1; i<=atomnum; i++){
-      wanA = WhatSpecies[i];
-      n += Spe_Total_CNO[wanA];
-    }
-    n2 = 2*n;
+    allocate_band_mesh(BAND_COLLINEAR, spinmax, numprocs0);
 
-    is2 = (int*)malloc(sizeof(int)*numprocs0);
-    ie2 = (int*)malloc(sizeof(int)*numprocs0);
-
-    MP = (int*)malloc(sizeof(int)*List_YOUSO[1]);
-    order_GA = (int*)malloc(sizeof(int)*(List_YOUSO[1]+1));
-    My_NZeros = (int*)malloc(sizeof(int)*numprocs0);
-    SP_NZeros = (int*)malloc(sizeof(int)*numprocs0);
-    SP_Atoms = (int*)malloc(sizeof(int)*numprocs0);
-
-    ko = (double*)malloc(sizeof(double)*(n+1));
-    koS = (double*)malloc(sizeof(double)*(n+1));
-
-    /* find size_H1 */
-
-    size_H1 = Get_OneD_HS_Col(0, H[0], &tmp, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
-    H1 = (double*)malloc(sizeof(double)*size_H1);
-    S1 = (double*)malloc(sizeof(double)*size_H1);
-    CDM1 = (double*)malloc(sizeof(double)*size_H1);
-    EDM1 = (double*)malloc(sizeof(double)*size_H1);
-
-    k_op = (int***)malloc(sizeof(int**)*Kspace_grid1);
-    for (i=0;i<Kspace_grid1; i++) {
-      k_op[i] = (int**)malloc(sizeof(int*)*Kspace_grid2);
-      for (j=0;j<Kspace_grid2; j++) {
-	k_op[i][j] = (int*)malloc(sizeof(int)*Kspace_grid3);
-      }
-    }
-
-    for (i=0; i<Kspace_grid1; i++) {
-      for (j=0; j<Kspace_grid2; j++) {
-	for (k=0; k<Kspace_grid3; k++) {
-	  k_op[i][j][k] = -999;
-	}
-      }
-    }
-
-    /* Added by N. Yamaguchi ***/
-    
-    if (way_of_kpoint==1){
-      /* ***/
-
-      for (i=0; i<Kspace_grid1; i++) {
-	for (j=0; j<Kspace_grid2; j++) {
-	  for (k=0; k<Kspace_grid3; k++) {
-
-	    if ( k_op[i][j][k]==-999 ) {
-
-	      k_inversion(i,j,k,Kspace_grid1,Kspace_grid2,Kspace_grid3,&ii,&ij,&ik);
-
-	      if ( i==ii && j==ij && k==ik ) {
-		k_op[i][j][k]    = 1;
-	      }
-	      else {
-		k_op[i][j][k]    = 2;
-		k_op[ii][ij][ik] = 0;
-	      }
-	    }
-
-	  } /* k */
-	} /* j */
-      } /* i */
-
-    } // end of if (way_of_kpoint==1)
-
-    /* Added by N. Yamaguchi ***/
-    
-    else if (way_of_kpoint==3){
-      
-      for (i=0; i<Kspace_grid1; i++) {
-        for (j=0; j<Kspace_grid2; j++) {
-          for (k=0; k<Kspace_grid3; k++) {
-
-            if ( k_op[i][j][k]==-999 ) {
-              if (i==0 || 2*i==Kspace_grid1){
-                ii=i;
-              } else {
-                ii=Kspace_grid1-i;
-              }
-              if (j==0 || 2*j==Kspace_grid2){
-                ij=j;
-              } else {
-                ij=Kspace_grid2-j;
-              }
-              if (k==0 || 2*k==Kspace_grid3){
-                ik=k;
-              } else {
-                ik=Kspace_grid3-k;
-              }
-              if ((i==0 || 2*i==Kspace_grid1) && (j==0 || 2*j==Kspace_grid2) && (k==0 || 2*k==Kspace_grid3)){
-                k_op[i][j][k]    = 1;
-              } else {
-                k_op[i][j][k]    = 2;
-                k_op[ii][ij][ik] = 0;
-              }
-            }
-          } /* k */
-        } /* j */
-      } /* i */
-    }
-    /* ***/
-    
-    /* find T_knum */
-
-    T_knum = 0;
-    for (i=0; i<Kspace_grid1; i++) {
-      for (j=0; j<Kspace_grid2; j++) {
-	for (k=0; k<Kspace_grid3; k++) {
-	  if (0<k_op[i][j][k]){
-	    T_knum++;
-	  }
-	}
-      }
-    }
-
-    global_T_knum = T_knum;
-
-    T_KGrids1 = (double*)malloc(sizeof(double)*T_knum);
-    T_KGrids2 = (double*)malloc(sizeof(double)*T_knum);
-    T_KGrids3 = (double*)malloc(sizeof(double)*T_knum);
-    T_k_op    = (int*)malloc(sizeof(int)*T_knum);
-
-    T_k_ID    = (int**)malloc(sizeof(int*)*2);
-    for (i=0; i<2; i++){
-      T_k_ID[i] = (int*)malloc(sizeof(int)*T_knum);
-    }
-
-    EIGEN_Band = (double***)malloc(sizeof(double**)*spinmax);
-    for (i=0; i<spinmax; i++){
-      EIGEN_Band[i] = (double**)malloc(sizeof(double*)*T_knum);
-      for (j=0; j<T_knum; j++){
-	EIGEN_Band[i][j] = (double*)malloc(sizeof(double)*(n+1));
-	for (k=0; k<(n+1); k++) EIGEN_Band[i][j][k] = 1.0e+5;
-      }
-    }
-
-    if (CDDF_on==1){
-      H_Band_Col = (dcomplex**)malloc(sizeof(dcomplex*)*(n+1));
-      for (j=0; j<n+1; j++){
-	H_Band_Col[j] = (dcomplex*)malloc(sizeof(dcomplex)*(n+1));
-      }
-    }
-
-    /***********************************************
-      allocation of arrays for the first world 
-      and 
-      make the first level worlds 
-    ***********************************************/
- 
-    NPROCS_ID1 = (int*)malloc(sizeof(int)*numprocs0); 
-    Comm_World1 = (int*)malloc(sizeof(int)*numprocs0); 
-    NPROCS_WD1 = (int*)malloc(sizeof(int)*Num_Comm_World1);
-    Comm_World_StartID1 = (int*)malloc(sizeof(int)*Num_Comm_World1); 
-    MPI_CommWD1 = (MPI_Comm*)malloc(sizeof(MPI_Comm)*Num_Comm_World1);
-
-    Make_Comm_Worlds(mpi_comm_level1, myid0, numprocs0, Num_Comm_World1, &myworld1, MPI_CommWD1, 
-		     NPROCS_ID1, Comm_World1, NPROCS_WD1, Comm_World_StartID1);
-
-    MPI_Comm_size(MPI_CommWD1[myworld1],&numprocs1);
-    MPI_Comm_rank(MPI_CommWD1[myworld1],&myid1);
-
-    /***********************************************
-        allocation of arrays for the second world 
-        and 
-        make the second level worlds 
-    ***********************************************/
-
-    if (T_knum<=numprocs1) Num_Comm_World2 = T_knum;
-    else                   Num_Comm_World2 = numprocs1;
-
-    NPROCS_ID2 = (int*)malloc(sizeof(int)*numprocs1);
-    Comm_World2 = (int*)malloc(sizeof(int)*numprocs1);
-    NPROCS_WD2 = (int*)malloc(sizeof(int)*Num_Comm_World2);
-    Comm_World_StartID2 = (int*)malloc(sizeof(int)*Num_Comm_World2);
-    MPI_CommWD2 = (MPI_Comm*)malloc(sizeof(MPI_Comm)*Num_Comm_World2);
-
-    Make_Comm_Worlds(MPI_CommWD1[myworld1], myid1, numprocs1, Num_Comm_World2, 
-		     &myworld2, MPI_CommWD2, NPROCS_ID2, Comm_World2, 
-		     NPROCS_WD2, Comm_World_StartID2);
-
-    MPI_Comm_size(MPI_CommWD2[myworld2],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2[myworld2],&myid2);
-
-    n3 = n;
-    av_num = (double)n3/(double)numprocs2;
-    ke = (int)(av_num*(double)(myid2+1));
-    ks = (int)(av_num*(double)myid2) + 1;
-    if (myid2==0)             ks = 1;
-    if (myid2==(numprocs2-1)) ke = n3;
-    k = ke - ks + 2;
-
-    EVec1_Cx = (dcomplex**)malloc(sizeof(dcomplex*)*spinmax);
-    for (spin=0; spin<spinmax; spin++){
-      EVec1_Cx[spin] = (dcomplex*)malloc(sizeof(dcomplex)*k*n3);
-    }
-    size_EVec1_Cx = spinmax*k*n3;
-
-    /****************************************************
-        setting for BLACS in the matrix size of nxn
-    ****************************************************/
-
-    Set_BLACS_variables( MPI_CommWD2[myworld2],numprocs2,myid2,n,n,&np_rows,&np_cols,&nblk,
-                         &my_prow,&my_pcol,&na_rows,&na_cols,&bhandle2,&ictxt2,
-                         &na_rows_max,&na_cols_max,descS );
-
-    for (i=0; i<9; i++){ descH[i] = descS[i]; descC[i] = descS[i]; }
-    Ss_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-    Hs_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-    Cs_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows_max*na_cols_max);
+    size_EVec1_Cx = allocate_band_groups(spinmax, n, myid0, numprocs0,
+                                         &numprocs1, &myid2, &numprocs2);
 
     /* PrintMemory */
 
@@ -3275,96 +3263,8 @@ void Allocate_Free_Band_Col(int todo_flag)
 
     spinmax = SpinP_switch + 1; 
 
-    free(is2);
-    free(ie2);
+    release_band_mesh(BAND_COLLINEAR, spinmax);
 
-    free(MP);
-    free(order_GA);
-    free(My_NZeros);
-    free(SP_NZeros);
-    free(SP_Atoms);
-
-    free(ko);
-    free(koS);
-
-    /* find size_H1 */
-
-    free(H1);
-    free(S1);
-    free(CDM1);
-    free(EDM1);
-
-    for (i=0;i<Kspace_grid1; i++) {
-      for (j=0;j<Kspace_grid2; j++) {
-	free(k_op[i][j]);
-      }
-      free(k_op[i]);
-    }
-    free(k_op);
-
-    free(T_KGrids1);
-    free(T_KGrids2);
-    free(T_KGrids3);
-    free(T_k_op);
-
-    for (i=0; i<2; i++){
-      free(T_k_ID[i]);
-    }
-    free(T_k_ID);
-
-    for (i=0; i<spinmax; i++){
-      for (j=0; j<T_knum; j++){
-	free(EIGEN_Band[i][j]);
-      }
-      free(EIGEN_Band[i]);
-    }
-    free(EIGEN_Band);
-
-    if (CDDF_on==1){
-      for (j=0; j<(n+1); j++){
-	free(H_Band_Col[j]);
-      }
-      free(H_Band_Col);
-    }
-
-    /***********************************************
-        allocation of arrays for the second world 
-        and 
-        make the second level worlds 
-    ***********************************************/
-
-    MPI_Comm_size(MPI_CommWD1[myworld1],&numprocs1);
-
-    if ( Num_Comm_World2<=numprocs1 ) MPI_Comm_free(&MPI_CommWD2[myworld2]);
-
-    free(NPROCS_ID2);
-    free(Comm_World2);
-    free(NPROCS_WD2);
-    free(Comm_World_StartID2);
-    free(MPI_CommWD2);
-
-    for (spin=0; spin<spinmax; spin++){
-      free(EVec1_Cx[spin]);
-    }
-    free(EVec1_Cx);
-
-    /***********************************************
-      allocation of arrays for the first world 
-      and 
-      make the first level worlds 
-    ***********************************************/
-
-    if ( Num_Comm_World1<=numprocs0 ) MPI_Comm_free(&MPI_CommWD1[myworld1]);
-
-    free(NPROCS_ID1);
-    free(Comm_World1);
-    free(NPROCS_WD1);
-    free(Comm_World_StartID1);
-    free(MPI_CommWD1);
-
-    /* ***************************************************
-          setting for BLACS in the matrix size of n
-    *************************************************** */
 
     free(Ss_Cx);
     free(Hs_Cx);
@@ -3372,6 +3272,7 @@ void Allocate_Free_Band_Col(int todo_flag)
 
     Cfree_blacs_system_handle(bhandle2);
     Cblacs_gridexit(ictxt2);
+    release_band_groups(numprocs0, spinmax);
 
   } /* end of if (todo_flag==2) */
 
@@ -3383,7 +3284,8 @@ void Allocate_Free_Band_NonCol(int todo_flag)
 {
   static int firsttime=1;
   int ZERO=0, ONE=1,info,myid0,numprocs0,myid1,numprocs1,myid2,numprocs2;;
-  int spinmax,i,j,k,ii,ij,ik,nblk_m,nblk_m2,wanA,spin,size_EVec1_Cx=0;
+  int spinmax,i,j,k,nblk_m,nblk_m2,wanA,spin;
+  size_t size_EVec1_Cx=0;
   double tmp,tmp1;
 
   MPI_Barrier(mpi_comm_level1);
@@ -3399,252 +3301,17 @@ void Allocate_Free_Band_NonCol(int todo_flag)
     spinmax = 1;
     Num_Comm_World1 = 1;
 
-    n = 0;
-    for (i=1; i<=atomnum; i++){
-      wanA = WhatSpecies[i];
-      n += Spe_Total_CNO[wanA];
-    }
-    n2 = 2*n;
+    allocate_band_mesh(BAND_NONCOLLINEAR, spinmax, numprocs0);
 
-    is2 = (int*)malloc(sizeof(int)*numprocs0);
-    ie2 = (int*)malloc(sizeof(int)*numprocs0);
+    size_EVec1_Cx = allocate_band_groups(spinmax, n2, myid0, numprocs0,
+                                         &numprocs1, &myid2, &numprocs2);
 
-    MP = (int*)malloc(sizeof(int)*List_YOUSO[1]);
-    order_GA = (int*)malloc(sizeof(int)*(List_YOUSO[1]+1));
-    My_NZeros = (int*)malloc(sizeof(int)*numprocs0);
-    SP_NZeros = (int*)malloc(sizeof(int)*numprocs0);
-    SP_Atoms = (int*)malloc(sizeof(int)*numprocs0);
+    const size_t block = (size_t)na_rows*na_cols;
+    Hs11_Cx = band_storage(block, sizeof(dcomplex));
+    Hs12_Cx = band_storage(block, sizeof(dcomplex));
+    Hs22_Cx = band_storage(block, sizeof(dcomplex));
 
-    ko = (double*)malloc(sizeof(double)*(n+1));
-    koS = (double*)malloc(sizeof(double)*(n+1));
-    ko_noncol = (double*)malloc(sizeof(double)*(n2+1));
-
-    /* find size_H1 */
-
-    size_H1 = Get_OneD_HS_Col(0, H[0], &tmp, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
-
-    H1 = (double*)malloc(sizeof(double)*size_H1);
-
-    k_op = (int***)malloc(sizeof(int**)*Kspace_grid1);
-    for (i=0;i<Kspace_grid1; i++) {
-      k_op[i] = (int**)malloc(sizeof(int*)*Kspace_grid2);
-      for (j=0;j<Kspace_grid2; j++) {
-	k_op[i][j] = (int*)malloc(sizeof(int)*Kspace_grid3);
-      }
-    }
-
-    for (i=0; i<Kspace_grid1; i++) {
-      for (j=0; j<Kspace_grid2; j++) {
-	for (k=0; k<Kspace_grid3; k++) {
-	  k_op[i][j][k] = -999;
-	}
-      }
-    }
-
-    for (i=0; i<Kspace_grid1; i++) {
-      for (j=0; j<Kspace_grid2; j++) {
-	for (k=0; k<Kspace_grid3; k++) {
-
-	  if ( k_op[i][j][k]==-999 ) {
-
-	    k_inversion(i,j,k,Kspace_grid1,Kspace_grid2,Kspace_grid3,&ii,&ij,&ik);
-
-	    if ( i==ii && j==ij && k==ik ) {
-	      k_op[i][j][k]    = 1;
-	    }
-	    else {
-	      k_op[i][j][k]    = 1;
-	      k_op[ii][ij][ik] = 1;
-	    }
-	  }
-	} /* k */
-      } /* j */
-    } /* i */
-  
-    /* find T_knum */
-
-    T_knum = 0;
-    for (i=0; i<Kspace_grid1; i++) {
-      for (j=0; j<Kspace_grid2; j++) {
-	for (k=0; k<Kspace_grid3; k++) {
-	  if (0<k_op[i][j][k]){
-	    T_knum++;
-	  }
-	}
-      }
-    }
-
-    global_T_knum = T_knum;
-
-    T_KGrids1 = (double*)malloc(sizeof(double)*T_knum);
-    T_KGrids2 = (double*)malloc(sizeof(double)*T_knum);
-    T_KGrids3 = (double*)malloc(sizeof(double)*T_knum);
-    T_k_op    = (int*)malloc(sizeof(int)*T_knum);
-
-    T_k_ID    = (int**)malloc(sizeof(int*)*2);
-    for (i=0; i<2; i++){
-      T_k_ID[i] = (int*)malloc(sizeof(int)*T_knum);
-    }
-
-    EIGEN_Band = (double***)malloc(sizeof(double**)*spinmax);
-    for (i=0; i<spinmax; i++){
-      EIGEN_Band[i] = (double**)malloc(sizeof(double*)*T_knum);
-      for (j=0; j<T_knum; j++){
-	EIGEN_Band[i][j] = (double*)malloc(sizeof(double)*(n2+1));
-	for (k=0; k<(n2+1); k++) EIGEN_Band[i][j][k] = 1.0e+5;
-      }
-    }
-
-    if (CDDF_on==1){
-      S_Band = (dcomplex**)malloc(sizeof(dcomplex*)*(n+1));
-      for (i=0; i<n+1; i++){
-	S_Band[i] = (dcomplex*)malloc(sizeof(dcomplex)*(n+1));
-      }
-    }
-
-    /***********************************************
-      allocation of arrays for the first world 
-      and 
-      make the first level worlds 
-    ***********************************************/
- 
-    NPROCS_ID1 = (int*)malloc(sizeof(int)*numprocs0); 
-    Comm_World1 = (int*)malloc(sizeof(int)*numprocs0); 
-    NPROCS_WD1 = (int*)malloc(sizeof(int)*Num_Comm_World1);
-    Comm_World_StartID1 = (int*)malloc(sizeof(int)*Num_Comm_World1); 
-    MPI_CommWD1 = (MPI_Comm*)malloc(sizeof(MPI_Comm)*Num_Comm_World1);
-
-    Make_Comm_Worlds(mpi_comm_level1, myid0, numprocs0, Num_Comm_World1, &myworld1, MPI_CommWD1, 
-		     NPROCS_ID1, Comm_World1, NPROCS_WD1, Comm_World_StartID1);
-
-    MPI_Comm_size(MPI_CommWD1[myworld1],&numprocs1);
-    MPI_Comm_rank(MPI_CommWD1[myworld1],&myid1);
-
-    /***********************************************
-        allocation of arrays for the second world 
-        and 
-        make the second level worlds 
-    ***********************************************/
-
-    if (T_knum<=numprocs1) Num_Comm_World2 = T_knum;
-    else                   Num_Comm_World2 = numprocs1;
-
-    NPROCS_ID2 = (int*)malloc(sizeof(int)*numprocs1);
-    Comm_World2 = (int*)malloc(sizeof(int)*numprocs1);
-    NPROCS_WD2 = (int*)malloc(sizeof(int)*Num_Comm_World2);
-    Comm_World_StartID2 = (int*)malloc(sizeof(int)*Num_Comm_World2);
-    MPI_CommWD2 = (MPI_Comm*)malloc(sizeof(MPI_Comm)*Num_Comm_World2);
-
-    Make_Comm_Worlds(MPI_CommWD1[myworld1], myid1, numprocs1, Num_Comm_World2, 
-		     &myworld2, MPI_CommWD2, NPROCS_ID2, Comm_World2, 
-		     NPROCS_WD2, Comm_World_StartID2);
-
-    MPI_Comm_size(MPI_CommWD2[myworld2],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2[myworld2],&myid2);
-
-    double av_num;
-    int ke,ks,n3;
-
-    n3 = n2;
-
-    av_num = (double)n3/(double)numprocs2;
-    ke = (int)(av_num*(double)(myid2+1));
-    ks = (int)(av_num*(double)myid2) + 1;
-    if (myid1==0)             ks = 1;
-    if (myid1==(numprocs2-1)) ke = n3;
-    k = ke - ks + 2;
-
-    EVec1_Cx = (dcomplex**)malloc(sizeof(dcomplex*)*spinmax);
-    for (spin=0; spin<spinmax; spin++){
-      EVec1_Cx[spin] = (dcomplex*)malloc(sizeof(dcomplex)*k*n3);
-    }
-    size_EVec1_Cx = spinmax*k*n3; 
-
-    /****************************************************
-          setting for BLACS in the matrix size of n
-    ****************************************************/
-
-    np_cols = (int)(sqrt((float)numprocs2));
-    do{
-      if((numprocs2%np_cols)==0) break;
-      np_cols--;
-    } while (np_cols>=2);
-    np_rows = numprocs2/np_cols;
-
-    nblk_m = NBLK;
-    while((nblk_m*np_rows>n || nblk_m*np_cols>n) && (nblk_m > 1)){
-      nblk_m /= 2;
-    }
-    if(nblk_m<1) nblk_m = 1;
-
-    MPI_Allreduce(&nblk_m,&nblk,1,MPI_INT,MPI_MIN,mpi_comm_level1);
-
-    my_prow = myid2/np_cols;
-    my_pcol = myid2%np_cols;
-
-    na_rows = numroc_(&n, &nblk, &my_prow, &ZERO, &np_rows);
-    na_cols = numroc_(&n, &nblk, &my_pcol, &ZERO, &np_cols );
-
-    bhandle2 = Csys2blacs_handle(MPI_CommWD2[myworld2]);
-    ictxt2 = bhandle2;
-    Cblacs_gridinit(&ictxt2, "Row", np_rows, np_cols);
-	
-    Ss_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-    Hs_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-
-    MPI_Allreduce(&na_rows,&na_rows_max,1,MPI_INT,MPI_MAX,MPI_CommWD2[myworld2]);
-    MPI_Allreduce(&na_cols,&na_cols_max,1,MPI_INT,MPI_MAX,MPI_CommWD2[myworld2]);
-    Cs_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows_max*na_cols_max);
-
-    Hs11_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-    Hs12_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-    Hs22_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows*na_cols);
-
-    descinit_(descS, &n, &n, &nblk, &nblk, &ZERO, &ZERO, &ictxt2, &na_rows, &info);
-    descinit_(descH, &n, &n, &nblk, &nblk, &ZERO, &ZERO, &ictxt2, &na_rows, &info);
-    descinit_(descC, &n, &n, &nblk, &nblk, &ZERO, &ZERO, &ictxt2, &na_rows, &info);
-
-    /****************************************************
-          setting for BLACS in the matrix size of n2
-    ****************************************************/
-
-    int nblk_m2;
-
-    np_cols2 = (int)(sqrt((float)numprocs2));
-    do{
-      if((numprocs2%np_cols2)==0) break;
-      np_cols2--;
-    } while (np_cols2>=2);
-    np_rows2 = numprocs2/np_cols2;
-
-    nblk_m2 = NBLK;
-    while((nblk_m2*np_rows2>n2 || nblk_m2*np_cols2>n2) && (nblk_m2 > 1)){
-      nblk_m2 /= 2;
-    }
-    if(nblk_m2<1) nblk_m2 = 1;
-
-    MPI_Allreduce(&nblk_m2,&nblk2,1,MPI_INT,MPI_MIN,mpi_comm_level1);
-
-    my_prow2 = myid2/np_cols2;
-    my_pcol2 = myid2%np_cols2;
-
-    na_rows2 = numroc_(&n2, &nblk2, &my_prow2, &ZERO, &np_rows2 );
-    na_cols2 = numroc_(&n2, &nblk2, &my_pcol2, &ZERO, &np_cols2 );
-
-    bhandle1_2 = Csys2blacs_handle(MPI_CommWD2[myworld2]);
-    ictxt1_2 = bhandle1_2;
-
-    Cblacs_gridinit(&ictxt1_2, "Row", np_rows2, np_cols2);
-    Hs2_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows2*na_cols2);
-    Ss2_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows2*na_cols2);
-
-    MPI_Allreduce(&na_rows2,&na_rows_max2,1,MPI_INT,MPI_MAX,MPI_CommWD2[myworld2]);
-    MPI_Allreduce(&na_cols2,&na_cols_max2,1,MPI_INT,MPI_MAX,MPI_CommWD2[myworld2]);
-    Cs2_Cx = (dcomplex*)malloc(sizeof(dcomplex)*na_rows_max2*na_cols_max2);
-
-    descinit_(descH2, &n2,  &n2,  &nblk2,  &nblk2,  &ZERO, &ZERO, &ictxt1_2, &na_rows2,  &info);
-    descinit_(descC2, &n2,  &n2,  &nblk2,  &nblk2,  &ZERO, &ZERO, &ictxt1_2, &na_rows2,  &info);
-    descinit_(descS2, &n2,  &n2,  &nblk2,  &nblk2,  &ZERO, &ZERO, &ictxt1_2, &na_rows2,  &info);
+    allocate_band_matrices(MPI_CommWD2[myworld2], numprocs2, myid2, 1);
 
     /* for generalized Bloch theorem */
     if (GB_switch){
@@ -3730,53 +3397,8 @@ void Allocate_Free_Band_NonCol(int todo_flag)
       n += Spe_Total_CNO[wanA];
     }
 
-    free(is2);
-    free(ie2);
+    release_band_mesh(BAND_NONCOLLINEAR, spinmax);
 
-    free(MP);
-    free(order_GA);
-    free(My_NZeros);
-    free(SP_NZeros);
-    free(SP_Atoms);
-
-    free(ko);
-    free(koS);
-    free(ko_noncol);
-
-    free(H1);
-
-    for (i=0;i<Kspace_grid1; i++) {
-      for (j=0;j<Kspace_grid2; j++) {
-	free(k_op[i][j]);
-      }
-      free(k_op[i]);
-    }
-    free(k_op);
-
-    free(T_KGrids1);
-    free(T_KGrids2);
-    free(T_KGrids3);
-    free(T_k_op);
-
-    for (i=0; i<2; i++){
-      free(T_k_ID[i]);
-    }
-    free(T_k_ID);
-
-    for (i=0; i<spinmax; i++){
-      for (j=0; j<T_knum; j++){
-	free(EIGEN_Band[i][j]);
-      }
-      free(EIGEN_Band[i]);
-    }
-    free(EIGEN_Band);
-
-    if (CDDF_on==1){
-      for (i=0; i<n+1; i++){
-	free(S_Band[i]);
-      }
-      free(S_Band);
-    }
 
     /* ***************************************************
           setting for BLACS in the matrix size of n
@@ -3803,39 +3425,7 @@ void Allocate_Free_Band_NonCol(int todo_flag)
     if (bhandle2 != bhandle1_2) Cfree_blacs_system_handle(bhandle1_2);
     Cblacs_gridexit(ictxt1_2);
 
-    /***********************************************
-        freeing of arrays for the second world 
-        and 
-        make the second level worlds 
-    ***********************************************/
-
-    for (spin=0; spin<spinmax; spin++){
-      free(EVec1_Cx[spin]);
-    }
-    free(EVec1_Cx);
-
-    MPI_Comm_size(MPI_CommWD1[myworld1],&numprocs1);
-    if ( Num_Comm_World2<=numprocs1 ) MPI_Comm_free(&MPI_CommWD2[myworld2]);
-
-    free(MPI_CommWD2);
-    free(Comm_World_StartID2);
-    free(NPROCS_WD2);
-    free(Comm_World2);
-    free(NPROCS_ID2);
-
-    /***********************************************
-      freeing of arrays for the first world 
-      and 
-      make the first level worlds 
-    ***********************************************/
-
-    if ( Num_Comm_World2<=numprocs1 ) MPI_Comm_free(&MPI_CommWD1[myworld1]);
-
-    free(MPI_CommWD1);
-    free(Comm_World_StartID1);
-    free(NPROCS_WD1);
-    free(Comm_World1);
-    free(NPROCS_ID1);
+    release_band_groups(numprocs0, spinmax);
 
     /* for generalized Bloch theorem */
     if (GB_switch){

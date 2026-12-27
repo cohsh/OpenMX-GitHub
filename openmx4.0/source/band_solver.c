@@ -1,5 +1,6 @@
 /* Distributed complex eigensystems for band calculations. */
 #include <math.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -190,6 +191,121 @@ void band_unpack_vectors(dcomplex *dest, const dcomplex *packed, int n, int stat
   copy_columns(dest, n, packed, states, n, states);
 }
 
+/* Convert a block-cyclic matrix to the contiguous local state interval
+   consumed by the density routines. One process owns the full matrix and
+   needs no index or communication buffers. */
+static int band_global_index(int local, int block, int coordinate, int ranks)
+{
+  return ((local/block)*ranks + coordinate)*block + local%block + 1;
+}
+
+void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int states,
+                                 const int *lo, const int *hi, const dcomplex *src,
+                                 dcomplex *dst, int firsttime)
+{
+  int size, rank, row, col, rows, cols;
+  MPI_Comm_size(comm, &size);
+  if (size==1){
+    band_pack_vectors(dst, src, order, states);
+    return;
+  }
+  MPI_Comm_rank(comm, &rank);
+  MPI_Comm_rank(grid->rows, &row);
+  MPI_Comm_rank(grid->cols, &col);
+  MPI_Comm_size(grid->rows, &rows);
+  MPI_Comm_size(grid->cols, &cols);
+
+  /* A row belongs to at most one destination. The intervals are ordered
+     and may be empty at the end when fewer states than ranks are needed. */
+  int *counts = calloc((size_t)size*2, sizeof(*counts));
+  if (!counts){
+    fprintf(stderr, "Cannot allocate band vector counts.\n");
+    MPI_Abort(comm, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  int *send = counts, *recv = counts+size;
+  int owner = 0;
+  for (int i=0; i<grid->local_rows; i++){
+    int ig = band_global_index(i, grid->block, row, rows);
+    if (ig>states) break;
+    while (owner<size && ig>hi[owner]) owner++;
+    if (owner==size || ig<lo[owner] || send[owner]>INT_MAX/2-grid->local_cols){
+      fprintf(stderr, "Invalid band vector partition or MPI count.\n");
+      MPI_Abort(comm, EXIT_FAILURE);
+      exit(EXIT_FAILURE);
+    }
+    send[owner] += grid->local_cols;
+  }
+  MPI_Alltoall(send, 1, MPI_INT, recv, 1, MPI_INT, comm);
+
+  int ns = 1, nr = 1;
+  for (int p=0; p<size; p++){
+    if (ns<send[p]) ns = send[p];
+    if (nr<recv[p]) nr = recv[p];
+  }
+  size_t length = 2*((size_t)ns+nr);
+  int *indices = malloc(length*sizeof(*indices));
+  double *values = malloc(length*sizeof(*values));
+  if (!indices || !values){
+    fprintf(stderr, "Cannot allocate band vector buffers.\n");
+    MPI_Abort(comm, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  int *incoming = indices+2*ns;
+  double *received = values+2*ns;
+  if (firsttime && memoryusage_fileout){
+    PrintMemory("Band vector counts", 2*(size_t)size*sizeof(*counts), NULL);
+    PrintMemory("Band vector indices", length*sizeof(*indices), NULL);
+    PrintMemory("Band vector entries", length*sizeof(*values), NULL);
+  }
+
+  for (int step=0; step<size; step++){
+    int to = (rank+step)%size;
+    int from = (rank-step+size)%size;
+    int k = 0;
+    for (int i=0; i<grid->local_rows; i++){
+      int ig = band_global_index(i, grid->block, row, rows);
+      if (ig<lo[to] || ig>hi[to]) continue;
+      for (int j=0; j<grid->local_cols; j++){
+        const dcomplex value = src[(size_t)j*grid->local_rows+i];
+        indices[k] = ig;
+        values[k++] = value.r;
+        indices[k] = band_global_index(j, grid->block, col, cols);
+        values[k++] = value.i;
+      }
+    }
+    MPI_Sendrecv(indices, k, MPI_INT, to, 999, incoming, 2*recv[from], MPI_INT,
+                 from, 999, comm, MPI_STATUS_IGNORE);
+    MPI_Sendrecv(values, k, MPI_DOUBLE, to, 999, received, 2*recv[from], MPI_DOUBLE,
+                 from, 999, comm, MPI_STATUS_IGNORE);
+    for (k=0; k<2*recv[from]; k+=2){
+      size_t index = (size_t)(incoming[k+1]-1)*(hi[rank]-lo[rank]+1) + (incoming[k]-lo[rank]);
+      dst[index] = (dcomplex){received[k], received[k+1]};
+    }
+  }
+
+  free(indices);
+  free(values);
+  free(counts);
+}
+
+
+/* Preserve the state partition used by the density and energy matrices. */
+void band_partition(int states, int ranks, int *lo, int *hi)
+{
+  double width = (double)states/ranks;
+  for (int p=0; p<ranks; p++){
+    if (ranks>states){
+      lo[p] = p<states ? p+1 : 1;
+      hi[p] = p<states ? p+1 : 0;
+    }
+    else {
+      lo[p] = (int)(width*p)+1;
+      hi[p] = p+1==ranks ? states : (int)(width*(p+1));
+    }
+  }
+}
+
 /* Normalize overlap columns in their block-cyclic distribution. The
    collinear path historically corrects only negative eigenvalues. */
 void band_overlap_basis(int n, dcomplex *vectors, double *values,
@@ -203,7 +319,7 @@ void band_overlap_basis(int n, dcomplex *vectors, double *values,
     values[i] = 1.0/sqrt(values[i]);
   }
   for (int j=0; j<na_cols; j++){
-    int global = (np_cols*(j/nblk)+my_pcol)*nblk + j%nblk + 1;
+    int global = band_global_index(j, nblk, my_pcol, np_cols);
     for (int i=0; i<na_rows; i++){
       size_t idx = (size_t)j*na_rows+i;
       vectors[idx].r *= values[global];
@@ -236,4 +352,175 @@ void band_back_transform(int n, int states, dcomplex *vectors, dcomplex *x,
                          dcomplex *result, int *cv, int *sx, int *rh)
 {
   band_product('T', 'T', states, n, vectors, cv, x, sx, result, rh);
+}
+
+/* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col.
+   A negative local index denotes a block owned by another process. */
+static inline int local_orbital(int index, int processes, int coordinate)
+{
+  int block = index/nblk;
+  if (block%processes!=coordinate) return -1;
+  return (block/processes)*nblk + index%nblk;
+}
+
+void band_build(const int *offset, const int *atoms, double k1, double k2, double k3,
+                const BandBlock *blocks, int count)
+{
+  size_t bytes = (size_t)na_rows*na_cols*sizeof(dcomplex);
+  for (int m=0; m<count; m++){
+    if (!blocks[m].imaginary) memset(blocks[m].matrix, 0, bytes);
+  }
+  size_t pos = 0;
+  for (int index=1; index<=atomnum; index++){
+    int a = atoms[index];
+    int rows = Spe_Total_CNO[WhatSpecies[a]];
+    for (int h=0; h<=FNAN[a]; h++){
+      int b = natn[a][h];
+      int cols = Spe_Total_CNO[WhatSpecies[b]];
+      int cell = ncn[a][h];
+      double phase = k1*atv_ijk[cell][1] + k2*atv_ijk[cell][2] + k3*atv_ijk[cell][3];
+      double sine = sin(2.0*PI*phase), cosine = cos(2.0*PI*phase);
+      for (int i=0; i<rows; i++, pos+=cols){
+        int row = local_orbital(offset[a]-1+i, np_rows, my_prow);
+        if (row<0) continue;
+        for (int j=0; j<cols; j++){
+          int col = local_orbital(offset[b]-1+j, np_cols, my_pcol);
+          if (col<0) continue;
+          size_t ix = (size_t)col*na_rows+row;
+          for (int m=0; m<count; m++){
+            dcomplex *element = blocks[m].matrix + ix;
+            double value = blocks[m].values[pos+j];
+            if (blocks[m].imaginary){
+              element->r -= value*sine;
+              element->i += value*cosine;
+            }
+            else {
+              element->r += value*cosine;
+              element->i += value*sine;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/* Use the same contiguous k-point allocation for both spin treatments.
+   With more ranks than points the caller has already split the groups. */
+int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
+                    int *owners, int *first, int *local)
+{
+  int ranks, rank, maximum;
+  MPI_Comm_rank(spins, &rank);
+  MPI_Comm_size(spins, &ranks);
+  if (ranks<total){
+    int begin = 0;
+    for (int r=0; r<ranks; r++){
+      int end = (int)(((int64_t)(r+1)*total)/ranks);
+      for (int k=begin; k<end; k++) owners[k] = r;
+      if (r==rank){
+        *first = begin;
+        *local = end-begin;
+      }
+      begin = end;
+    }
+  }
+  else {
+    *first = group;
+    *local = 1;
+    memcpy(owners, roots, (size_t)total*sizeof(*owners));
+  }
+  MPI_Allreduce(local, &maximum, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
+  return maximum;
+}
+
+double band_window(double energy)
+{
+  const double *range = CWF_disentangling_Erange;
+  if (CWF_WindowF_switch==0)
+    return weight_CWF2(energy, ChemP, range[1], range[2], range[0], range[3]);
+
+  double b0 = 1.0/CWF_disentangling_smearing_kBT0;
+  double b1 = 1.0/CWF_disentangling_smearing_kBT1;
+  double e0 = range[0]+ChemP, e1 = range[1]+ChemP;
+  return (1.0/(exp(b0*(e0-energy))+1.0))*(1.0/(exp(b1*(energy-e1))+1.0))
+        +CWF_disentangling_smearing_bound;
+}
+
+/* Regular meshes use half-step offsets. Gamma-centered grids follow
+   the original implementation by N. Yamaguchi. */
+static double mesh_axis(int i, int count, double shift)
+{
+  if (count==1) return 0.0;
+  if (way_of_kpoint!=3){
+    double regular = -0.5+(2.0*i+1.0)/(2.0*count);
+    return way_of_kpoint==1 ? regular+shift : regular;
+  }
+  return (double)i/count+shift;
+}
+
+int band_mesh(enum BandSpin spin, int ni, int nj, int nk, int ***map,
+              int *weights, double **axis, double *sum)
+{
+  int count = 0;
+  /* A scalar multiplicity cannot reconstruct the spinor density at
+     symmetry-related points. Use the full Monkhorst-Pack mesh there. */
+  if (way_of_kpoint==2 && spin==BAND_COLLINEAR){
+    /* Explicit special points are generated by Input_std. */
+    count = num_non_eq_kpt;
+    if (weights){
+      for (int p=0; p<count; p++){
+        axis[0][p] = NE_KGrids1[p];
+        axis[1][p] = NE_KGrids2[p];
+        axis[2][p] = NE_KGrids3[p];
+        weights[p] = NE_T_k_op[p];
+      }
+    }
+  }
+  else {
+    const int dims[] = {ni,nj,nk};
+    const double shifts[] = {Shift_K_Point,-Shift_K_Point,2.0*Shift_K_Point};
+    for (int i=0; i<ni; i++){
+      for (int j=0; j<nj; j++){
+        for (int k=0; k<nk; k++){
+          int weight = 1;
+          if (spin==BAND_COLLINEAR){
+            int a, b, c;
+            if (way_of_kpoint==1) k_inversion(i,j,k,ni,nj,nk,&a,&b,&c);
+            else {
+              a = i ? ni-i : 0;
+              b = j ? nj-j : 0;
+              c = k ? nk-k : 0;
+            }
+            /* Keep the first of each inversion pair and each fixed point. */
+            if (i!=a) weight = i<a ? 2 : 0;
+            else if (j!=b) weight = j<b ? 2 : 0;
+            else if (k!=c) weight = k<c ? 2 : 0;
+          }
+          map[i][j][k] = weight;
+          if (!weight) continue;
+          if (weights){
+            axis[0][count] = mesh_axis(i, ni, shifts[0]);
+            axis[1][count] = mesh_axis(j, nj, shifts[1]);
+            axis[2][count] = mesh_axis(k, nk, shifts[2]);
+            weights[count] = weight;
+          }
+          count++;
+        }
+      }
+    }
+    if (weights && MYID_MPI_COMM_WORLD==Host_ID && level_stdout>0){
+      for (int d=0; d<3; d++){
+        printf(" KGrids%d: ", d+1);
+        for (int i=0; i<dims[d]; i++) printf("%9.5f ", mesh_axis(i, dims[d], shifts[d]));
+        printf("\n");
+      }
+      fflush(stdout);
+    }
+  }
+  if (sum){
+    *sum = 0.0;
+    for (int p=0; p<count; p++) *sum += weights[p];
+  }
+  return count;
 }
