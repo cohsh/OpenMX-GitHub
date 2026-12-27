@@ -10,835 +10,224 @@
 
 ***********************************************************************/
 
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
-#include <string.h>
 #include "openmx_common.h"
-#include "mpi.h"
-
-
-static void Inverse(int n, double **a, double **ia);
-
-
-
+#include "pulay.h"
+#include "mixing_weight.h"
+#include "mixing_block.h"
 
 void DIIS_Mixing_DM(int SCF_iter, double ******ResidualDM, double ******iResidualDM)
 {
-  static int firsttime=1;
-  int spin,Mc_AN,Gc_AN,wan1,TNO1,h_AN,Gh_AN;
-  int wan2,TNO2,i,j,k,NumMix,NumSlide;
-  int SCFi,SCFj,tno1,tno0,Cwan,Hwan; 
-  int pSCF_iter,size_OptRDM,size_iOptRDM;
-  int SpinP_num,flag_nan;
-  double *alden;
-  double **A,My_A;
-  double **IA;
-  double Av_dia,IAv_dia,tmp0;
-  double OptNorm_RDM,My_OptNorm_RDM;
-  double dum1,dum2,bunsi,bunbo,sum,coef_OptRDM;
-  double *****OptRDM;
-  double *****iOptRDM;
-  int numprocs,myid;
-  char nanchar[300];
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  SpinP_num = SpinP_switch;
-
-  /****************************************************
-    allocation of arrays:
-
-    double alden[List_YOUSO[16]];
-    double A[List_YOUSO[16]][List_YOUSO[16]];
-    double IA[List_YOUSO[16]][List_YOUSO[16]];
-    double OptRDM[SpinP_num+1]
-                        [Matomnum+1]
-                        [FNAN[Gc_AN]+1]
-                        [Spe_Total_NO[Cwan]]
-                        [Spe_Total_NO[Hwan]];
-  ****************************************************/
-
-  alden = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-
-  A = (double**)malloc(sizeof(double*)*List_YOUSO[16]);
-  for (i=0; i<List_YOUSO[16]; i++){
-    A[i] = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-  }
-
-  IA = (double**)malloc(sizeof(double*)*List_YOUSO[16]);
-  for (i=0; i<List_YOUSO[16]; i++){
-    IA[i] = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-  }
-
-  /* OptRDM */
-
-  size_OptRDM = 0;
-  OptRDM = (double*****)malloc(sizeof(double****)*(SpinP_num+1));
-  for (k=0; k<=SpinP_num; k++){
-    OptRDM[k] = (double****)malloc(sizeof(double***)*(atomnum+1)); 
-    FNAN[0] = 0;
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        tno0 = 1;
-      }
-      else{
-        Gc_AN = M2G[Mc_AN];
-        Cwan = WhatSpecies[Gc_AN];
-        tno0 = Spe_Total_NO[Cwan];  
-      }    
-
-      OptRDM[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno1 = 1;  
-        }
-        else{
-          Gh_AN = natn[Gc_AN][h_AN];
-          Hwan = WhatSpecies[Gh_AN];
-          tno1 = Spe_Total_NO[Hwan];
-        } 
-
-        OptRDM[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-        for (i=0; i<tno0; i++){
-          OptRDM[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1); 
-        }
-        size_OptRDM += tno0*tno1;
-      }
-    }
-  }
-
-  /* iOptRDM */
-
-  if (SpinP_switch==3 && ( SO_switch==1
-                        || Hub_U_switch==1
-                        || 1<=Constraint_NCS_switch
-                        || Zeeman_NCS_switch==1
-                        || Zeeman_NCO_switch==1 )){ 
-
-    size_iOptRDM = 0;
-    iOptRDM = (double*****)malloc(sizeof(double****)*2);
-    for (k=0; k<2; k++){
-      iOptRDM[k] = (double****)malloc(sizeof(double***)*(atomnum+1)); 
-      FNAN[0] = 0;
-
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	iOptRDM[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  iOptRDM[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-	  for (i=0; i<tno0; i++){
-	    iOptRDM[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1); 
-	  }
-	  size_iOptRDM += tno0*tno1;
-	}
-      }
-    }
-  }
-
-  /****************************************************
-     start calc.
-  ****************************************************/
- 
-  if (SCF_iter==1){
-    /* memory calc. done, only 1st iteration */
-    if (firsttime) {
-      PrintMemory("DIIS_Mixing_DM: OptRDM",sizeof(double)*size_OptRDM,NULL);
-      if (SpinP_switch==3 && ( SO_switch==1 
-                            || Hub_U_switch==1
-                            || 1<=Constraint_NCS_switch
-                            || Zeeman_NCS_switch==1
-                            || Zeeman_NCO_switch==1 )){ 
-        PrintMemory("DIIS_Mixing_DM: iOptRDM",sizeof(double)*size_iOptRDM,NULL);
-      }
-      firsttime=0;
-    }
-
-    Simple_Mixing_DM(0,1.00,DM[0],DM[1],DM[2],iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
-  } 
-
-  else if (SCF_iter==2){
-
-    for (spin=0; spin<=SpinP_num; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        Gc_AN = M2G[Mc_AN];
-	wan1 = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[wan1];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wan2 = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[wan2];
-
-	  for (i=0; i<TNO1; i++){
-	    for (j=0; j<TNO2; j++){
-	      ResidualDM[2][spin][Mc_AN][h_AN][i][j] =
- 		      DM[0][spin][Mc_AN][h_AN][i][j]
-                     -DM[1][spin][Mc_AN][h_AN][i][j];
-	    }
-	  }
-
-          if (SpinP_switch==3
-              &&
-             ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1 )
-              && spin<2){ 
-
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-	        iResidualDM[2][spin][Mc_AN][h_AN][i][j] =
- 		        iDM[0][spin][Mc_AN][h_AN][i][j]
-                       -iDM[1][spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }        
-
-	}
-      }
-    }
-
-    for (spin=0; spin<=SpinP_num; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        Gc_AN = M2G[Mc_AN];
-	wan1 = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[wan1];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wan2 = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[wan2];
-
-	  for (i=0; i<TNO1; i++){
-	    for (j=0; j<TNO2; j++){
-	      DM[2][spin][Mc_AN][h_AN][i][j] = DM[1][spin][Mc_AN][h_AN][i][j];
-	    }
-	  }
-
-          if (SpinP_switch==3
-            && ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-            && spin<2){ 
-
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-	        iDM[2][spin][Mc_AN][h_AN][i][j] = iDM[1][spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-	}
-      }
-    }
-
-    Simple_Mixing_DM(0,Mixing_weight,DM[0],DM[1],DM[2],
-		     iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
-
-  } 
-  else {
-
-    /****************************************************
-                        Calc of RDM1
-    ****************************************************/
-
-    for (spin=0; spin<=SpinP_num; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        Gc_AN = M2G[Mc_AN];
-	wan1 = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[wan1];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wan2 = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[wan2];
-
-	  for (i=0; i<TNO1; i++){
-	    for (j=0; j<TNO2; j++){
-	      ResidualDM[1][spin][Mc_AN][h_AN][i][j] =
-		      DM[0][spin][Mc_AN][h_AN][i][j] - DM[1][spin][Mc_AN][h_AN][i][j];
-	    }
-	  }
-
-          if (SpinP_switch==3
-             && ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-             && spin<2){ 
-	
-            for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-	        iResidualDM[1][spin][Mc_AN][h_AN][i][j] =
-		        iDM[0][spin][Mc_AN][h_AN][i][j] - iDM[1][spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-	}
-      }
-    }
-
-    if ((SCF_iter-1)<Num_Mixing_pDM){
-      NumMix   = SCF_iter - 1;
-      NumSlide = NumMix + 1;
-    }
-    else{
-      NumMix   = Num_Mixing_pDM;
-      NumSlide = NumMix;
-    }
-
-    /****************************************************
-                        alpha from RDM
-    ****************************************************/
-
-    for (SCFi=1; SCFi<=NumMix; SCFi++){
-      for (SCFj=SCFi; SCFj<=NumMix; SCFj++){
-
-        My_A = 0.0;
-
-#pragma omp parallel for reduction(+:My_A) private(spin, Mc_AN, Gc_AN, wan1, TNO1, h_AN, Gh_AN, wan2, TNO2, i, j, dum1, dum2) if(SpinP_num > 1) schedule(static,1)
-        for (spin=0; spin<=SpinP_num; spin++){
-          for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-            Gc_AN = M2G[Mc_AN];
-	    wan1 = WhatSpecies[Gc_AN];
-	    TNO1 = Spe_Total_CNO[wan1];
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      wan2 = WhatSpecies[Gh_AN];
-	      TNO2 = Spe_Total_CNO[wan2];
-
-              for (i=0; i<TNO1; i++){
-                for (j=0; j<TNO2; j++){
-                  dum1 = ResidualDM[SCFi][spin][Mc_AN][h_AN][i][j];
-                  dum2 = ResidualDM[SCFj][spin][Mc_AN][h_AN][i][j];
-                  My_A += dum1*dum2;
-                }
-              }
-
-              if (SpinP_switch==3
-                  &&
-                 ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-                  && spin<2){
- 
-                for (i=0; i<TNO1; i++){
-                  for (j=0; j<TNO2; j++){
-                    dum1 = iResidualDM[SCFi][spin][Mc_AN][h_AN][i][j];
-                    dum2 = iResidualDM[SCFj][spin][Mc_AN][h_AN][i][j];
-                    My_A += dum1*dum2;
-                  }
-                }
-	      }
-
-            }
-          }
-	}
-
-        /* MPI My_A */
-
-        MPI_Allreduce(&My_A, &A[SCFi-1][SCFj-1], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-        A[SCFj-1][SCFi-1] = A[SCFi-1][SCFj-1];
-      }
-    }
-
-    Av_dia = A[0][0];
-    NormRD[0] = A[0][0];
-
-    for (SCFi=1; SCFi<=NumMix; SCFi++){
-      A[SCFi-1][NumMix] = -1.0;
-      A[NumMix][SCFi-1] = -1.0;
-    }
-    A[NumMix][NumMix] = 0.0;
-
-#pragma forceinline
-    Inverse(NumMix,A,IA);
-    for (SCFi=1; SCFi<=NumMix; SCFi++){
-      alden[SCFi] = -IA[SCFi-1][NumMix];
-
-      /*
-      printf("AP Alpha_%i=%15.12f\n",SCFi,alden[SCFi]);
-      */
-    }
-
-    /*
-    printf("Lambda=%15.12f\n",-IA[NumMix][NumMix]);
-    */
-
-    /*************************************
-      check "nan", "NaN", "inf" or "Inf"
-    *************************************/
-
-    flag_nan = 0;
-    for (SCFi=1; SCFi<=NumMix; SCFi++){
-
-      sprintf(nanchar,"%8.4f",alden[SCFi]);
-      if (strstr(nanchar,"nan")!=NULL || strstr(nanchar,"NaN")!=NULL 
-       || strstr(nanchar,"inf")!=NULL || strstr(nanchar,"Inf")!=NULL){
-
-        flag_nan = 1;
-      }
-    }
-
-    if (flag_nan==1){
-      for (SCFi=1; SCFi<=NumMix; SCFi++){
-        alden[SCFi] = 0.0;
-      }
-      alden[1] = 0.1;
-      alden[2] = 0.9;
-    }
-
-    /****************************************************
-              Calculate optimized residual DM 
-    ****************************************************/
-
-    My_OptNorm_RDM = 0.0;
-
-    for (spin=0; spin<=SpinP_num; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        Gc_AN = M2G[Mc_AN];
-	wan1 = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[wan1];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wan2 = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[wan2];
-
-	  for (i=0; i<TNO1; i++){
-	    for (j=0; j<TNO2; j++){
-
-              /* Pulay mixing */
-
-              sum = 0.0;
-	      for (pSCF_iter=1; pSCF_iter<=NumMix; pSCF_iter++){
-		sum += alden[pSCF_iter]*ResidualDM[pSCF_iter][spin][Mc_AN][h_AN][i][j];
-	      }
-
-              OptRDM[spin][Mc_AN][h_AN][i][j] = sum;
-              My_OptNorm_RDM += sum*sum;
-
-	    }
-	  }
-
-          if (SpinP_switch==3
-             &&
-            ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-             &&
-             spin<2){
- 
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-
-		/* Pulay mixing */
-
-		sum = 0.0;
-		for (pSCF_iter=1; pSCF_iter<=NumMix; pSCF_iter++){
-		  sum += alden[pSCF_iter]*iResidualDM[pSCF_iter][spin][Mc_AN][h_AN][i][j];
-		}
-
-		iOptRDM[spin][Mc_AN][h_AN][i][j] = sum;
-		My_OptNorm_RDM += sum*sum;
-
-	      }
-	    }
-	  }
-
-	}
-      }
-    }
-
-    /* MPI My_OptNorm_RDM */
-    MPI_Allreduce(&My_OptNorm_RDM, &OptNorm_RDM, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-    /*
-    printf("OptNorm_RDM=%18.12f\n",OptNorm_RDM);
-    */
-
-    if (1.0e-1<=NormRD[0])
-      coef_OptRDM = 0.5;
-    else if (1.0e-2<=NormRD[0] && NormRD[0]<1.0e-1)
-      coef_OptRDM = 0.6;
-    else if (1.0e-3<=NormRD[0] && NormRD[0]<1.0e-2)
-      coef_OptRDM = 0.7;
-    else if (1.0e-4<=NormRD[0] && NormRD[0]<1.0e-3)
-      coef_OptRDM = 0.8;
-    else
-      coef_OptRDM = 1.0;
-
-    /****************************************************
-                        Mixing of DM 
-    ****************************************************/
-
-    for (spin=0; spin<=SpinP_num; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        Gc_AN = M2G[Mc_AN];
-	wan1 = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[wan1];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wan2 = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[wan2];
-
-	  for (i=0; i<TNO1; i++){
-	    for (j=0; j<TNO2; j++){
-
-              /* Pulay mixing */
-
-              sum = 0.0;
-	      for (pSCF_iter=1; pSCF_iter<=NumMix; pSCF_iter++){
-		sum += alden[pSCF_iter]*DM[pSCF_iter][spin][Mc_AN][h_AN][i][j];
-	      }
-
-              /* Correction by optimized RDM */
-
-              DM[0][spin][Mc_AN][h_AN][i][j] = sum + coef_OptRDM*OptRDM[spin][Mc_AN][h_AN][i][j]; 
-	    }
-	  }
-
-          if (SpinP_switch==3
-            &&
-           ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-            && spin<2){ 
-
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-
-		/* Pulay mixing */
-
-		sum = 0.0;
-		for (pSCF_iter=1; pSCF_iter<=NumMix; pSCF_iter++){
-		  sum += alden[pSCF_iter]*iDM[pSCF_iter][spin][Mc_AN][h_AN][i][j];
-		}
-
-		/* Correction by optimized RDM */
-
-		iDM[0][spin][Mc_AN][h_AN][i][j] = sum + coef_OptRDM*iOptRDM[spin][Mc_AN][h_AN][i][j]; 
-	      }
-	    }
-	  }
-
-	}
-      }
-    }
-
-    /****************************************************
-                         Shift of DM
-    ****************************************************/
-
-    for (pSCF_iter=NumSlide; 0<pSCF_iter; pSCF_iter--){
-      for (spin=0; spin<=SpinP_num; spin++){
-        for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-          Gc_AN = M2G[Mc_AN];
-	  wan1 = WhatSpecies[Gc_AN]; 
-	  TNO1 = Spe_Total_CNO[wan1];
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    wan2 = WhatSpecies[Gh_AN];          
-	    TNO2 = Spe_Total_CNO[wan2]; 
-
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-		DM[pSCF_iter][spin][Mc_AN][h_AN][i][j]
-                =
-                DM[pSCF_iter-1][spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-
-            if (SpinP_switch==3
-                &&
-               (SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-                && spin<2){
- 
-	      for (i=0; i<TNO1; i++){
-		for (j=0; j<TNO2; j++){
-		  iDM[pSCF_iter][spin][Mc_AN][h_AN][i][j]
-		  =
-		  iDM[pSCF_iter-1][spin][Mc_AN][h_AN][i][j];
-		}
-	      }
-	    }
-
-	  }
-	}
-      }
-    }
-
-    /****************************************************
-                         Shift of RDM
-    ****************************************************/
-
-    for (pSCF_iter=NumSlide; 1<pSCF_iter; pSCF_iter--){
-      for (spin=0; spin<=SpinP_num; spin++){
-        for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-          Gc_AN = M2G[Mc_AN];
-	  wan1 = WhatSpecies[Gc_AN]; 
-	  TNO1 = Spe_Total_CNO[wan1];
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    wan2 = WhatSpecies[Gh_AN];          
-	    TNO2 = Spe_Total_CNO[wan2]; 
-
-	    for (i=0; i<TNO1; i++){
-	      for (j=0; j<TNO2; j++){
-		ResidualDM[pSCF_iter][spin][Mc_AN][h_AN][i][j]
-                =
-                ResidualDM[pSCF_iter-1][spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-
-            if (SpinP_switch==3
-               &&
-               ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-               && spin<2){ 
-	      for (i=0; i<TNO1; i++){
-		for (j=0; j<TNO2; j++){
-		  iResidualDM[pSCF_iter][spin][Mc_AN][h_AN][i][j]
-		  =
-		  iResidualDM[pSCF_iter-1][spin][Mc_AN][h_AN][i][j];
-		}
-	      }
-	    }
-	  }
-	}
-      }
-    }
-  }
-
-  /****************************************************
-    freeing of arrays:
-
-    double alden[List_YOUSO[16]];
-    double A[List_YOUSO[16]][List_YOUSO[16]];
-    double IA[List_YOUSO[16]][List_YOUSO[16]];
-    double OptRDM[SpinP_num+1]
-                        [Matomnum+1]
-                        [FNAN[Gc_AN]+1]
-                        [Spe_Total_NO[Cwan]]
-                        [Spe_Total_NO[Hwan]];
-  ****************************************************/
-
-  free(alden);
-
-  for (i=0; i<List_YOUSO[16]; i++){
-    free(A[i]);
-  }
-  free(A);
-
-  for (i=0; i<List_YOUSO[16]; i++){
-    free(IA[i]);
-  }
-  free(IA);
-
-  /* OptRDM */
-
-  for (k=0; k<=SpinP_num; k++){
-    FNAN[0] = 0;
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        tno0 = 1;
-      }
-      else{
-        Gc_AN = M2G[Mc_AN];
-        Cwan = WhatSpecies[Gc_AN];
-        tno0 = Spe_Total_NO[Cwan];  
-      }    
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno1 = 1;  
-        }
-        else{
-          Gh_AN = natn[Gc_AN][h_AN];
-          Hwan = WhatSpecies[Gh_AN];
-          tno1 = Spe_Total_NO[Hwan];
-        } 
-
-        for (i=0; i<tno0; i++){
-          free(OptRDM[k][Mc_AN][h_AN][i]);
-        }
-        free(OptRDM[k][Mc_AN][h_AN]);
-      }
-      free(OptRDM[k][Mc_AN]);
-    }
-    free(OptRDM[k]);
-  }
-  free(OptRDM);
-
-  /* iOptRDM */
-
-  if (SpinP_switch==3 && ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch
-      || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){ 
-
-    for (k=0; k<2; k++){
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(iOptRDM[k][Mc_AN][h_AN][i]);
-	  }
-          free(iOptRDM[k][Mc_AN][h_AN]);
-	}
-        free(iOptRDM[k][Mc_AN]);
-      }
-      free(iOptRDM[k]);
-    }
-    free(iOptRDM);
-  }
-
+  Pulay_Mixing_DM(SCF_iter, ResidualDM, iResidualDM, DM_DIIS);
 }
 
+/* Both element-wise passes use contracted orbitals in the same order. */
+#define FOR_DM_ELEMENT(spins) \
+  for (int s=0; s<(spins); s++) \
+    for (OrbitalBlock block={0}; Next_Orbital_Block(&block, Spe_Total_CNO); ) \
+      for (int i=0; i<block.rows; i++) \
+        for (int j=0; j<block.cols; j++)
 
-
-
-void Inverse(int n, double **a, double **ia)
+/* Store the current residual. On a prediction step, also retain the
+   unmixed density. Only ADIIS maintains a Hamiltonian history here. */
+static void record_residual(int spins, double *****current, double *****previous,
+                            double *****residual, double *****prediction,
+                            int h_history)
 {
-  /****************************************************
-                  LU decomposition
-                      0 to n
-   NOTE:
-   This routine does not consider the reduction of rank
-  ****************************************************/
-
-  int i,j,k;
-  double w;
-  double *x,*y;
-  double **da;
-
-  /***************************************************
-    allocation of arrays: 
-
-     x[List_YOUSO[16]]
-     y[List_YOUSO[16]]
-     da[List_YOUSO[16]][List_YOUSO[16]]
-  ***************************************************/
-
-  x = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-  y = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-
-  da = (double**)malloc(sizeof(double*)*List_YOUSO[16]);
-  for (i=0; i<List_YOUSO[16]; i++){
-    da[i] = (double*)malloc(sizeof(double)*List_YOUSO[16]);
-  }
-
-  /* start calc. */
-
-  if (n==-1){
-    for (i=0; i<List_YOUSO[16]; i++){
-      for (j=0; j<List_YOUSO[16]; j++){
-	a[i][j] = 0.0;
+  int k;
+  FOR_DM_ELEMENT(spins){
+    const int a = block.atom, h = block.neighbor;
+    double value = current[s][a][h][i][j];
+    residual[s][a][h][i][j] = value - previous[s][a][h][i][j];
+    if (prediction) prediction[s][a][h][i][j] = value;
+    if (h_history){
+      for (k=h_history; k>1; k--){
+        HisH1[k][s][a][h][i][j] = HisH1[k-1][s][a][h][i][j];
       }
+      HisH1[1][s][a][h][i][j] = H[s][a][h][i][j];
     }
   }
-  else{
-    for (i=0; i<=n; i++){
-      for (j=0; j<=n; j++){
-	da[i][j] = a[i][j];
+}
+
+/* Local inner products use the contracted orbitals. ADIIS supplies the
+   reference matrices for its differences. DIIS includes the imaginary
+   components of the first two spin channels when applicable. */
+static double dm_product(double *****left, double *****right,
+                         double *****left_ref, double *****right_ref,
+                         double *****imag_left, double *****imag_right)
+{
+  int s, i, j;
+  double sum = 0.0;
+  for (s=0; s<=SpinP_switch; s++){
+    OrbitalBlock block = {0};
+    while (Next_Orbital_Block(&block, Spe_Total_CNO)){
+      const int a = block.atom, h = block.neighbor;
+      for (i=0; i<block.rows; i++){
+        const double *x = left[s][a][h][i], *y = right[s][a][h][i];
+        const double *x0 = left_ref ? left_ref[s][a][h][i] : NULL;
+        const double *y0 = right_ref ? right_ref[s][a][h][i] : NULL;
+        for (j=0; j<block.cols; j++){
+          double u = x0 ? x[j]-x0[j] : x[j];
+          double v = y0 ? y[j]-y0[j] : y[j];
+          sum += u*v;
+        }
+      }
+      if (imag_left && s<2){
+        for (i=0; i<block.rows; i++){
+          const double *x = imag_left[s][a][h][i];
+          const double *y = imag_right[s][a][h][i];
+          for (j=0; j<block.cols; j++) sum += x[j]*y[j];
+        }
       }
     }
+  }
+  return sum;
+}
 
-    /****************************************************
-                     LU factorization
-    ****************************************************/
-
-    for (k=0; k<=n-1; k++){
-      w = 1.0/a[k][k];
-      for (i=k+1; i<=n; i++){
-	a[i][k] = w*a[i][k];
-	for (j=k+1; j<=n; j++){
-	  a[i][j] = a[i][j] - a[i][k]*a[k][j];
-	}
-      }
+/* Pack the upper triangle followed, for ADIIS, by all linear and
+   quadratic ARH terms. Each row is owned by one OpenMP thread. */
+static void collect_products(int m, double ******r, double ******ir,
+                             double *packed, double *arh, size_t count)
+{
+  int i;
+#pragma omp parallel for schedule(static,1) if(m>1)
+  for (i=0; i<m; i++){
+    int j;
+    size_t pos = (size_t)i*(2*(size_t)m+1-i)/2;
+    for (j=i; j<m; j++){
+      packed[pos++] = dm_product(r[i], r[j], NULL, NULL,
+                                 ir ? ir[i] : NULL, ir ? ir[j] : NULL);
     }
-    for (k=0; k<=n; k++){
-
-      /****************************************************
-                             Ly = b
-      ****************************************************/
-
-      for (i=0; i<=n; i++){
-	if (i==k)
-	  y[i] = 1.0;
-	else
-	  y[i] = 0.0;
-	for (j=0; j<=i-1; j++){
-	  y[i] = y[i] - a[i][j]*y[j];
-	}
-      }
-
-      /****************************************************
-                             Ux = y 
-      ****************************************************/
-
-      for (i=n; 0<=i; i--){
-	x[i] = y[i];
-	for (j=n; (i+1)<=j; j--){
-	  x[i] = x[i] - a[i][j]*x[j];
-	}
-	x[i] = x[i]/a[i][i];
-	ia[i][k] = x[i];
-      }
-    }
-
-    for (i=0; i<=n; i++){
-      for (j=0; j<=n; j++){
-	a[i][j] = da[i][j];
+    if (arh){
+      arh[i] = dm_product(DM[i+1], H, DM[1], NULL, NULL, NULL);
+      for (j=0; j<m; j++){
+        arh[m+(size_t)i*m+j] = dm_product(DM[i+1], HisH1[j+1],
+                                          DM[1], HisH1[1], NULL, NULL);
       }
     }
   }
 
-  /***************************************************
-    freeing of arrays: 
-
-     x[List_YOUSO[16]]
-     y[List_YOUSO[16]]
-     da[List_YOUSO[16]][List_YOUSO[16]]
-  ***************************************************/
-
-  free(x);
-  free(y);
-
-  for (i=0; i<List_YOUSO[16]; i++){
-    free(da[i]);
+  /* MPI's count argument is an int. */
+  while (count>0){
+    int block = count>INT_MAX ? INT_MAX : (int)count;
+    MPI_Allreduce(MPI_IN_PLACE, packed, block, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+    packed += block;
+    count -= block;
   }
-  free(da);
+}
 
+/* Finish both sums before overwriting the history of this element.
+   A GR prediction occupies index zero and is never shifted into R[1]. */
+static void update_density(int spins, double ******density, double ******residual,
+                           double *****prediction, int m, int slide,
+                           const double *density_weights,
+                           const double *residual_weights, double correction)
+{
+  int k;
+  int first = prediction ? 0 : 1;
+
+  FOR_DM_ELEMENT(spins){
+    const int a = block.atom, h = block.neighbor;
+    double value = 0.0, delta = 0.0;
+    for (k=0; k<m; k++){
+      int index = first+k;
+      double *****d = index==0 ? prediction : density[index];
+      value += density_weights[k]*d[s][a][h][i][j];
+      delta += residual_weights[k]*residual[index][s][a][h][i][j];
+    }
+    for (k=slide; k>1; k--){
+      density[k][s][a][h][i][j] = density[k-1][s][a][h][i][j];
+      residual[k][s][a][h][i][j] = residual[k-1][s][a][h][i][j];
+    }
+    value += correction*delta;
+    density[0][s][a][h][i][j] = value;
+    density[1][s][a][h][i][j] = value;
+  }
+}
+
+/* Common density matrix update for DIIS, ADIIS and GR-Pulay. */
+void Pulay_Mixing_DM(int step, double ******residual, double ******imaginary,
+                     enum DM_Pulay_Method method)
+{
+  int gr = method==DM_GR_PULAY, adiis = method==DM_ADIIS;
+  int complex_dm = !gr && SpinP_switch==3 &&
+    (SO_switch==1 || Hub_U_switch==1 || Constraint_NCS_switch>=1 ||
+     Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1);
+  int history, slide, m, i, j;
+  size_t triangle, count, pos;
+  double *packed, *arh, **gram, *work, *coeff, *weights, correction;
+
+  /* Simple_Mixing_DM already writes the residual and density at index 2. */
+  if (!adiis && step<=2){
+    Simple_Mixing_DM(0, step==1 ? 1.0 : Mixing_weight,
+                     DM[0], DM[1], DM[2], iDM[0], iDM[1], iDM[2],
+                     residual[2], imaginary[2]);
+    return;
+  }
+
+  if (gr && step%2==1){
+    record_residual(SpinP_switch+1, DM[0], DM[1], residual[1], PDM, 0);
+    return;
+  }
+  history = gr ? step/2 : step-1;
+  if (history>Num_Mixing_pDM) history = Num_Mixing_pDM;
+  slide = history + (history<Num_Mixing_pDM);
+  m = history + gr;
+
+  record_residual(SpinP_switch+1, DM[0], gr ? PDM : DM[1], residual[gr ? 0 : 1],
+                  NULL, adiis ? history : 0);
+  /* ADIIS also updates the imaginary density, although only its real
+     residual contributes to the metric. */
+  if (complex_dm)
+    record_residual(2, iDM[0], iDM[1], imaginary[1], NULL, 0);
+
+  /* The largest workspace has at most 3*m*(m+2) doubles. */
+  if (m<1 || (size_t)m>SIZE_MAX/sizeof(double)/3/((size_t)m+2)){
+    fprintf(stderr, "Invalid Pulay history size %d\n", m);
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    return;
+  }
+
+  triangle = (size_t)m*(m+1)/2;
+  count = triangle + (adiis ? (size_t)m*(m+1) : 0);
+  /* Work holds the Gram matrix and is reused by the ARH optimizer. */
+  packed = malloc(sizeof(*packed)*(count + (size_t)m*(m + (adiis ? 4u : 1u))));
+  gram = malloc(sizeof(*gram)*m);
+  if (!packed || !gram){
+    free(packed);
+    free(gram);
+    fprintf(stderr, "Cannot allocate Pulay history workspace\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    return;
+  }
+  arh = adiis ? packed+triangle : NULL;
+  work = packed+count;
+  coeff = work+(size_t)m*m+(adiis ? 2*m : 0);
+  weights = adiis ? coeff+m : coeff;
+  collect_products(m, gr ? residual : residual+1,
+                   complex_dm && !adiis ? imaginary+1 : NULL, packed, arh, count);
+
+  pos = 0;
+  for (i=0; i<m; i++) gram[i] = work+(size_t)i*m;
+  for (i=0; i<m; i++){
+    for (j=i; j<m; j++){
+      gram[i][j] = packed[pos++];
+      if (j!=i) gram[j][i] = gram[i][j];
+    }
+  }
+  NormRD[0] = gram[0][0];
+  Pulay_Coefficients(m, gram, coeff, gr ? PULAY_GR : PULAY_STANDARD);
+  if (adiis) ADIIS_Weights(m, arh, weights, work);
+
+  correction = gr ? GR_Pulay_Weight(NormRD[0]) : DIIS_Correction(NormRD[0]);
+  update_density(SpinP_switch+1, DM, residual, gr ? PDM : NULL,
+                 m, slide, weights, coeff, correction);
+  if (complex_dm)
+    update_density(2, iDM, imaginary, NULL, m, slide, weights, coeff, correction);
+
+  free(gram);
+  free(packed);
 }
