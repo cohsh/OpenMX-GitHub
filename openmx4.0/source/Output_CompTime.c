@@ -104,14 +104,19 @@ double OpenMX_StartTimer(int verbose)
   return profiling || verbose ? MPI_Wtime() : 0.0;
 }
 
-double OpenMX_StopTimer(enum ProfileKernel kernel, double start, int verbose)
+void OpenMX_RecordDuration(enum ProfileKernel kernel, double elapsed)
 {
-  if (!profiling && !verbose) return 0.0;
-  double elapsed = MPI_Wtime()-start;
   if (profiling){
     sample[Seconds+kernel] += elapsed;
     sample[Calls+kernel] += 1.0;
   }
+}
+
+double OpenMX_StopTimer(enum ProfileKernel kernel, double start, int verbose)
+{
+  if (!profiling && !verbose) return 0.0;
+  double elapsed = MPI_Wtime()-start;
+  OpenMX_RecordDuration(kernel, elapsed);
   return elapsed;
 }
 
@@ -120,7 +125,7 @@ static void write_profile(FILE *fp, const double *all, int ranks)
   static const char *const kernels[PROFILE_KERNELS] = {
     "Band_Assemble", "Band_OverlapSolve", "Band_HamiltonianSolve", "Band_Transform",
     "Band_BackTransform", "Band_Pack", "Band_Redistribute", "Band_Exchange",
-    "Output_Density", "Output_Veff", "Output_Vhart"
+    "Output_Density", "Output_Veff", "Output_Vhart", "Band_Path", "Band_DOS"
   };
   static const char *const points[PROFILE_POINTS] = {
     "Start", "Input", "Init", "Truncation", "DFT", "Output"

@@ -1869,18 +1869,10 @@ double DFT(int MD_iter, int Cnt_Now)
   /* For the conventional method */
 
   if ( Band_disp_switch==1 && Band_Nkpath>0 ){
-    if (Cnt_switch==0){
-
-      Band_DFT_kpath( Band_Nkpath, Band_N_perpath,
-                      Band_kpath, Band_kname, 
-                      SpinP_switch,H,iHNL,OLP[0]);
-    }
-    else {
-
-      Band_DFT_kpath( Band_Nkpath, Band_N_perpath,
-                      Band_kpath, Band_kname,
-                      SpinP_switch,CntH,iCntHNL,CntOLP[0]);
-    }
+    double start = OpenMX_StartTimer(0);
+    Band_DFT_kpath(Band_Nkpath, Band_N_perpath, Band_kpath, Band_kname,
+                   SpinP_switch, Cnt_switch ? CntH : H, iHNL, Cnt_switch ? CntOLP[0] : OLP[0]);
+    OpenMX_StopTimer(PROFILE_KPATH, start, 0);
   }
 
   /******************************************************
@@ -1938,15 +1930,10 @@ double DFT(int MD_iter, int Cnt_Now)
     else if (    Solver==3
              || (Solver==2 && !(Dos_Kgrid[0]==1 && Dos_Kgrid[1]==1 && Dos_Kgrid[2]==1)) ){  
 
-      if (Cnt_switch==0){
-
-	Band_DFT_Dosout( Dos_Kgrid[0], Dos_Kgrid[1], Dos_Kgrid[2],
-			 SpinP_switch, H, iHNL, OLP[0] );
-      }
-      else {
-	Band_DFT_Dosout( Dos_Kgrid[0], Dos_Kgrid[1], Dos_Kgrid[2],
-			 SpinP_switch, CntH, iCntHNL, CntOLP[0] );
-      }
+      double elapsed = Band_DFT_Dosout(Dos_Kgrid[0], Dos_Kgrid[1], Dos_Kgrid[2],
+                                      SpinP_switch, Cnt_switch ? CntH : H, iHNL,
+                                      Cnt_switch ? CntOLP[0] : OLP[0]);
+      OpenMX_RecordDuration(PROFILE_BAND_DOS, elapsed);
     }
 
     else if (Solver==4){ /* NEGF */
