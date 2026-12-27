@@ -309,16 +309,19 @@ TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
+dampingF.o deri_dampingF.o: projector_damping.h
+test-damping: ../tests/damping.c dampingF.o deri_dampingF.o openmx_common.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell:
+test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell test-damping:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-fft test-pulay test-dos test-schedule test-cell
+check: test-fft test-pulay test-dos test-schedule test-cell test-damping
+	./test-damping
 	./test-cell
 	./test-schedule
 	./test-dos
@@ -460,7 +463,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-profile test-band test-dos test-schedule test-cell test-damping *.o *.mod *.dbg
 
 #
 #
