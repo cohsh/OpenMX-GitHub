@@ -38,14 +38,17 @@ adding or subtracting timings.
 2. If diagonalization dominates, compare overlap and Hamiltonian solve
    counts, matrix assembly, basis transforms and eigenvector exchange.
    Check the cache budget against the actual k-point distribution.
-3. If elapsed time varies with unchanged solver work, compare grid
+3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)
+   on individual ranks. Separate endpoint work from projector-center
+   work. Count nested timers once and check for waiting on idle ranks.
+4. If elapsed time varies with unchanged solver work, compare grid
    output, startup, placement and storage behavior. A reversal of the
    faster build between pairs warrants further measurements. See
    [a worked example](../../docs/workflow-checks.md#timing-pairs-with-conflicting-results).
-4. For memory pressure, identify the earliest rise in the rank high-water
+5. For memory pressure, identify the earliest rise in the rank high-water
    marks. Distinguish retained buffers from resident pages. Obtain node
    peaks from a measurement with an explicit node scope.
-5. For scaling use `compare --scaling` with the same executable and
+6. For scaling use `compare --scaling` with the same executable and
    more candidate workers. Inspect rank counts, mean and maximum time,
    idle ranks and the decomposition before changing work ownership.
 

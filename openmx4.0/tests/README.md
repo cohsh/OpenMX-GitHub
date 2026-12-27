@@ -18,7 +18,11 @@ This target requires the numerical libraries but no PAO or VPS data.
   row counts, zero scaling intervals and incomplete pressure coverage.
 - `test-cell` compares a skew cell metric rate with central differences.
   It checks the velocity contraction against an independently factored
-  squared norm. Diagonal cells can conceal missing cross terms.
+  squared norm. It also checks a nonzero origin, reciprocal coordinates
+  and wrapping at integer endpoints. Diagonal cells can conceal missing cross terms.
+- `test-damping` compares the radial projector weight and slope with
+  independent Bernstein polynomials. A sixth-order centered stencil
+  with a step of 1/128 Bohr checks the derivative inside the transition.
 - `test-dos` checks cumulative integration and tetrahedron interpolation.
   For the compiled converter, see the [DOS checks](../../docs/dos-validation.md).
 - `test-fft` enumerates the modes of a periodic grid independently of the
@@ -27,6 +31,60 @@ This target requires the numerical libraries but no PAO or VPS data.
 - `test-pulay` compares the constrained solve with analytic solutions for
   orthogonal residuals. It checks singular histories, a zero residual,
   nonfinite data and the diagonal shift in Hamiltonian mixing.
+
+## Force and stress checks
+
+Build `test-force-density` separately and run it with one MPI rank and
+then four ranks. It checks that the local matrices still belong to the
+caller, then checks every received block on a directed ring with unequal
+orbital counts. Use more than two ranks to separate the source from
+the destination. The cases include real and imaginary spin channels.
+
+For an end-to-end check, run this from the repository root in a
+single-rank environment. Use a new output directory. Omit `--baseline`
+to check just the current executable. The example uses the supplied
+DFT_DATA19 database and four OpenMP threads.
+
+```sh
+python3 openmx4.0/tests/check_consistency.py derivatives \
+  --exe openmx4.0/source/openmx --baseline ./openmx-base --threads 4
+python3 tools/openmx_results.py consistency derivatives/force
+python3 tools/openmx_results.py consistency derivatives/stress
+```
+
+The [test](check_consistency.py) uses the two H₂ examples under
+`force_example` and `stress_example` with `MD.Type nomd` and
+`scf.maxIter 100`. It exercises both suite launchers, invalid arguments,
+missing cases and an intentionally incomplete SCF calculation.
+The baseline uses the direct `-forcetest2 0` or `-stresstest2 0` option
+after the input path. Flag 0 enables every term in the diagnostic table.
+The comparison limits between builds are 1e-9 for analytic components and
+1e-7 for finite differences, in the corresponding units below.
+
+| Output | Observable | Symmetric step |
+| --- | --- | --- |
+| `forcetest.result` | Negative energy derivative on atom 1 in Ha/Bohr | 0.0003 Bohr |
+| `stresstest.result` | Energy derivative with respect to each strain component in Ha | 0.0001 |
+
+The single-point stress printed by [Total_Energy.c](../source/Total_Energy.c)
+already includes division by cell volume. Divide the strain derivative
+by the **reference** volume in Bohr³ before comparing with that output.
+For the stress check set `scf.stress.tensor on`. Keep force evaluation enabled.
+
+The [results reader](../../tools/openmx_results.py) expects one record
+and its matching `.std` file per directory. Keep `level.of.stdout` at
+least 1. It checks the sequence and outcomes of the electronic solves,
+including the older nine-solve force sequence. The current force check
+uses one reference and six displacements. The strain check uses one
+reference and eighteen distortions. Each displacement or strain can
+break the symmetry of the reference structure.
+
+Without `--tol`, `checked` means that the data passed the consistency
+checks. Use `--tol` for a limit on the largest printed absolute difference
+between analytic and numerical derivatives. Select it from convergence
+tests for the system and the observable. The error can depend on the
+displacement, basis, real-space grid, SCF threshold and electronic state.
+Agreement between builds alone cannot establish the accuracy of a force.
 
 ## Compare the C API and the command line
 

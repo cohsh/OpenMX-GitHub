@@ -59,5 +59,8 @@ energy difference per displacement along a free coordinate. Vary the
 displacement and keep the mesh, occupations and electronic state
 consistent. For a strain check, hold fractional coordinates fixed and
 use the reference volume to convert the strain derivative to stress.
+Use the [force and stress checks](../../openmx4.0/tests/README.md#force-and-stress-checks)
+for the supported finite-difference reports. Inspect all electronic
+outcomes and report the largest discrepancy with its units.
 A stationary geometry can be a saddle point. Check the response to
 small perturbations or use a vibrational analysis before claiming a minimum.

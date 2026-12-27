@@ -39,6 +39,11 @@ Compare the number of solves with the actual k-point distribution.
 Check memory-limited replay as well as reuse. Keep spin channels,
 occupations and spin-orbit coupling consistent across runs.
 
+For force or stress changes, run the [matrix and derivative checks](../../openmx4.0/tests/README.md#force-and-stress-checks).
+Include a displaced atom or a skew cell with nonzero components.
+Report the difference between builds separately from the error against
+an energy derivative.
+
 ## Check fixed-structure runs
 
 Use one directory per calculation. Keep a single standard output file

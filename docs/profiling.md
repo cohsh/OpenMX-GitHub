@@ -126,7 +126,8 @@ but the SCF status stays unknown and the command returns 1.
 | `cache_bytes` | Maximum retained band vector and overlap buffer allocation on that rank. Other solver workspace is excluded. |
 
 The RSS checkpoints follow startup, input, initialization, truncation,
-DFT and output. A repeated checkpoint holds the last observation.
+DFT and output. `ForceStart` and `ForceEnd` sample the process peak
+inside DFT. A repeated checkpoint holds the last observation.
 API and regression calls can share a process. A later case can inherit
 an earlier high-water mark. Checkpoint differences cannot measure all
 allocations in an interval. Summing rank peaks does not give a simultaneous
@@ -158,6 +159,43 @@ call counts and rank-local values. Several scopes overlap.
   formatting and file operations. Inspect the
   [eight-rank GaAs comparison](band-performance.md#eight-mpi-ranks-with-two-openmp-threads-each)
   for a case where the changes in output and DFT times differed.
+
+### Diagnose force calculations
+
+Inspect the `Force` stage first. Use the following counters from
+[Force.c](../openmx4.0/source/Force.c) to locate expensive terms on
+the same rank. A short run with low symmetry helps distinguish a
+fast calculation from a missing contribution.
+
+| Counter | Scope |
+| --- | --- |
+| `Force_Setup` | Initial workspace and first-neighbor density matrices |
+| `Force_Atomic` | Atomic density and partial core corrections on the grid |
+| `Force_Kinetic` | Kinetic derivatives and applicable local projector terms |
+| `Force_Grid` | Orbital gradients integrated against the local potential |
+| `Force_VNA` | Neutral-atom potential, including the selected grid or projector path |
+| `Force_Overlap` | Overlap derivatives with the energy density matrix |
+| `Force_Nonlocal` | Nonlocal projector derivatives |
+| `Force_CoreHole` | Optional core-hole penalty |
+| `Force_Barrier` | Three explicit waits inside the force interval |
+
+The counters cover selected regions. The entry barrier precedes the
+force interval. Waits within a kernel count towards that kernel.
+Additional work such as the dual Hubbard correction falls outside
+the named regions. Comparing the individual rank times can reveal
+which ranks did the work and which arrived early at a barrier.
+
+For `scf.ProExpn.VNA on`, [the projector path](../openmx4.0/source/force_vna.c)
+reports five counters **inside** `Force_VNA`. `Force_VNA_Prepare` includes
+projector weights, `Force_VNA_Remote` includes communication and work
+on received endpoints, and `Force_VNA_Local` covers local endpoints.
+`Force_VNA_Exchange` gathers the blocks for each projector center and
+`Force_VNA_Center` accumulates its neighbor pairs. The stress tensor
+uses the same endpoint implementation but has its own stage. For a
+change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
+before interpreting a timing difference.
+
+## Measure scaling
 
 For a strong-scaling experiment use the same build, database and input.
 Change one parallel dimension at a time and keep binding explicit.
