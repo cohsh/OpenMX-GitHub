@@ -11,6 +11,10 @@ the [comparison checklist](../../CONTRIBUTING.md). The
 this unofficial fork. For an official release, use its bundled examples
 and available test modes. Record which checks the release supports.
 
+For an example of isolating a grid correction from a mixing change,
+consult the [CPU comparison](../../docs/cpu-comparison.md). Use its
+values only for the specified cases.
+
 ## Separate the sources of a difference
 
 1. Compare the same executable with itself to estimate repeatability.

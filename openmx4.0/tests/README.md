@@ -4,6 +4,9 @@ Use a clean source tree and the same compiler, MPI, OpenMP and library
 settings for all targets. See the [build guide](../../docs/openmx4.md) for
 database restoration and example compiler flags.
 
+See the [CPU comparison](../../docs/cpu-comparison.md) for a worked example
+with odd and even grids, mixing variants, timings and memory measurements.
+
 ## Numerical checks
 
 Run `make -C openmx4.0/source check` with the build settings used for OpenMX.
