@@ -19,6 +19,43 @@
 #include "mpi.h"
 #include "lapack_prototypes.h"
 
+/* Lattice vectors, origins and fractional coordinates use indices 1..3.
+   Cartesian triples start at zero so packed history arrays and Gxyz
+   can use the same transformation. A null origin denotes the cell origin. */
+void Cell_Fractional(const double xyz[3], const double origin[4], double frac[4])
+{
+  double relative[4];
+  for (int d=1; d<=3; d++) relative[d] = origin ? xyz[d-1]-origin[d] : xyz[d-1];
+  for (int d=1; d<=3; d++) frac[d] = Dot_Product(relative, rtv[d])*0.5/PI;
+}
+
+void Cell_Cartesian(const double frac[4], const double origin[4], double xyz[3])
+{
+  for (int d=1; d<=3; d++){
+    double x = frac[1]*tv[1][d] + frac[2]*tv[2][d] + frac[3]*tv[3][d];
+    xyz[d-1] = origin ? x+origin[d] : x;
+  }
+}
+
+/* Preserve the endpoint convention. A negative integer maps to one
+   when it lies below the lower bound, a positive integer above one to zero. */
+double Cell_Image_Shift(double value, double lower)
+{
+  if (value>1.0) return -trunc(value);
+  if (value<lower) return 1.0-trunc(value);
+  return 0.0;
+}
+
+void Cell_Output_Fractional(int atom)
+{
+  double *frac = Cell_Gxyz[atom];
+  Cell_Fractional(Gxyz[atom]+1, NULL, frac);
+  for (int d=1; d<=3; d++){
+    double shift = Cell_Image_Shift(frac[d], -1.0e-13);
+    if (shift!=0.0) frac[d] = fabs(frac[d]+shift);
+  }
+}
+
 void Generation_ATV(int N)
 {
   int Rn,i,j,k;
@@ -45,9 +82,8 @@ void Generation_ATV(int N)
 	  ratv[i+N][j+N][k+N] = 0;
 	}
 	else{
-	  atv[Rn][1] = di*tv[1][1] + dj*tv[2][1] + dk*tv[3][1];
-	  atv[Rn][2] = di*tv[1][2] + dj*tv[2][2] + dk*tv[3][2];
-	  atv[Rn][3] = di*tv[1][3] + dj*tv[2][3] + dk*tv[3][3];
+          const double frac[4] = {0.0, di, dj, dk};
+          Cell_Cartesian(frac, NULL, atv[Rn]+1);
 	  atv_ijk[Rn][1] = i;
 	  atv_ijk[Rn][2] = j;
 	  atv_ijk[Rn][3] = k;

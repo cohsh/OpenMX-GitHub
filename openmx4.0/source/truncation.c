@@ -4599,8 +4599,6 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 #pragma omp parallel shared(level_stdout,rtv,Cell_Gxyz,Grid_Origin,Gxyz,M2G,Matomnum) private(Mc_AN,Gc_AN,OMPID,Nthrds,Nprocs)
     {
 
-      double Cxyz[4];
-
       /* get info. on OpenMP */ 
   
       OMPID = omp_get_thread_num();
@@ -4610,12 +4608,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
       for (Mc_AN=(OMPID+1); Mc_AN<=Matomnum; Mc_AN+=Nthrds){
 
 	Gc_AN = M2G[Mc_AN];
-	Cxyz[1] = Gxyz[Gc_AN][1] - Grid_Origin[1];
-	Cxyz[2] = Gxyz[Gc_AN][2] - Grid_Origin[2];
-	Cxyz[3] = Gxyz[Gc_AN][3] - Grid_Origin[3];
-	Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
+        Cell_Fractional(Gxyz[Gc_AN]+1, Grid_Origin, Cell_Gxyz[Gc_AN]);
 
 	if (2<=level_stdout){
 	  printf("Cell_Gxyz %3d  %15.12f %15.12f %15.12f\n",

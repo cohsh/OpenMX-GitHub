@@ -23,12 +23,28 @@
 #include "mpi.h"
 
 
+static void write_vector(FILE *out, const double vector[4], double scale, int width, int digits)
+{
+  for (int d=1; d<=3; d++){
+    if (d>1) fputc(' ', out);
+    fprintf(out, "%*.*f", width, digits, vector[d]*scale);
+  }
+  fputc('\n', out);
+}
+
+static void write_fractional(FILE *out, int atom, int numbered, int indent)
+{
+  Cell_Output_Fractional(atom);
+  if (numbered) fprintf(out, "%6d   ", atom);
+  if (indent) fputc(' ', out);
+  fprintf(out, "%4s%s", SpeName[WhatSpecies[atom]], numbered ? "   " : " ");
+  write_vector(out, Cell_Gxyz[atom], 1.0, 18, 14);
+}
+
 void Make_FracCoord(char *file)
 {
-  int i,k,Mc_AN,Gc_AN,ct_AN;
-  int itmp;
+  int Gc_AN;
   int numprocs,myid,ID,tag=999;
-  double Cxyz[4];
   char fname1[YOUSO10];
   FILE *fp;
 
@@ -51,43 +67,24 @@ void Make_FracCoord(char *file)
       fprintf(fp,"***********************************************************\n");
       fprintf(fp,"***********************************************************\n\n");
 
-      for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-        /* The zero is taken as the origin of the unit cell. */
-
-	Cxyz[1] = Gxyz[Gc_AN][1];
-	Cxyz[2] = Gxyz[Gc_AN][2];
-	Cxyz[3] = Gxyz[Gc_AN][3];
-
-	Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-        /* The fractional coordinates are kept within 0 to 1. */
-
-        for (i=1; i<=3; i++){
-
-          itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-
-	  if (1.0<Cell_Gxyz[Gc_AN][i]){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] - (double)itmp);
-	  }
-	  else if (Cell_Gxyz[Gc_AN][i]<-1.0e-13){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] + (double)(abs(itmp)+1));
-	  }
-	}
-
-        k = WhatSpecies[Gc_AN];
-
-        fprintf(fp,"%6d   %4s   %18.14f %18.14f %18.14f\n",
-                Gc_AN,SpeName[k],
-                Cell_Gxyz[Gc_AN][1],
-                Cell_Gxyz[Gc_AN][2],
-                Cell_Gxyz[Gc_AN][3]);
-      }
+      for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++) write_fractional(fp, Gc_AN, 1, 0);
 
       fclose(fp);
     }
   }
 
+}
+
+/* Both Wannier interfaces use the same lattice and fractional coordinates.
+   Preserve the precision and spacing of each interface's input file. */
+void Write_Wannier_Cell(FILE *out, double length_unit, int detailed)
+{
+  fprintf(out, "begin unit_cell_cart\nAng\n");
+  for (int i=1; i<=3; i++){
+    if (detailed) fprintf(out, "  ");
+    write_vector(out, tv[i], length_unit, detailed ? 18 : 0, detailed ? 12 : 6);
+  }
+  fprintf(out, "end unit_cell_cart\n%sbegin atoms_frac\n", detailed ? "\n" : "");
+  for (int atom=1; atom<=atomnum; atom++) write_fractional(out, atom, 0, detailed);
+  fprintf(out, "end atoms_frac\n");
 }

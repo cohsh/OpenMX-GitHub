@@ -2468,8 +2468,8 @@ void Inverse(int n, double **a, double **ia)
 
 void output_structures()
 {
-  int i,j,Gc_AN,k,itmp;
-  double tmp[4],Cxyz[4];
+  int i,j,Gc_AN,k;
+  double tmp[4];
   double lena,lenb,lenc,t1;
   double alpha,beta,gamma;
   double CellV,Cell_Volume;
@@ -2565,29 +2565,7 @@ void output_structures()
 
     for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
 
-      /* The zero is taken as the origin of the unit cell. */
-
-      Cxyz[1] = Gxyz[Gc_AN][1];
-      Cxyz[2] = Gxyz[Gc_AN][2];
-      Cxyz[3] = Gxyz[Gc_AN][3];
-
-      Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-      Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-      Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-      /* The fractional coordinates are kept within 0 to 1. */
-
-      for (i=1; i<=3; i++){
-
-	itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-
-	if (1.0<Cell_Gxyz[Gc_AN][i]){
-	  Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] - (double)itmp);
-	}
-	else if (Cell_Gxyz[Gc_AN][i]<-1.0e-13){
-	  Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] + (double)(abs(itmp)+1));
-	}
-      }
+      Cell_Output_Fractional(Gc_AN);
 
       k = WhatSpecies[Gc_AN];
       j = Spe_WhatAtom[k];

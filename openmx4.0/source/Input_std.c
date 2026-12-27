@@ -5168,8 +5168,6 @@ void Remake_RestartFile(int numprocs_new, int numprocs_old, int N1, int N2, int 
 static void Set_In_First_Cell()
 {
   int i,Gc_AN;
-  int itmp;
-  double Cxyz[4];
   double tmp[4];
   double xc,yc,zc;
   double CellV;
@@ -5215,40 +5213,12 @@ static void Set_In_First_Cell()
   Y_Center_Coordinate = yc;
   Z_Center_Coordinate = zc;
 
+  const double center[4] = {0.0, xc, yc, zc};
   for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-    Cxyz[1] = Gxyz[Gc_AN][1] - xc;
-    Cxyz[2] = Gxyz[Gc_AN][2] - yc;
-    Cxyz[3] = Gxyz[Gc_AN][3] - zc;
-
-    Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-    Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-    Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-    for (i=1; i<=3; i++){
-      if (1.0<fabs(Cell_Gxyz[Gc_AN][i])){
-        if (0.0<=Cell_Gxyz[Gc_AN][i]){
-          itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-          Cell_Gxyz[Gc_AN][i] = Cell_Gxyz[Gc_AN][i] - (double)itmp;
-	}
-        else{
-          itmp = abs((int)Cell_Gxyz[Gc_AN][i]) + 1; 
-          Cell_Gxyz[Gc_AN][i] = Cell_Gxyz[Gc_AN][i] + (double)itmp;
-        }
-      }
-    }
-
-    Gxyz[Gc_AN][1] =  Cell_Gxyz[Gc_AN][1]*tv[1][1]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][1]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][1] + xc;
-
-    Gxyz[Gc_AN][2] =  Cell_Gxyz[Gc_AN][1]*tv[1][2]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][2]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][2] + yc;
-
-    Gxyz[Gc_AN][3] =  Cell_Gxyz[Gc_AN][1]*tv[1][3]
-                    + Cell_Gxyz[Gc_AN][2]*tv[2][3]
-                    + Cell_Gxyz[Gc_AN][3]*tv[3][3] + zc;
+    double *frac = Cell_Gxyz[Gc_AN];
+    Cell_Fractional(Gxyz[Gc_AN]+1, center, frac);
+    for (i=1; i<=3; i++) frac[i] += Cell_Image_Shift(frac[i], -1.0);
+    Cell_Cartesian(frac, center, Gxyz[Gc_AN]+1);
   }
 
 

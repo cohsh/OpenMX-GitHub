@@ -4045,6 +4045,7 @@ void SetPara_DFT();
 void Output_CompTime();
 void Output_Energy_Decomposition();
 void Make_FracCoord(char *file);
+void Write_Wannier_Cell(FILE *out, double length_unit, int detailed);
 void Merge_LogFile(char *file);
 void Make_InputFile_with_FinalCoord(char *file, int MD_iter);
 void Eigen_lapack(double **a, double *ko, int n, int EVmax);
@@ -4161,6 +4162,10 @@ void Make_Comm_Worlds3(
 /***********************  openmx_common.c  **************************/
   
 void Cross_Product(double a[4], double b[4], double c[4]);
+void Cell_Fractional(const double xyz[3], const double origin[4], double frac[4]);
+void Cell_Cartesian(const double frac[4], const double origin[4], double xyz[3]);
+double Cell_Image_Shift(double value, double lower);
+void Cell_Output_Fractional(int atom);
 double Dot_Product(double a[4], double b[4]);
 void ComplexSH(int l, int m, double theta, double phi,
                double SH[2], double dSHt[2], double dSHp[2]);

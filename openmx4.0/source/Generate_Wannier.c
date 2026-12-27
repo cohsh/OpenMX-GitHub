@@ -1193,7 +1193,7 @@ void Wannier(int Solver,
   int fsize,fsize2,fsize3,fsize4;
   int spin,spinsize,diag_flag;
   int i,j,k,l,hos,po,wan,hog2,valnonmag;
-  int n1,n2,n3,i1,i2,i3,itmp;
+  int n1,n2,n3,i1,i2,i3;
   int itmp1,itmp2,itmp3,itmp4,m,n,m1;
   int kloop[4][4];
   int pflag[4];
@@ -1202,31 +1202,10 @@ void Wannier(int Solver,
   int Gh_AN,Hwan;
   int odloop,odloop_num;
   double b[4],ktp[4];
-  double pol_abc[4];
-  double Edpx,Edpy,Edpz;
-  double Cdpx,Cdpy,Cdpz,Cdpi[4];
-  double Tdpx,Tdpy,Tdpz;
-  double Bdpx,Bdpy,Bdpz;
-  double Ptx,Pty,Ptz;
-  double Pex,Pey,Pez;
-  double Pcx,Pcy,Pcz;
-  double Pbx,Pby,Pbz;
-  double AbsD,Pion0;
-  double Gabs[4],Parb[4];
-  double Phidden[4], Phidden0;
   double tmpr,tmpi,sumr,sumi;
-  double mulr[2],muli[2]; 
   double **kg;
   double sum,d;
   double norm;
-  double pele,piony,pall;
-  double gdd;
-  double CellV;
-  double Cell_Volume;
-  double psi,sumpsi[2];
-  double detr;
-  double TZ;
-  double Cxyz[4];
   int ct_AN,h_AN;
   char *s_vec[20];
   int *MP;  
@@ -2473,53 +2452,7 @@ void Wannier(int Solver,
       fprintf(fpwn90, "num_bands %d\n", BANDNUM);
       fprintf(fpwn90, "num_wann %d\n", Wannier_Func_Num);
       fprintf(fpwn90, "num_iter 15000\n");
-      fprintf(fpwn90, "begin unit_cell_cart\n");
-      fprintf(fpwn90, "Ang\n");
-      for (i=1; i<=3; i++){
-        fprintf(fpwn90,"%lf %lf %lf\n",tv[i][1]*BohrR_Wannier,tv[i][2]*BohrR_Wannier,tv[i][3]*BohrR_Wannier);
-     }
-      fprintf(fpwn90, "end unit_cell_cart\n");
-      fprintf(fpwn90, "begin atoms_frac\n");
-      
-      for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-        /* The zero is taken as the origin of the unit cell. */
-
-	Cxyz[1] = Gxyz[Gc_AN][1];
-	Cxyz[2] = Gxyz[Gc_AN][2];
-	Cxyz[3] = Gxyz[Gc_AN][3];
-
-	Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-        /* The fractional coordinates are kept within 0 to 1. */
-
-        for (i=1; i<=3; i++){
-
-          itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-
-	  if (1.0<Cell_Gxyz[Gc_AN][i]){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] - (double)itmp);
-	  }
-	  else if (Cell_Gxyz[Gc_AN][i]<-1.0e-13){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] + (double)(abs(itmp)+1));
-	  }
-	}
-
-        k = WhatSpecies[Gc_AN];
-
-//        fprintf(fp,"%4s   %18.14f %18.14f %18.14f\n",
-        fprintf(fpwn90,"%4s %18.14f %18.14f %18.14f\n",
-                SpeName[k],
-               Cell_Gxyz[Gc_AN][1],
-               Cell_Gxyz[Gc_AN][2],
-               Cell_Gxyz[Gc_AN][3]);
-      }
-
-
-
-      fprintf(fpwn90, "end atoms_frac\n");
+      Write_Wannier_Cell(fpwn90, BohrR_Wannier, 0);
       fprintf(fpwn90, "dis_win_min =%18.14f\n",Wannier_Outer_Window_Bottom); 
       fprintf(fpwn90, "dis_win_max =%18.14f\n",Wannier_Outer_Window_Top); 
       fprintf(fpwn90, "dis_froz_min =%18.14f\n",Wannier_Inner_Window_Bottom); 

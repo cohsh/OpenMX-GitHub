@@ -435,8 +435,8 @@ void Generate_win(int ***k_op, int ***k2k,
                   double *T_KGrids3)
 {
   int spin,spinsize;
-  int i,j,k,ia,ja,ka,ik,ika,itmp,Gc_AN;
-  double Cxyz[4],sign,k1,k2,k3;
+  int i,j,k,ia,ja,ka,ik,ika,Gc_AN;
+  double sign,k1,k2,k3;
   FILE *fp;
   char buf[fp_bsize];
   char fname[500];
@@ -512,52 +512,7 @@ void Generate_win(int ***k_op, int ***k2k,
       fprintf(fp, "sc_eta = 0.040           # default = 0.04\n");
       fprintf(fp, "sc_phase_conv = 2\n"); 
       fprintf(fp, "\n");  // blank line
-      fprintf(fp, "begin unit_cell_cart\n");
-      fprintf(fp, "Ang\n");
-      for (i=1; i<=3; i++){
-	fprintf(fp,"  %18.12f %18.12f %18.12f\n",
-		tv[i][1]*BohrR,tv[i][2]*BohrR,tv[i][3]*BohrR);
-      }
-      fprintf(fp, "end unit_cell_cart\n");
-      fprintf(fp, "\n");  // blank line
-      fprintf(fp, "begin atoms_frac\n");
-      
-      for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-	/* The zero is taken as the origin of the unit cell. */
-
-	Cxyz[1] = Gxyz[Gc_AN][1];
-	Cxyz[2] = Gxyz[Gc_AN][2];
-	Cxyz[3] = Gxyz[Gc_AN][3];
-
-	Cell_Gxyz[Gc_AN][1] = Dot_Product(Cxyz,rtv[1])*0.5/PI;
-	Cell_Gxyz[Gc_AN][2] = Dot_Product(Cxyz,rtv[2])*0.5/PI;
-	Cell_Gxyz[Gc_AN][3] = Dot_Product(Cxyz,rtv[3])*0.5/PI;
-
-	/* The fractional coordinates are kept within 0 to 1. */
-
-	for (i=1; i<=3; i++){
-
-	  itmp = (int)Cell_Gxyz[Gc_AN][i]; 
-
-	  if (1.0<Cell_Gxyz[Gc_AN][i]){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] - (double)itmp);
-	  }
-	  else if (Cell_Gxyz[Gc_AN][i]<-1.0e-13){
-	    Cell_Gxyz[Gc_AN][i] = fabs(Cell_Gxyz[Gc_AN][i] + (double)(abs(itmp)+1));
-	  }
-	}
-
-	k = WhatSpecies[Gc_AN];
-
-	fprintf(fp," %4s %18.14f %18.14f %18.14f\n",
-		SpeName[k],
-		Cell_Gxyz[Gc_AN][1],
-		Cell_Gxyz[Gc_AN][2],
-		Cell_Gxyz[Gc_AN][3]);
-      }
-
-      fprintf(fp, "end atoms_frac\n");
+      Write_Wannier_Cell(fp, BohrR, 1);
       fprintf(fp, "\n");  // blank line
       fprintf(fp, "mp_grid %d %d %d\n",Kspace_grid1, Kspace_grid2, Kspace_grid3);
       fprintf(fp, "\n");  // blank line
