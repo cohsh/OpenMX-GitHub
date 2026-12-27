@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -81,6 +82,48 @@ def basis_info(spec, optimize):
     return dict(basis=spec, pao=stem, channels=levels)
 
 
+def read_header(root, folder, stem, keys):
+    """Read the scalar PAO or VPS fields used by SetPara_DFT.c."""
+    path = root / folder / (stem + "." + folder.lower())
+    require(root in path.resolve().parents, f"{folder} file is outside the selected database")
+    require(path.is_file(), f"missing {folder}/{path.name}")
+    fields = {}
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            tokens = line.partition("#")[0].split()
+            if len(tokens) >= 2:
+                key = tokens[0].lower()
+                if key in keys:
+                    fields.setdefault(key, tokens[1])
+                    if len(fields) == len(keys):
+                        break
+    require("atomspecies" in fields, f"missing AtomSpecies in {path.name}")
+    return fields
+
+
+def check_database(data, labels, soc, warnings):
+    root = Path(data).resolve()
+    for label, info in labels.items():
+        pao = read_header(root, "PAO", info["pao"], {"atomspecies", "pao.lmax", "pao.mul"})
+        vps = read_header(root, "VPS", info["vps"],
+                          {"atomspecies", "valence.electron", "j.dependent.pseudo.potentials"})
+        atom = real(vps["atomspecies"], "AtomSpecies")
+        require(real(pao["atomspecies"], "AtomSpecies") == atom or atom == 0,
+                f"PAO and VPS identify different atoms for {label}")
+        lmax = integer(pao.get("pao.lmax", ""), "PAO.Lmax")
+        count = integer(pao.get("pao.mul", ""), "PAO.Mul")
+        for channel, size in info["channels"].items():
+            require("spdfg".index(channel) <= lmax and size <= count,
+                    f"PAO lacks the requested {channel} channel or multiplicity for {label}")
+        flag = "j.dependent.pseudo.potentials"
+        info.update(atom_species=atom, pao_lmax=lmax, pao_mul=count,
+                    j_dependent=logical(vps.get(flag, "off"), flag))
+        if "valence.electron" in vps:
+            info["valence_electron"] = real(vps["valence.electron"], "valence.electron")
+    if soc and not any(info["j_dependent"] for info in labels.values()):
+        warnings.append("No j-dependent VPS was found. OpenMX 4.0 can disable spin-orbit coupling.")
+
+
 class OpenMXInput:
     """Index source lines so changes preserve all unrelated text."""
 
@@ -148,7 +191,7 @@ class OpenMXInput:
             text = text.rstrip("\r\n") + "\n" + "\n".join(extra) + "\n"
         return OpenMXInput(text)
 
-    def check(self):
+    def check(self, data=None):
         warnings = []
         solver = self.value("scf.EigenvalueSolver").lower()
         require(solver in {"cluster", "band", "dc", "dc-lno", "cluster-lno", "krylov", "egac"},
@@ -210,6 +253,9 @@ class OpenMXInput:
         require(labels and len(labels) == integer(self.value("Species.Number"), "Species.Number"),
                 "check Species.Number and Definition.of.Atomic.Species")
 
+        if data is not None:
+            check_database(data, labels, soc, warnings)
+
         atoms = self.blocks.get(ATOMS, [])
         require(atoms and len(atoms) == integer(self.value("Atoms.Number"), "Atoms.Number"),
                 "check Atoms.Number and Atoms.SpeciesAndCoordinates")
@@ -224,17 +270,35 @@ class OpenMXInput:
                 integer(row[11], where)
             if unit == "frac" and any(x < 0 or x > 1 for x in values[:3]):
                 warnings.append(f"Check fractional wrapping for {where}.")
-        return dict(status="checked", system=self.value("System.Name", "default"), solver=solver,
+        return dict(status="checked", database_checked=data is not None,
+                    system=self.value("System.Name", "default"), solver=solver,
                     spin=spin, spin_orbit=soc, atoms=len(atoms), species=labels, coordinate_unit=unit,
                     requested_kgrid=kgrid, fixed_grid=fixed, warnings=warnings)
 
 
+def prepare_case(doc, source, directory, data=None):
+    """Relocate a template for a fresh run with an isolated output directory."""
+    base = doc.check()
+    require(doc.value("scf.restart", "off").lower() in {"off", "alloff"}
+            and not logical(doc.value("geoopt.restart", "off"), "geoopt.restart"),
+            "use an input without restart dependencies")
+    require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", base["system"]),
+            "use a simple System.Name for isolated cases")
+    # Resolve relative data paths from the original launch directory.
+    database = data or Path(source).parent / doc.value("DATA.PATH", "../DFT_DATA19")
+    relative = os.path.relpath(Path(database).resolve(), Path(directory).resolve())
+    require(not re.search(r"[\s#]", relative), "use a database path without spaces or #")
+    return doc.derive({"System.CurrentDirectory": "./", "DATA.PATH": relative})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="action", required=True)
+    commands = parser.add_subparsers(dest="action")
+    commands.required = True
     for action in ("check", "derive"):
         sub = commands.add_parser(action)
         sub.add_argument("input", type=Path)
+        sub.add_argument("--data", type=Path, help="validate PAO and VPS headers in this database")
         if action == "derive":
             sub.add_argument("output", type=Path)
             sub.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
@@ -247,7 +311,7 @@ def main():
             bases = assignments(args.basis)
             require(settings or bases, "no changes requested")
             doc = doc.derive(settings, bases)
-        report = doc.check()
+        report = doc.check(args.data)
         if args.action == "derive":
             with args.output.open("x", encoding="utf-8") as stream:
                 stream.write(doc.text)

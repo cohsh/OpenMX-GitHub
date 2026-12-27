@@ -1,8 +1,10 @@
 """Small independent fixtures for the input checker and editor."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
-from openmx_input import OpenMXInput, assignments, keyword
+from openmx_input import OpenMXInput, assignments, keyword, prepare_case
 
 
 SAMPLE = """System.Name trial
@@ -55,6 +57,39 @@ class InputTests(unittest.TestCase):
                          ("H5.0-s1", "H5.0-s4>1"), ("150", "nan")]:
             with self.subTest(new=new), self.assertRaises(ValueError):
                 OpenMXInput(SAMPLE.replace(old, new)).check()
+
+    def test_relocation(self):
+        source, directory = Path("work/base.dat"), Path("cases/run1")
+        template = OpenMXInput(SAMPLE + "System.CurrrentDirectory ../output\n")
+        case = prepare_case(template, source, directory)
+        self.assertEqual(case.value("System.CurrentDirectory"), "./")
+        self.assertEqual((directory / case.value("DATA.PATH")).resolve(), Path("DFT_DATA19").resolve())
+        for invalid in [template.derive({"System.Name": "../old"}),
+                        template.derive({"scf.restart": "on"})]:
+            with self.assertRaises(ValueError):
+                prepare_case(invalid, source, directory)
+
+    def test_basis_database(self):
+        doc = OpenMXInput(SAMPLE)
+        with tempfile.TemporaryDirectory(dir=".") as temp:
+            root = Path(temp)
+            for folder in ("PAO", "VPS"):
+                (root / folder).mkdir()
+            pao = root / "PAO/H5.0.pao"
+            vps = root / "VPS/H_PBE19.vps"
+            pao.write_text("AtomSpecies 1\nPAO.Lmax 1\nPAO.Mul 2\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing VPS"):
+                doc.check(root)
+            vps.write_text("AtomSpecies 8\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "different atoms"):
+                doc.check(root)
+            vps.write_text("AtomSpecies 1\nvalence.electron 1\n", encoding="utf-8")
+            report = doc.check(root)
+            self.assertTrue(report["database_checked"])
+            self.assertEqual(report["species"]["H_a"]["valence_electron"], 1)
+            for spec in ("H5.0-s3", "H5.0-s1d1"):
+                with self.subTest(spec=spec), self.assertRaisesRegex(ValueError, "PAO lacks"):
+                    doc.derive(bases={"H_a": spec}).check(root)
 
     def test_settings(self):
         for line in ["SCF.kgrid 5 5 5", "scf.Ngrid 0 3 3", "scf.Ngrid 11 3 3",
