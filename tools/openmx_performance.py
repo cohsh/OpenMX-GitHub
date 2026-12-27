@@ -77,7 +77,32 @@ def metric(pairs, extract):
     return result
 
 
-def compare(paths):
+def stage_summary(pairs, top):
+    names = {name for pair in pairs for run in pair for name in run["stages"]}
+    if top is not None:
+        require(top > 0, "the number of stages must be positive")
+        names.difference_update(("Total Computational Time", "DFT"))
+    stages = {}
+    for name in sorted(names):
+        def timing(row):
+            return row["stages"].get(name, {})
+
+        result = metric(pairs, lambda row: timing(row).get("max_seconds"))
+        spreads = []
+        for _, run in pairs:
+            stage = timing(run)
+            low, high = stage.get("min_seconds"), stage.get("max_seconds")
+            spreads.append(None if low is None or high is None else finite(high-low))
+        result["candidate_rank_range_seconds"] = distribution(spreads)
+        stages[name] = result
+    if top is None:
+        return stages
+    available = [name for name, row in stages.items() if row["candidate"]]
+    available.sort(key=lambda name: (-stages[name]["candidate"]["median"], name))
+    return {name: stages[name] for name in available[:top]}
+
+
+def compare(paths, top=None):
     """Require fixed sampling and a stable rank/thread layout on each side."""
     from openmx_results import differences, has_energy, read_run, same_structure
 
@@ -111,12 +136,14 @@ def compare(paths):
              for key in ("wall_seconds", "elapsed_seconds", "peak_rss_kib")}
     require(any(costs[key]["baseline_over_candidate"] is not None
                 for key in ("wall_seconds", "elapsed_seconds")), "no common positive timing series")
-    sections = sorted({name for pair in pairs for run in pair for name in run["stages"]})
-    stages = {name: metric(pairs, lambda row: row["stages"].get(name, {}).get("max_seconds"))
-              for name in sections}
+    stages = stage_summary(pairs, top)
+    reversals = [key for key in ("wall_seconds", "elapsed_seconds")
+                 if costs[key]["paired_ratios"] and
+                 costs[key]["paired_ratios"]["min"] < 1 < costs[key]["paired_ratios"]["max"]]
     samples = [[row.get("scf_samples") for row in pair] for pair in pairs]
     return dict(pairs=len(pairs), grid=reference["grid"], layouts=layouts, max_abs_delta=maxima,
-                scf_samples_by_pair=samples, max_rank_stage_seconds=stages, **costs)
+                scf_samples_by_pair=samples, max_rank_stage_seconds=stages,
+                timing_order_reversals=reversals, **costs)
 
 
 def main():
@@ -131,6 +158,8 @@ def main():
     paired = commands.add_parser("compare", help="compare completed baseline and candidate runs")
     paired.add_argument("--pair", type=Path, nargs=2, action="append", required=True,
                         metavar=("BASELINE", "CANDIDATE"))
+    paired.add_argument("--top", type=int, metavar="N",
+                        help="limit stages to the largest candidate medians, excluding totals")
     args = parser.parse_args()
     if args.action == "measure":
         from openmx_results import has_energy, read_run
@@ -141,7 +170,7 @@ def main():
         report.update(status=record["status"], energy_hartree=record["energy_hartree"],
                       scf_samples=record["scf_samples"])
         return report, int(not has_energy(record))
-    return compare(args.pair), 0
+    return compare(args.pair, args.top), 0
 
 
 if __name__ == "__main__":

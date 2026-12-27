@@ -51,3 +51,11 @@ the individual ratios. Missing observations suppress affected statistics.
 Stage maxima can come from different ranks and need not add up to wall
 time. Inspect `max_abs_delta` and the reported SCF samples alongside
 timings. Apply tolerances appropriate to the observable.
+
+Add `--top 5` to keep the largest candidate stage medians with complete
+timing data, excluding the total and the DFT subtotal. A large rank
+range (maximum minus minimum) can indicate uneven work or waiting.
+Check ownership, placement and synchronization before redistributing work.
+If a clock appears in `timing_order_reversals`, the faster build changed
+between pairs. Inspect I/O and startup separately and collect more pairs
+before claiming a speedup.

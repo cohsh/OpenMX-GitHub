@@ -37,6 +37,18 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(result["max_abs_delta"]["force_ha_bohr"], 0.25)
         self.assertIsNone(result["max_abs_delta"]["stress_ha_bohr3"])
 
+    def test_mixed_pair_order_and_rank_spread(self):
+        runs = [observation(t, 100, ranks=2) for t in (7, 6, 6, 8)]
+        for row in runs:
+            row["stages"].update(A=dict(min_seconds=1.0, max_seconds=2.5),
+                                 B=dict(min_seconds=0.1, max_seconds=0.2))
+        with patch("openmx_results.read_run", side_effect=runs):
+            result = compare([(Path("a1"), Path("b1")), (Path("a2"), Path("b2"))], top=1)
+        self.assertEqual(result["timing_order_reversals"], ["wall_seconds", "elapsed_seconds"])
+        tables = result["max_rank_stage_seconds"]
+        self.assertEqual(list(tables), ["A"])
+        self.assertEqual(tables["A"]["candidate_rank_range_seconds"]["median"], 1.5)
+
     def test_internal_clock_only(self):
         runs = [observation(12, None), observation(6, None)]
         runs[1].update(wall_seconds=None, stages={})
