@@ -1,0 +1,85 @@
+"""Independent paired timings and isolated direct-process measurement checks."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from openmx_performance import compare, measure, peak_kib
+from test_openmx_convergence import run_record
+from test_openmx_input import SAMPLE
+
+
+def observation(wall, rss, ranks=1, energy=-5):
+    row = run_record(energy, 0.25)
+    row.update(wall_seconds=wall, peak_rss_kib=rss, mpi_ranks=ranks, omp_threads=2,
+               elapsed_seconds=wall-1, stages={"DFT": dict(min_seconds=1, max_seconds=wall-2)})
+    return row
+
+
+class PerformanceTests(unittest.TestCase):
+    def test_paired_layouts(self):
+        runs = [observation(12, 200), observation(6, 120, 2),
+                observation(10, 240), observation(5, 100, 2, -4.5)]
+        runs[1]["forces_ha_bohr"] = [[0.5, -0.5, 0]]
+        with patch("openmx_results.read_run", side_effect=runs):
+            result = compare([(Path("a1"), Path("b1")), (Path("a2"), Path("b2"))])
+        self.assertEqual(result["wall_seconds"]["baseline"], dict(min=10, median=11, max=12))
+        self.assertEqual(result["wall_seconds"]["paired_ratios"]["median"], 2)
+        self.assertEqual(result["layouts"]["candidate"]["mpi_ranks"], 2)
+        self.assertEqual(result["max_rank_stage_seconds"]["DFT"]["baseline"]["median"], 9)
+        self.assertEqual(result["peak_rss_kib"]["baseline_over_candidate"], 2)
+        self.assertEqual(result["max_abs_delta"]["energy_hartree"], 0.5)
+        self.assertEqual(result["max_abs_delta"]["force_ha_bohr"], 0.25)
+        self.assertIsNone(result["max_abs_delta"]["stress_ha_bohr3"])
+
+    def test_internal_clock_only(self):
+        runs = [observation(12, None), observation(6, None)]
+        runs[1].update(wall_seconds=None, stages={})
+        with patch("openmx_results.read_run", side_effect=runs):
+            result = compare([(Path("a"), Path("b"))])
+        self.assertIsNone(result["wall_seconds"]["baseline_over_candidate"])
+        self.assertEqual(result["elapsed_seconds"]["baseline_over_candidate"], 11/5)
+        self.assertIsNone(result["max_rank_stage_seconds"]["DFT"]["candidate"])
+
+    def test_reject_invalid_pairs(self):
+        a, b = Path("a"), Path("b")
+        for change in (dict(status="unconverged"), dict(grid=[7, 8, 8]), dict(species=["He"])):
+            runs = [observation(10, 100), observation(9, 100)]
+            runs[1].update(change)
+            with patch("openmx_results.read_run", side_effect=runs), self.assertRaises(ValueError):
+                compare([(a, b)])
+        with self.assertRaises(ValueError):
+            compare([(a, a)])
+
+    def test_rss_units(self):
+        self.assertEqual(peak_kib(8192, "darwin"), 8)
+        self.assertEqual(peak_kib(8192, "linux"), 8192)
+
+    @unittest.skipUnless(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
+                         "requires Linux or macOS wait4")
+    def test_direct_command_and_failed_child(self):
+        with tempfile.TemporaryDirectory(dir=".") as root:
+            directory = Path(root) / "new"
+            source = Path(root) / "sample.dat"
+            source.write_text(SAMPLE, encoding="utf-8")
+            exe = Path(sys.executable)
+            usage = SimpleNamespace(ru_maxrss=8192)
+            with patch("subprocess.Popen") as launch, patch("os.wait4", return_value=(1, 256, usage)):
+                metrics = measure(directory, exe, source, 3)
+                self.assertEqual(launch.call_args[0][0], [str(exe.resolve()), "input.dat", "-nt", "3"])
+                self.assertFalse(launch.call_args[1].get("shell"))
+                self.assertEqual(metrics["returncode"], 1)
+                self.assertEqual(json.loads((directory / "metrics.json").read_text()), metrics)
+                self.assertTrue((directory / "run.std").exists())
+                with self.assertRaises(FileExistsError):
+                    measure(directory, exe, source, 3)
+                self.assertEqual(launch.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
