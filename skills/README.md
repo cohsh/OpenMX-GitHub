@@ -5,6 +5,11 @@ contains one portable `SKILL.md` with a name, description and task-specific
 instructions. The skills are optional. Calculations and checks run directly
 from the source tree without an AI client.
 
+Run `python3 tools/check_skill_links.py` from the repository root to
+list the available tasks and check their local links. The checker expects
+single-line name and description fields and inline Markdown links.
+It works offline and does not check external websites.
+
 ## Use the skills
 
 Open a trusted checkout at the revision you intend to study. Choose a

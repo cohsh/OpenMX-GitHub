@@ -1,0 +1,47 @@
+---
+name: openmx-validation
+description: Design and interpret OpenMX regression, accuracy, memory and MPI or OpenMP scaling comparisons for a CPU code change.
+---
+
+# Validate an OpenMX CPU change
+
+Define the observable, unit and tolerance before measuring. Start from
+the [comparison checklist](../../CONTRIBUTING.md). The
+[CPU checks](../../openmx4.0/tests/README.md) give runnable examples in
+this unofficial fork. For an official release, use its bundled examples
+and available test modes. Record which checks the release supports.
+
+## Separate the sources of a difference
+
+1. Compare the same executable with itself to estimate repeatability.
+   Record the actual grid, solver, spin treatment, basis and restart state.
+   Discard comparisons between different physical states.
+2. Isolate the changed operation with an independent reference. For
+   example, enumerate integer modes for a Fourier mapping or use
+   orthogonal residuals with known weights for a constrained solve.
+   Exercise degenerate inputs and explicit failure paths.
+3. Compare full calculations at fixed parallelism. Check convergence
+   at every step before comparing final observables. Inspect the first
+   differing iteration when histories diverge. A small final energy
+   difference alone does not establish agreement of the trajectory.
+4. Change one parallel dimension at a time. Include uneven partitions
+   and a case exercising the changed boundary or spin branch. Check for
+   communication or indexing errors before attributing discrepancies
+   to roundoff.
+
+## Measure cost
+
+Use the same executable inputs, placement, thread settings and numerical
+libraries. Separate warm-up from measurement and alternate execution order.
+Report sample count, median wall time and spread. Include the SCF iteration
+count and time per iteration when available. Keep startup and I/O in the
+end-to-end figure.
+
+State whether memory is a per-process high-water mark, a scheduler's
+node-level measurement or an estimate from buffer sizes. Per-process
+peaks need not occur simultaneously. For fixed-size scaling, divide
+the baseline time by the parallel time and normalize by the ratio of
+allocated processing elements to report efficiency.
+
+Keep the raw measurements with the exact command and revision. Report
+failures, noise and untested conditions alongside any improvement.
