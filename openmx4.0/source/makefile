@@ -303,14 +303,16 @@ TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
+test-dos: ../tests/dos.c dos_integral.h
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-band:
+test-pulay test-api test-fft test-band test-dos:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-fft test-pulay
+check: test-fft test-pulay test-dos
+	./test-dos
 	./test-fft
 	./test-pulay
 
@@ -449,7 +451,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band test-dos *.o *.mod *.dbg
 
 #
 #
@@ -461,7 +463,7 @@ DosMain: DosMain.o Inputtools.o malloc_multidimarray.o Tetrahedron_Blochl.o
 	$(CC) -o $@ DosMain.o Inputtools.o malloc_multidimarray.o Tetrahedron_Blochl.o -lm 
 	cp DosMain $(DESTDIR)/DosMain
 
-DosMain.o :DosMain.c openmx_common.h
+DosMain.o :DosMain.c Inputtools.h dos_integral.h
 	$(CC) -o $@ -c DosMain.c
 Tetrahedron_Blochl.o : Tetrahedron_Blochl.c
 	$(CC) -o $@ -c Tetrahedron_Blochl.c 
