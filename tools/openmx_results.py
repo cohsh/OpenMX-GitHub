@@ -44,7 +44,7 @@ def timing(row):
 def read_output(path, expected_input=None):
     """Read a merged .out file. The SCF outcome requires separate stdout."""
     report = dict(energy_hartree=None, grid=None, forces_ha_bohr=None, species=None,
-                  positions_angstrom=None, cell_bohr=None, elapsed_seconds=None,
+                  positions_angstrom=None, cell_bohr=None, stress_ha_bohr3=None, elapsed_seconds=None,
                   mpi_ranks=None, omp_threads=None, stages={})
     in_table = mulliken = False
     with Path(path).open(encoding="utf-8") as lines:
@@ -123,12 +123,15 @@ def unique(folder, pattern):
 
 def read_run(path):
     path = Path(path)
+    if path.suffix == ".out" and path.is_file():
+        return dict(read_output(path), status="unknown", finished=None, scf_samples=None,
+                    wall_seconds=None, peak_rss_kib=None)
     stdout = unique(path, "*.std") if path.is_dir() else path
     folder = stdout.parent
     original = folder / "input.dat"
     expected = original.read_text(encoding="utf-8") if original.exists() else None
     result = read_output(unique(folder, "*.out"), expected)
-    result.update(stress_ha_bohr3=None, wall_seconds=None, peak_rss_kib=None)
+    result.update(wall_seconds=None, peak_rss_kib=None)
     with stdout.open(encoding="utf-8") as lines:
         scf = summarize(with_stress(lines, result))
     result.update(status=scf["status"], finished=scf["finished"],
@@ -203,7 +206,8 @@ def compare(a, b, tolerances):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = actions(parser)
-    commands.add_parser("show").add_argument("run", type=Path)
+    commands.add_parser("show").add_argument("run", type=Path,
+        help="run directory, standard output or a merged .out without convergence evidence")
     check = commands.add_parser("compare")
     check.add_argument("reference", type=Path)
     check.add_argument("candidate", type=Path)

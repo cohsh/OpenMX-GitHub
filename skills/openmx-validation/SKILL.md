@@ -62,6 +62,10 @@ magnetons. The numbers above illustrate the syntax. Compare requires
 confirmed SCF convergence, matching FFT grids, matching ordered atoms
 and all requested values. A failure gives a nonzero exit code.
 
+For an archived system file without stdout, `show system.out` extracts
+available data with status `unknown` and exit 1. Recover the original
+stdout before using it as a regression reference.
+
 Check cell vectors and coordinates in the original inputs independently.
 Printed positions have limited precision. Compare the final Mulliken
 spin moment together with local orientations, especially for compensated

@@ -63,6 +63,14 @@ class ResultTests(unittest.TestCase):
         self.assertIsNone(row["wall_seconds"])
         self.assertEqual(row["elapsed_seconds"], 1.2)
 
+    def test_merged_file_alone(self):
+        record = read_run(self.output)
+        self.assertEqual(record["status"], "unknown")
+        self.assertEqual(record["energy_hartree"], -5)
+        self.assertIsNone(record["stress_ha_bohr3"])
+        with self.assertRaises(ValueError):
+            compare(record, record, dict(energy_hartree=0))
+
     def test_limits(self):
         row = read_run(self.stdout)
         other = dict(row, forces_ha_bohr=[[0, 0, 0]])
