@@ -4,6 +4,7 @@
 #include <time.h>
 #include "openmx_common.h"
 #include "mpi.h"
+#include "mixing_grid.h"
 
 
 
@@ -20,18 +21,7 @@ double Mixing_DM(int MD_iter,
                  double *ReRhoAtomk,
                  double *ImRhoAtomk)
 {
-  int pSCF_iter,NumMix,NumSlide;
-  int spin,ct_AN,wan1,TNO1,h_AN,Gh_AN,wan2;
-  int TNO2,i,j,ian,jan,m,n;
-  int spinmax,k1,k2,k3;
-  int Mc_AN,Gc_AN;
-  double time0;
   double TStime,TEtime;
-  int numprocs,myid,ID;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
 
   MPI_Barrier(mpi_comm_level1);
   dtime(&TStime);
@@ -46,155 +36,34 @@ double Mixing_DM(int MD_iter,
     return 0.0; 
   }
 
-  /*******************************************************
-                     Simple Mixing
-  *******************************************************/
-
-  if (Mixing_switch==0){
-
-    if (MD_iter==1 && SCF_iter==1){
-
-      Simple_Mixing_DM(0,1.0,DM[0],DM[1],DM[2], 
-		       iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
+  /* DIIS and GR-Pulay start with a unit-weight step. ADIIS starts
+     its energy optimization directly at Pulay_SCF. */
+  if (Mixing_switch==0 || Mixing_switch==1 || Mixing_switch==2 || Mixing_switch==6){
+    int first = SCF_iter==1 && (Mixing_switch==1 || Mixing_switch==2);
+    if (Mixing_switch==0 || (!first && SCF_iter<Pulay_SCF)){
+      int initial = Mixing_switch==0 && MD_iter==1 && SCF_iter==1;
+      Simple_Mixing_DM(!initial, initial ? 1.0 : Mixing_weight,
+                       DM[0], DM[1], DM[2], iDM[0], iDM[1], iDM[2],
+                       ResidualDM[2], iResidualDM[2]);
     }
     else{
-
-      Simple_Mixing_DM(1,Mixing_weight,DM[0],DM[1],DM[2],
-		       iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
+      int step = first ? 1 : SCF_iter-Pulay_SCF+2;
+      if (Mixing_switch==1) DIIS_Mixing_DM(step, ResidualDM, iResidualDM);
+      else if (Mixing_switch==2) GR_Pulay_DM(step, ResidualDM);
+      else ADIIS_Mixing_DM(step, ResidualDM, iResidualDM);
     }
   }
 
-  /*******************************************************
-    Pulay's method
-
-    Residual Minimazation Method (RMM) using
-    Direct Inversion in the Iterative Subspace (DIIS)
-  *******************************************************/
-
-  else if (Mixing_switch==1){
-
-    if (SCF_iter==1){
-      DIIS_Mixing_DM(1,ResidualDM,iResidualDM);
-    }
-    else if (SCF_iter<=(Pulay_SCF-1)){
-
-      Simple_Mixing_DM(1,Mixing_weight,DM[0],DM[1],DM[2],
-		       iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
-    }
-    else if (SCF_iter==Pulay_SCF)
-      DIIS_Mixing_DM(2,ResidualDM,iResidualDM);
-    else 
-      DIIS_Mixing_DM(SCF_iter-(Pulay_SCF-2),ResidualDM,iResidualDM);
-  }
-
-  /*********************************************************
-     Guaranteed-Reduction Pulay's method (GR-Pulay method)
-  *********************************************************/
-
-  else if (Mixing_switch==2){
-    if (SCF_iter==1){
-      GR_Pulay_DM(1,ResidualDM);
-    }
-    else if (SCF_iter<=(Pulay_SCF-1))
-      Simple_Mixing_DM(1,Mixing_weight,DM[0],DM[1],DM[2],
-		       iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
-    else if (SCF_iter==Pulay_SCF)
-      GR_Pulay_DM(2,ResidualDM);
-    else 
-      GR_Pulay_DM(SCF_iter-(Pulay_SCF-2),ResidualDM);
-  }
-  
-  /*********************************************************
-               Kerker simple mixing in k-space
-  *********************************************************/
-
-  else if (Mixing_switch==3){
-
-    if (MD_iter==1 && SCF_iter0==1 && SucceedReadingDMfile==0){
-      Kerker_Mixing_Rhok(0, Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-
-    else if (MD_iter==1 && SCF_iter==1){
-      Kerker_Mixing_Rhok(0, Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-
-    else if ( (SCF_iter%30)==1) {
-      Kerker_Mixing_Rhok(1,Max_Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-
-    else{
-      Kerker_Mixing_Rhok(1,Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-  }
-
-  /*********************************************************
-   RMM-DIIS mixing with Kerker's weighting factor in k-space
-  *********************************************************/
-
-  else if (Mixing_switch==4){
- 
-    if (MD_iter==1 && SCF_iter==1){
-      Kerker_Mixing_Rhok(0,Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-
-    else if (SCF_iter<Pulay_SCF){
-      Kerker_Mixing_Rhok(1,Mixing_weight,
-                         ReRhok,ImRhok,
-                         Residual_ReRhok,Residual_ImRhok,
-                         ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-    }
-
-    else{
-
-      if (6<SCF_iter){
-	DIIS_Mixing_Rhok(SCF_iter-(Pulay_SCF-3),
-			 Mixing_weight,
-			 ReRhok,ImRhok,
-			 Residual_ReRhok,Residual_ImRhok,
-			 ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-      }
-      else{
-	DIIS_Mixing_Rhok(SCF_iter,
-			 Mixing_weight,
-			 ReRhok,ImRhok,
-			 Residual_ReRhok,Residual_ImRhok,
-			 ReVk,ImVk,ReRhoAtomk,ImRhoAtomk);
-      }  
-
-    }
-  }
-
-  /*******************************************************
-    ADIIS method:
-    Augmented Roothaan-Hall (ARH) energy function 
-    +
-    Direct Inversion in the Iterative Subspace (DIIS)
-  *******************************************************/
-
-  else if (Mixing_switch==6){
-
-    if (SCF_iter<=(Pulay_SCF-1)){
-      Simple_Mixing_DM(1,Mixing_weight,DM[0],DM[1],DM[2],
-		       iDM[0],iDM[1],iDM[2],ResidualDM[2],iResidualDM[2]);
-
-    }
-    else 
-      ADIIS_Mixing_DM(SCF_iter-Pulay_SCF+2,ResidualDM,iResidualDM);
+  else if (Mixing_switch==3 || Mixing_switch==4){
+    Grid_History grid = Density_History(ReRhok, ImRhok, Residual_ReRhok, Residual_ImRhok);
+    int initial = MD_iter==1 && (SCF_iter==1 ||
+                  (Mixing_switch==3 && SCF_iter0==1 && !SucceedReadingDMfile));
+    int step = !initial && Mixing_switch==4 && SCF_iter>=Pulay_SCF
+             ? Grid_Pulay_Step(SCF_iter) : 0;
+    double mix = !initial && Mixing_switch==3 && SCF_iter%30==1
+               ? Max_Mixing_weight : Mixing_weight;
+    double scale = Mix_Grid(grid, step, !initial, mix);
+    Grid_Density_Output(grid, ReVk, ImVk, ReRhoAtomk, ImRhoAtomk, scale);
   }
 
   /*******************************************************
@@ -213,8 +82,7 @@ double Mixing_DM(int MD_iter,
 
   MPI_Barrier(mpi_comm_level1);
   dtime(&TEtime);
-  time0 = TEtime - TStime;
-  return time0;
+  return TEtime - TStime;
 } 
 
 

@@ -108,7 +108,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           VNAF.o Dr_VNAF.o VH_AtomF.o Dr_VH_AtomF.o RF_BesselF.o QuickSort.o Nonlocal_RadialF.o \
           KumoF.o Dr_KumoF.o Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
           EulerAngle_Spin.o Smoothing_Func.o Orbital_Moment.o Pot_NeutralAtom.o mixing_weight.o Simple_Mixing_DM.o \
-          pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
+          mixing_grid.o pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
           Total_Energy.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o Cont_Matrix2.o \
           Cont_Matrix3.o Cont_Matrix4.o Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
           Set_XC_Grid.o \
@@ -212,6 +212,8 @@ openmx.o openmx_api.o openmx_run.o Runtest.o Maketest.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h
 openmx_api.o: openmx_api.h
 openmx_run.o: tran_prototypes.h tran_variables.h
+DFT.o: Inputtools.h flpq_dm.h lapack_prototypes.h mixing_grid.h
+mixing_grid.o: mixing_grid.h mixing_weight.h tran_variables.h tran_prototypes.h
 mixing_grid.o pulay.o: openmx_common.h
 DIIS_Mixing_Rhok.o pulay.o: lapack_prototypes.h
 DIIS_Mixing_Rhok.o pulay.o DIIS_Mixing_DM.o Mixing_H.o: pulay.h
@@ -291,9 +293,10 @@ TRAN_Apply_Bias2e.o TRAN_Calc_CentGreen.o TRAN_Credit.o TRAN_Output_HKS_Write_Gr
 TRAN_Channel_Functions.o: lapack_prototypes.h
 TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_variables.h
 
-FFT_INDEX_OBJECTS = Cluster_DFT_Col.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o \
-                    Mixing_V.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
+Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
+FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
 $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
+TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-fft: ../tests/fft_index.c fft_index.h

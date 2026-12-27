@@ -3131,29 +3131,6 @@ void ADIIS_Mixing_DM(int SCF_iter, double ******ResidualDM, double ******iResidu
 void GR_Pulay_DM(int SCF_iter, double ******ResidualDM);
 
 
-void Kerker_Mixing_Rhok(int Change_switch,
-                        double Mix_wgt,
-                        double ***ReRhok,
-                        double ***ImRhok,
-                        double **Residual_ReRhok,
-                        double **Residual_ImRhok,
-                        double *ReVk,
-                        double *ImVk,
-                        double *ReRhoAtomk,
-                        double *ImRhoAtomk);
-
-void DIIS_Mixing_Rhok(int SCF_iter,
-                      double Mix_wgt,
-                      double ***ReRhok,
-                      double ***ImRhok,
-                      double **Residual_ReRhok,
-                      double **Residual_ImRhok,
-                      double *ReVk,
-                      double *ImVk,
-                      double *ReRhoAtomk,
-                      double *ImRhoAtomk);
-
- 
 void Overlap_Cluster(double ****OLP, double **S,int *MP);
 void Overlap_Cluster_Ss(double ****OLP0, double *Ss, int *MP, int myworld1);
 void Overlap_Cluster_LNO_Ss(double ****OLP0, double *Ss, int *MP, int spin, int myworld1);
