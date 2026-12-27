@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Restore supplementary files omitted from the OpenMX 4.0 Git snapshot."""
 import argparse
-import hashlib
 from pathlib import Path
 import shutil
 import tarfile
 import tempfile
 from urllib.request import urlopen
+
+from openmx_cli import stream_digest
 
 URL = "https://www.openmx-square.org/openmx4.0.tar.gz"
 SHA256 = "8d5338faf70885f276352bbd2826cdfed2ffd08f33eca58752666d79a7d0c3bf"
@@ -29,10 +30,7 @@ def selected(name, include_all):
 
 
 def restore(archive, include_all):
-    digest = hashlib.sha256()
-    for chunk in iter(lambda: archive.read(1024 * 1024), b""):
-        digest.update(chunk)
-    if digest.hexdigest() != SHA256:
+    if stream_digest(archive) != SHA256:
         raise SystemExit("SHA-256 mismatch for openmx4.0.tar.gz. No files were extracted.")
     archive.seek(0)
     added = kept = 0

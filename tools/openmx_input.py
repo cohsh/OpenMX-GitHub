@@ -76,11 +76,16 @@ def basis_info(spec, optimize):
     return dict(basis=spec, pao=stem, channels=levels)
 
 
-def read_header(root, folder, stem, keys):
-    """Read the scalar PAO or VPS fields used by SetPara_DFT.c."""
+def database_file(root, folder, stem):
     path = root / folder / (stem + "." + folder.lower())
     require(root in path.resolve().parents, f"{folder} file is outside the selected database")
     require(path.is_file(), f"missing {folder}/{path.name}")
+    return path
+
+
+def read_header(root, folder, stem, keys):
+    """Read the scalar PAO or VPS fields used by SetPara_DFT.c."""
+    path = database_file(root, folder, stem)
     fields = {}
     with path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
@@ -270,6 +275,11 @@ class OpenMXInput:
                     requested_kgrid=kgrid, fixed_grid=fixed, warnings=warnings)
 
 
+def database_root(doc, source, data=None):
+    """Resolve the database relative to the original launch directory."""
+    return Path(data or Path(source).parent / doc.value("DATA.PATH", "../DFT_DATA19")).resolve()
+
+
 def prepare_case(doc, source, directory, data=None):
     """Relocate a template for a fresh run with an isolated output directory."""
     base = doc.check()
@@ -278,9 +288,7 @@ def prepare_case(doc, source, directory, data=None):
             "use an input without restart dependencies")
     require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", base["system"]),
             "use a simple System.Name for isolated cases")
-    # Resolve relative data paths from the original launch directory.
-    database = data or Path(source).parent / doc.value("DATA.PATH", "../DFT_DATA19")
-    relative = os.path.relpath(Path(database).resolve(), Path(directory).resolve())
+    relative = os.path.relpath(database_root(doc, source, data), Path(directory).resolve())
     require(not re.search(r"[\s#]", relative), "use a database path without spaces or #")
     return doc.derive({"System.CurrentDirectory": "./", "DATA.PATH": relative})
 

@@ -187,7 +187,16 @@ def differences(a, b):
     return result
 
 
+def validate_tolerances(limits):
+    require(any(value is not None for value in limits.values()), "specify an absolute tolerance")
+    for value in limits.values():
+        if value is not None:
+            require(finite(value) >= 0, "negative tolerance")
+    return limits
+
+
 def compare(a, b, tolerances):
+    validate_tolerances(tolerances)
     require(has_energy(a) and has_energy(b), "both runs need converged SCF histories and energies")
     require(same_structure(a, b), "structures differ or are missing")
     require(a["grid"] and a["grid"] == b["grid"], "different or missing grids")
@@ -195,12 +204,24 @@ def compare(a, b, tolerances):
     checks = {}
     for key, tol in tolerances.items():
         if tol is not None:
-            require(finite(tol) >= 0, "negative tolerance")
             require(delta[key] is not None, f"missing {key}")
             checks[key] = delta[key] <= tol
     return dict(status="passed" if all(checks.values()) else "failed",
                 absolute_differences=delta, checks=checks, grid=a["grid"],
                 scf_samples=[r["scf_samples"] for r in (a, b)])
+
+
+def add_tolerances(check):
+    check.add_argument("--energy-tol", type=float, required=True, help="total energy in Ha")
+    check.add_argument("--force-tol", type=float, help="force component in Ha/Bohr")
+    check.add_argument("--stress-tol", type=float, help="stress component in Ha/Bohr^3")
+    check.add_argument("--spin-tol", type=float, help="total spin moment in Bohr magnetons")
+
+
+def tolerances(args):
+    limits = dict(energy_hartree=args.energy_tol, force_ha_bohr=args.force_tol,
+                  stress_ha_bohr3=args.stress_tol, spin_moment_muB=args.spin_tol)
+    return validate_tolerances(limits)
 
 
 def main():
@@ -211,18 +232,13 @@ def main():
     check = commands.add_parser("compare")
     check.add_argument("reference", type=Path)
     check.add_argument("candidate", type=Path)
-    check.add_argument("--energy-tol", type=float, required=True, help="total energy in Ha")
-    check.add_argument("--force-tol", type=float, help="force component in Ha/Bohr")
-    check.add_argument("--stress-tol", type=float, help="stress component in Ha/Bohr^3")
-    check.add_argument("--spin-tol", type=float, help="total spin moment in Bohr magnetons")
+    add_tolerances(check)
     args = parser.parse_args()
     if args.action == "show":
         result = read_run(args.run)
         ok = has_energy(result)
     else:
-        limits = dict(energy_hartree=args.energy_tol, force_ha_bohr=args.force_tol,
-                      stress_ha_bohr3=args.stress_tol, spin_moment_muB=args.spin_tol)
-        result = compare(read_run(args.reference), read_run(args.candidate), limits)
+        result = compare(read_run(args.reference), read_run(args.candidate), tolerances(args))
         ok = result["status"] == "passed"
     return result, int(not ok)
 

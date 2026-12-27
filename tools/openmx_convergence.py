@@ -1,21 +1,16 @@
 """Prepare fixed-geometry OpenMX sweeps and compare runs with the final case."""
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
 
-from openmx_cli import actions, finite, json_main, require
+from openmx_cli import actions, digest, finite, json_main, require
 from openmx_input import OpenMXInput, assignments, grid, prepare_case, real
 
 
 def case_name(index):
     return f"case-{index:03d}"
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def variant(doc, axis, value):

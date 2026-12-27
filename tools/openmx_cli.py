@@ -1,7 +1,25 @@
 """Shared numeric checks and JSON conventions for OpenMX command-line tools."""
 
+import hashlib
 import json
 import math
+from pathlib import Path
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def stream_digest(stream):
+    value = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        value.update(chunk)
+    return value.hexdigest()
+
+
+def file_digest(path):
+    with Path(path).open("rb") as stream:
+        return stream_digest(stream)
 
 
 def require(condition, reason):
