@@ -5,9 +5,11 @@
 #include <mpi.h>
 #include <unistd.h>
 #include "openmx_common.h"
+#include "fft_grid.h"
 #include "lapack_prototypes.h"
 #include "tran_prototypes.h"
 #include "tran_variables.h"
+#include "tran_poisson_line.h"
 
 void FFT2D_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok);
 
@@ -441,7 +443,7 @@ static void TRAN_Poisson_Current(double *Rho, dcomplex **Jbound)
 {
   int i, k1, k2, k3;
   int GN, GNs, BN_CB, N2D_12, N2D_23;
-  double sk2, sk3, Gx, Gy, Gz;
+  double Gx, Gy, Gz;
   double da2, Gpara2;
   int myid, numprocs;
   dcomplex *DL, *D, *DU, *B;
@@ -484,53 +486,18 @@ static void TRAN_Poisson_Current(double *Rho, dcomplex **Jbound)
   solve finite difference equations
   ****************************************************/
 
-  da2 = Dot_Product(gtv[1], gtv[1]);
-  N2D_23 = Ngrid3*Ngrid2;
-  GNs = ((myid*N2D_23 + numprocs - 1) / numprocs)*Ngrid1;
+  if (Ngrid1<2){
+    fprintf(stderr, "The current density boundary conditions require at least two grid points.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  const TRAN_LineGrid grid = TRAN_Line_Grid(myid, numprocs);
+  da2 = grid.step2;
 
   for (BN_CB = 0; BN_CB<My_NumGridB_CB; BN_CB += Ngrid1){
 
-    GN = BN_CB + GNs;
-    k3 = GN / (Ngrid2*Ngrid1);
-    k2 = (GN - k3*Ngrid2*Ngrid1) / Ngrid1;
-
-    if (k2<Ngrid2 / 2) sk2 = (double)k2;
-    else             sk2 = (double)(k2 - Ngrid2);
-
-    if (k3<Ngrid3 / 2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
-
-    Gx = sk2*rtv[2][1] + sk3*rtv[3][1];
-    Gy = sk2*rtv[2][2] + sk3*rtv[3][2];
-    Gz = sk2*rtv[2][3] + sk3*rtv[3][3];
-    Gpara2 = Gx*Gx + Gy*Gy + Gz*Gz;
-
-    for (k1 = 0; k1<(Ngrid1 - 1); k1++){
-      DL[k1].r = 1.0;
-      DL[k1].i = 0.0;
-      DU[k1].r = 1.0;
-      DU[k1].i = 0.0;
-    }
-
-    for (k1 = 0; k1<(Ngrid1 - 0); k1++){
-      D[k1].r = -2.0 - da2*Gpara2;
-      D[k1].i = 0.0;
-    }
-
-    /* scale terms with Gpara=0 */
-
-    if (k2 == 0 && k3 == 0){
-      for (k1 = 0; k1<Ngrid1; k1++){
-        ReRhok[BN_CB + k1] *= TRAN_Poisson_Gpara_Scaling;
-      }
-    }
-
-    /* set B */
-
-    for (k1 = 0; k1<(Ngrid1 - 0); k1++){
-      B[k1].r = -da2*ReRhok[BN_CB + k1];
-      B[k1].i = -da2*ImRhok[BN_CB + k1];
-    }
+    TRAN_Prepare_Line(grid.first+BN_CB, &k2, &k3, da2, -da2,
+                      ReRhok+BN_CB, ImRhok+BN_CB, DL, D, DU, B);
 
     /* add the boundary condition */
     B[0].r = B[0].r - 2.0 * sqrt(da2) * Jbound[0][k3 + k2*Ngrid3].r;
@@ -556,18 +523,7 @@ static void TRAN_Poisson_Current(double *Rho, dcomplex **Jbound)
       /*printf("DEBUG5:  %15.5e  %15.5e\n", DL[Ngrid1 - 2].r * ReRhok[Ngrid1 - 2] + D[Ngrid1 - 1].r * ReRhok[Ngrid1 - 1], B[Ngrid1 - 1].r);*/
     }
     else {
-      n = Ngrid1 - 0;
-      nrhs = 1;
-      ldb = Ngrid1 - 0;
-
-      F77_NAME(zgtsv, ZGTSV)(&n, &nrhs, DL, D, DU, B, &ldb, &info);
-
-      /* store B to ReRhok and ImRhok */
-
-      for (k1 = 0; k1<(Ngrid1 - 0); k1++) {
-        ReRhok[BN_CB + k1] = B[k1].r;
-        ImRhok[BN_CB + k1] = B[k1].i;
-      }
+      TRAN_Solve_Line(DL, D, DU, B, ReRhok+BN_CB, ImRhok+BN_CB);
     }
 
   } /* BN2 */

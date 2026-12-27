@@ -17,10 +17,12 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "fft_grid.h"
 #include <mpi.h>
 #include "tran_prototypes.h"
 #include "tran_variables.h"
 #include "lapack_prototypes.h"
+#include "tran_poisson_line.h"
 
 #include <fftw3.h> 
 
@@ -75,7 +77,7 @@ double TRAN_Poisson_FFT(double *ReRhok, double *ImRhok)
   int N2D,GNs,GN,BN_CB,ip,MN1;
   int LN,BN,CN,N3[4];
   double time0;
-  double tmp0,sk1,sk2,sk3;
+  double tmp0;
   double Gx,Gy,Gz,fac_invG2;
   double gateV,cv,cc,a,b,v,v0;
   double v1,x0,x1,x;
@@ -105,41 +107,7 @@ double TRAN_Poisson_FFT(double *ReRhok, double *ImRhok)
                        4*PI/G2/N^3
   ****************************************************/
   
-  tmp0 = 4.0*PI/(double)(Ngrid1*Ngrid2*Ngrid3);
-  
-  N2D = Ngrid3*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid1;
-  
-  for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB++){
-
-    GN = BN_CB + GNs;     
-    k3 = GN/(Ngrid2*Ngrid1);    
-    k2 = (GN - k3*Ngrid2*Ngrid1)/Ngrid1;
-    k1 = GN - k3*Ngrid2*Ngrid1 - k2*Ngrid1; 
-
-    if (k1<Ngrid1/2) sk1 = (double)k1;
-    else             sk1 = (double)(k1 - Ngrid1);
-
-    if (k2<Ngrid2/2) sk2 = (double)k2;
-    else             sk2 = (double)(k2 - Ngrid2);
-
-    if (k3<Ngrid3/2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
-
-    Gx = sk1*rtv[1][1] + sk2*rtv[2][1] + sk3*rtv[3][1];
-    Gy = sk1*rtv[1][2] + sk2*rtv[2][2] + sk3*rtv[3][2]; 
-    Gz = sk1*rtv[1][3] + sk2*rtv[2][3] + sk3*rtv[3][3];
-    fac_invG2 = tmp0/(Gx*Gx + Gy*Gy + Gz*Gz);
-
-    if (k1==0 && k2==0 && k3==0){
-      ReRhok[BN_CB] = 0.0;
-      ImRhok[BN_CB] = 0.0;
-    }
-    else{
-      ReRhok[BN_CB] *= fac_invG2;
-      ImRhok[BN_CB] *= fac_invG2;
-    }
-  }  
+  Apply_CB_Coulomb_Kernel(ReRhok, ImRhok, 0.0, myid, numprocs);
 
   /****************************************************
         find the Hartree potential in real space
@@ -283,7 +251,7 @@ double TRAN_Poisson_FD(double *ReRhok, double *ImRhok,int SCF_iter,int TRAN_SCF_
 { 
   int i,j,k,k1,k2,k3,ip;
   int GN,BN_AB,GNs,BN_CB,N2D;
-  double sk1,sk2,sk3,Gx,Gy,Gz;
+  double Gx,Gy,Gz;
   double da2,Gpara2,a,cc,cv,gateV;
   double TStime,TEtime,etime;
   int myid,numprocs;
@@ -317,53 +285,13 @@ double TRAN_Poisson_FD(double *ReRhok, double *ImRhok,int SCF_iter,int TRAN_SCF_
           solve finite difference equations
   ****************************************************/
         
-  da2 = Dot_Product(gtv[1],gtv[1]);
-  N2D = Ngrid3*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid1;
+  const TRAN_LineGrid grid = TRAN_Line_Grid(myid, numprocs);
+  da2 = grid.step2;
 
   for (BN_CB=0; BN_CB<My_NumGridB_CB; BN_CB+=Ngrid1){
 
-    GN = BN_CB + GNs;     
-    k3 = GN/(Ngrid2*Ngrid1);    
-    k2 = (GN - k3*Ngrid2*Ngrid1)/Ngrid1;
-    
-    if (k2<Ngrid2/2) sk2 = (double)k2;
-    else             sk2 = (double)(k2 - Ngrid2);
-
-    if (k3<Ngrid3/2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
-
-    Gx = sk2*rtv[2][1] + sk3*rtv[3][1];
-    Gy = sk2*rtv[2][2] + sk3*rtv[3][2]; 
-    Gz = sk2*rtv[2][3] + sk3*rtv[3][3];
-    Gpara2 = Gx*Gx + Gy*Gy + Gz*Gz;
-
-    for (k1=0; k1<(Ngrid1-1); k1++){
-      DL[k1].r = 1.0;
-      DL[k1].i = 0.0;
-      DU[k1].r = 1.0;
-      DU[k1].i = 0.0;
-    }         
-
-    for (k1=0; k1<(Ngrid1-0); k1++){
-      D[k1].r = -2.0 - da2*Gpara2;
-      D[k1].i = 0.0;
-    }
-
-    /* scale terms with Gpara=0 */ 
-
-    if (k2==0 && k3==0){
-      for (k1=0; k1<Ngrid1; k1++){
-	ReRhok[BN_CB+k1] *= TRAN_Poisson_Gpara_Scaling;
-      }
-    }
-
-    /* set B */
-
-    for (k1=0; k1<Ngrid1; k1++){
-      B[k1].r = -4.0*PI*da2*ReRhok[BN_CB+k1];
-      B[k1].i = -4.0*PI*da2*ImRhok[BN_CB+k1];
-    }
+    TRAN_Prepare_Line(grid.first+BN_CB, &k2, &k3, da2, -4.0*PI*da2,
+                      ReRhok+BN_CB, ImRhok+BN_CB, DL, D, DU, B);
 
     /* add the boundary conditions */
 
@@ -374,18 +302,7 @@ double TRAN_Poisson_FD(double *ReRhok, double *ImRhok,int SCF_iter,int TRAN_SCF_
 
     /* solve the linear equation */ 
 
-    n = Ngrid1-0;
-    nrhs = 1;
-    ldb = Ngrid1-0;
-     
-    F77_NAME(zgtsv,ZGTSV)(&n, &nrhs, DL, D, DU, B, &ldb, &info);
-
-    /* store B to ReRhok and ImRhok */
-
-    for (k1=0; k1<Ngrid1; k1++){
-      ReRhok[BN_CB+k1] = B[k1].r;
-      ImRhok[BN_CB+k1] = B[k1].i;
-    }
+    TRAN_Solve_Line(DL, D, DU, B, ReRhok+BN_CB, ImRhok+BN_CB);
 
     /* initial treatment when the NEGF calculation starts */
 
@@ -1254,8 +1171,7 @@ double TRAN_Poisson_FDG(double *ReRhok, double *ImRhok)
     GN = BN_C + GNs;
     k3 = GN/N2D;
     
-    if (k3<Ngrid3/2) sk3 = (double)k3;
-    else             sk3 = (double)(k3 - Ngrid3);
+    sk3 = OpenMX_FFT_Index(k3, Ngrid3);
 
     Gx = sk3*rtv[3][1];
     Gy = sk3*rtv[3][2]; 
