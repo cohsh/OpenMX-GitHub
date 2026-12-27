@@ -305,7 +305,8 @@ TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
-test-pulay test-api test-fft:
+test-band: ../tests/band.c libopenmx_api.a band_solver.h
+test-pulay test-api test-fft test-band:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
@@ -448,7 +449,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-pulay test-api test-fft test-band *.o *.mod *.dbg
 
 #
 #

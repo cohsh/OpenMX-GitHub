@@ -58,3 +58,32 @@ does not impose a universal accuracy tolerance.
 Use `work/unfolding_example/BCC_Fe_Perfect.dat` for a fixed odd grid of
 27 points per axis. Use `work/GaAs.dat` for noncollinear spin with spin-orbit
 coupling. Keep each case in its own run directory.
+
+## Band reuse and MPI layout
+
+The CPU band solver can retain unweighted eigenvectors through the
+chemical potential search. For a fixed geometry and basis it can also
+retain the orthonormalizing overlap transforms between SCF iterations.
+Each new DFT loop starts with empty storage. A rank assigned only one
+k point can use the original distributed-vector path.
+
+`scf.Band.Cache.MiB` controls additional storage per MPI rank. The default
+is 64 MiB. A value of 0 selects recomputation on the multiple-point path.
+The solver prioritizes the vectors and adds the overlap transforms if
+space permits. Ranks agree on the fallback before starting collective
+matrix construction. This budget excludes the ordinary solver workspace.
+
+Use `work/Cdia.dat` with one rank and set `level.of.stdout` to 2. Run two
+fresh cases with the cache set to 0 and 64. Compare the final observables
+as above. Use `python3 tools/openmx_scf.py run.std` on each stdout file to
+inspect `band_by_rank`. The solve count includes overlap and Hamiltonian
+solves. A distributed solve appears on each participating rank, so adding
+rank counts would overcount distinct problems. Solver time excludes
+matrix assembly, back transformation and density construction.
+
+Build `test-band` with the same settings as `test-api`. Run the executable
+with one rank and then four, for example
+`mpirun -np 4 ./openmx4.0/source/test-band`. The checks include a rank
+with no assigned states, an asymmetric memory requirement, a vector
+packing round trip, and the expected mesh weights. No database is needed
+for these checks.

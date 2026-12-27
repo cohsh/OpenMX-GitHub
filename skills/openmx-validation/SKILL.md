@@ -33,6 +33,12 @@ values only for the specified cases.
    communication or indexing errors before attributing discrepancies
    to roundoff.
 
+For a change to band diagonalization, follow the
+[band reuse checks](../../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
+Compare the number of solves with the actual k-point distribution.
+Check memory-limited replay as well as reuse. Keep spin channels,
+occupations and spin-orbit coupling consistent across runs.
+
 ## Measure cost
 
 Use the same executable inputs, placement, thread settings and numerical

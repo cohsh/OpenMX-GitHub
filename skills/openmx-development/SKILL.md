@@ -19,6 +19,22 @@ before choosing an edit location.
 | Who owns an array? | [Declarations](../../openmx4.0/source/openmx_common.h) | Trace allocation, initialization, redistribution and release. Check each lifetime across consecutive cases. |
 | Which result is compared? | [Regression driver](../../openmx4.0/source/Runtest.c) | Trace the output key to its writer. Check precision, units and the MD step represented. |
 
+## Trace a band solve
+
+For the CPU band solver, follow the
+[collinear](../../openmx4.0/source/Band_DFT_Col.c) or
+[noncollinear](../../openmx4.0/source/Band_DFT_NonCol.c) caller into
+[the shared solver](../../openmx4.0/source/band_solver.c). Look for
+`band_prepare` and `band_release` to determine the lifetime of stored data.
+An overlap transform may survive an SCF step at fixed geometry. A
+Hamiltonian eigenvector must be recomputed for the next Hamiltonian.
+Check where occupations are applied in place before retaining a vector.
+
+Keep process-grid initialization, eigensolver selection and basis
+transformations in the shared implementation. Distinguish the orbital
+and spinor descriptors when tracing a distributed matrix. Inspect
+the actual solver calls in both the stored and replayed paths.
+
 ## Define the change
 
 - Reproduce the issue with the smallest matching input. Record the first
