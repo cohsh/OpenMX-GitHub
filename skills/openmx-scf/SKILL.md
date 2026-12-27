@@ -1,6 +1,6 @@
 ---
 name: openmx-scf
-description: Diagnose OpenMX SCF convergence, distinguish incomplete runs from unconverged MD steps, and interpret residual and energy changes in CPU output.
+description: Diagnose OpenMX SCF convergence, extract residual histories by MD step, and investigate oscillation, stagnation or growth in CPU output.
 ---
 
 # Diagnose an OpenMX calculation
@@ -34,6 +34,35 @@ The optional reader below comes from an unofficial OpenMX CPU fork.
 4. Confirm the final energy against the corresponding `Utot.` in the
    system output. Check the force components and spin state before
    interpreting two close energies as equivalent results.
+
+## Investigate a residual trend
+
+Run `python3 tools/openmx_scf.py run.std --diagnose` for a short assessment
+of each MD step. Add `--history` to retain the full sequence of printed
+`NormRD` values. For long runs start with the diagnostics alone.
+
+Read `steps` for explicit outcomes. In an interrupted run, `pending`
+describes the last unfinished step. In a quiet run, earlier steps without
+outcome messages appear in `unreported_steps` and the last one in
+`pending`. Their convergence is unknown. A mismatch between a residual
+and an explicit MD outcome calls for checking the original log.
+
+The reader's `diagnostic_rules` give the window length and thresholds.
+Each `diagnosis` contains the actual window, rising transitions, direction
+reversals and a suggested check. Interpret the patterns as clues.
+
+- `stagnation` means the range is small relative to the largest sample.
+- `divergence` requires both repeated increases and substantial growth
+  from the first to the last sample.
+- `oscillation` requires repeated reversals and a persistent peak,
+  comparing the last pair with the first pair.
+
+Short windows and printed zeros limit interpretation. A transient increase
+can be normal during Pulay mixing. Keep the explicit outcome separate
+from the trend, and compare the energy changes at the same steps.
+Consult the [SCF manual](https://www.openmx-square.org/openmx_man4.0/s16_1_scf-convergence-overview.html)
+for the mixed quantity and the [live update procedure](https://www.openmx-square.org/openmx_man4.0/s16_3_otf-scf.html)
+when a setting may have changed during the run.
 
 ## Choose a discriminating follow-up
 

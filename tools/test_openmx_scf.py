@@ -9,6 +9,11 @@ OK = "The SCF was achieved at MD= 1"
 FAILED = "The SCF was not fully achieved at MD= 2"
 
 
+def residuals(values, md=1):
+    return [f"<DFT> MD= {md} SCF= {k} NormRD = {value} Criterion = 1e-7"
+            for k, value in enumerate(values, 1)]
+
+
 class ReportTests(unittest.TestCase):
     def test_complete(self):
         result = summarize([STEP, "  Utot  = -1.250", OK, FINISH])
@@ -43,6 +48,72 @@ class ReportTests(unittest.TestCase):
                       ["<DFT> NormRD = ****"], [OK, FINISH, OK]):
             with self.assertRaises(ValueError):
                 summarize(lines)
+
+    def test_optional_fields_leave_default_summary_unchanged(self):
+        lines = [STEP, OK, FINISH]
+        self.assertEqual(summarize(lines), {
+            "status": "converged", "finished": True, "last_energy_hartree": None,
+            "pending_samples": 0, "pending_last": None,
+            "steps": [dict(md=1, converged=True, samples=1, best=3e-8,
+                           last=3e-8, criterion=1e-7)],
+        })
+        result = summarize(lines, history=True)
+        self.assertEqual(result["steps"][0]["history"], [3e-8])
+        self.assertNotIn("diagnosis", result["steps"][0])
+
+    def test_diagnosis_does_not_override_outcome(self):
+        for values, pattern in [
+                ([1, 2, 1, 2, 1, 2], "oscillation"),
+                ([1, 1.01, 1, 1.01, 1, 1.01], "stagnation"),
+                ([1, 2, 3, 4, 5, 6], "divergence"),
+                ([8, 4, 6, 2, 3, 1], "inconclusive"),
+                ([1, .1, .01, .001, .0001, 0], "resolution_limited"),
+                ([1, .1], "insufficient")]:
+            with self.subTest(pattern=pattern):
+                lines = residuals(values) + [OK, FINISH]
+                result = summarize(iter(lines), diagnose=True)
+                self.assertEqual(result["status"], "converged")
+                row = result["steps"][0]
+                self.assertEqual(row["diagnosis"]["pattern"], pattern)
+                self.assertEqual(row["diagnosis"]["window"], values)
+                self.assertNotIn("history", row)
+
+    def test_each_md_uses_its_own_recent_samples(self):
+        tail = [9, 2, 1, 2, 1, 2, 1]
+        lines = residuals([1]*6) + [OK] + residuals(tail, 2) + [FAILED, FINISH]
+        result = summarize(lines, history=True, diagnose=True)
+        self.assertEqual(result["status"], "unconverged")
+        first, second = result["steps"]
+        self.assertEqual(first["diagnosis"]["pattern"], "stagnation")
+        self.assertEqual(second["history"], tail)
+        self.assertEqual(second["diagnosis"]["window"], tail[1:])
+        self.assertEqual(second["diagnosis"]["reversals"], 4)
+
+    def test_pending_verbose_step(self):
+        lines = [STEP, OK, "***** MD= 2 SCF= 1 *****", "<DFT> NormRD = 0.25 Criterion = 1e-7"]
+        result = summarize(lines, history=True, diagnose=True)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["pending"]["md"], 2)
+        self.assertIsNone(result["pending"]["converged"])
+        self.assertEqual(result["pending"]["history"], [0.25])
+        self.assertEqual(result["pending"]["diagnosis"]["pattern"], "insufficient")
+        self.assertEqual(summarize(lines[:-1] + [FINISH])["status"], "incomplete")
+
+    def test_quiet_steps_have_no_inferred_outcomes(self):
+        lines = residuals([1, .5]) + residuals([.25, .125], 2) + [FINISH]
+        result = summarize(lines, history=True, diagnose=True)
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["status"], summarize(lines)["status"])
+        self.assertEqual(result["steps"], [])
+        self.assertEqual(result["unreported_steps"][0]["history"], [1, .5])
+        self.assertEqual(result["pending"]["history"], [.25, .125])
+
+    def test_invalid_data_during_diagnosis(self):
+        for lines in (residuals([1, -1]), residuals(["1D999"]), [STEP, FAILED],
+                      [STEP, "***** MD= 2 SCF= 1 *****", FAILED, FINISH],
+                      [STEP] + residuals([1], 2) + [FAILED, FINISH]):
+            with self.assertRaises(ValueError):
+                summarize(lines, history=True, diagnose=True)
 
 
 if __name__ == "__main__":
