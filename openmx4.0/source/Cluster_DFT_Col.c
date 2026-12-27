@@ -16,6 +16,7 @@
 #include <time.h>
 #include "mpi.h"
 #include "openmx_common.h"
+#include "fft_grid.h"
 #include "lapack_prototypes.h"
 #include <omp.h>
 #include <fftw3.h> 
@@ -3992,249 +3993,67 @@ double Calc_KS_orbitals_on_grid_single(
 
 
 
-double Exchange_Poisson( double *work1_on_grid, double *work2_on_grid )
+/* Transform contiguous lines and rotate the last index to the front. */
+static void exchange_axis(int length, int direction, fftw_complex *in, fftw_complex *out,
+                          const double *re, const double *im, double *dest_re, double *dest_im)
 {
-  int i,j,k,k1,k2,k3,GN,GN_in,GN_out;
-  double sk1,sk2,sk3,fac_invG2,Gx,Gy,Gz,tmp0;
-  double stime,etime;
-  double *ReTmp1,*ImTmp1;
-  double *ReTmp2,*ImTmp2;
-  fftw_complex *in, *out;
-  fftw_plan p;
+  fftw_plan plan = fftw_plan_dft_1d(length, in, out, direction, FFTW_ESTIMATE);
+  const int lines = TNumGrid/length;
+  for (int line=0; line<lines; line++){
+    for (int i=0; i<length; i++){
+      in[i][0] = re[line*length+i];
+      in[i][1] = im ? im[line*length+i] : 0.0;
+    }
+    fftw_execute(plan);
+    for (int i=0; i<length; i++){
+      dest_re[i*lines+line] = out[i][0];
+      dest_im[i*lines+line] = out[i][1];
+    }
+  }
+  fftw_destroy_plan(plan);
+}
 
+double Exchange_Poisson(double *work1_on_grid, double *work2_on_grid)
+{
+  double stime, etime;
   dtime(&stime);
 
-  ReTmp1 = (double*)malloc(sizeof(double)*TNumGrid);
-  ImTmp1 = (double*)malloc(sizeof(double)*TNumGrid);
-
-  ReTmp2 = (double*)malloc(sizeof(double)*TNumGrid);
-  ImTmp2 = (double*)malloc(sizeof(double)*TNumGrid);
-  
-  in  = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-  out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-
-  /***************************
-          FFT of charge
-  ***************************/
-  
-  /* FFT along the c-axis */
-
-  p = fftw_plan_dft_1d(Ngrid3,in,out,-1,FFTW_ESTIMATE);
-  
-  for (i=0; i<Ngrid1; i++){
-    for (j=0; j<Ngrid2; j++){
-
-      GN_in  = i*Ngrid2*Ngrid3 + j*Ngrid3;
-
-      for (k=0; k<Ngrid3; k++){
-        in[k][0] = work1_on_grid[GN_in+k];
-        in[k][1] = 0.0;
-      }
-
-      fftw_execute(p);
-      
-      for (k=0; k<Ngrid3; k++){
-	GN_out = k*Ngrid1*Ngrid2 + i*Ngrid2 + j;
-        ReTmp1[GN_out] = out[k][0];
-        ImTmp1[GN_out] = out[k][1];
+  const int lengths[] = {Ngrid3, Ngrid2, Ngrid1};
+  const size_t size = TNumGrid;
+  double *buffer = malloc(4*size*sizeof(*buffer));
+  fftw_complex *in = fftw_malloc(sizeof(*in)*List_YOUSO[17]);
+  fftw_complex *out = fftw_malloc(sizeof(*out)*List_YOUSO[17]);
+  if (!buffer || !in || !out){
+    fprintf(stderr, "Cannot allocate exchange FFT buffers.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  double *re[] = {buffer, buffer+size};
+  double *im[] = {buffer+2*size, buffer+3*size};
+  double *src_re = work1_on_grid, *src_im = NULL;
+  for (int step=0; step<6; step++){
+    const int dest = step%2;
+    exchange_axis(lengths[step%3], step<3 ? FFTW_FORWARD : FFTW_BACKWARD,
+                  in, out, src_re, src_im, re[dest], im[dest]);
+    src_re = re[dest];
+    src_im = im[dest];
+    if (step==2){
+      /* Three cyclic permutations restore the original order. */
+      for (size_t i=0; i<size; i++){
+        int a, b, c;
+        double g2;
+        double x, y, z;
+        a = i/((size_t)Ngrid2*Ngrid3);
+        b = (i/Ngrid3)%Ngrid2;
+        c = i%Ngrid3;
+        OpenMX_FFT_Vector(a, b, c, Ngrid1, Ngrid2, Ngrid3, rtv, &x, &y, &z);
+        g2 = x*x + y*y + z*z;
+        Apply_Coulomb_Kernel(src_re+i, src_im+i, g2, i==0, 0.0);
       }
     }
   }
-
-  fftw_destroy_plan(p);  
-
-  /* FFT along the b-axis */
-
-  p = fftw_plan_dft_1d(Ngrid2,in,out,-1,FFTW_ESTIMATE);
-
-  for (k=0; k<Ngrid3; k++){
-    for (i=0; i<Ngrid1; i++){
-
-      GN_in = k*Ngrid1*Ngrid2 + i*Ngrid2;
-
-      for (j=0; j<Ngrid2; j++){
-        in[j][0] = ReTmp1[GN_in+j];
-        in[j][1] = ImTmp1[GN_in+j];
-      }
-
-      fftw_execute(p);
-
-      for (j=0; j<Ngrid2; j++){
-	GN_out = j*Ngrid3*Ngrid1 + k*Ngrid1 + i;
-        ReTmp2[GN_out] = out[j][0];
-        ImTmp2[GN_out] = out[j][1];
-      }
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  /* FFT along the a-axis */
-
-  p = fftw_plan_dft_1d(Ngrid1,in,out,-1,FFTW_ESTIMATE);
-  
-  for (j=0; j<Ngrid2; j++){
-    for (k=0; k<Ngrid3; k++){
-
-      GN_in = j*Ngrid3*Ngrid1 + k*Ngrid1;
-
-      for (i=0; i<Ngrid1; i++){
-        in[i][0] = ReTmp2[GN_in+i];
-        in[i][1] = ImTmp2[GN_in+i];
-      }
-
-      fftw_execute(p);
-
-      for (i=0; i<Ngrid1; i++){
-	GN_out = i*Ngrid2*Ngrid3 + j*Ngrid3 + k;
-        ReTmp1[GN_out] = out[i][0];
-        ImTmp1[GN_out] = out[i][1];
-      }
-    }
-  }
-
-  fftw_destroy_plan(p);
-
-  /*******************************
-    calculate 4pi*rho(G)/|G|^2
-  *******************************/
-
-  tmp0 = 4.0*PI/(double)(Ngrid1*Ngrid2*Ngrid3);
-  
-  for (k1=0; k1<Ngrid1; k1++){
-    for (k2=0; k2<Ngrid2; k2++){
-      for (k3=0; k3<Ngrid3; k3++){
-
-	GN_in = k1*Ngrid2*Ngrid3 + k2*Ngrid3 + k3;
-
-	if (k1<Ngrid1/2) sk1 = (double)k1;
-	else             sk1 = (double)(k1 - Ngrid1);
-
-	if (k2<Ngrid2/2) sk2 = (double)k2;
-	else             sk2 = (double)(k2 - Ngrid2);
-
-	if (k3<Ngrid3/2) sk3 = (double)k3;
-	else             sk3 = (double)(k3 - Ngrid3);
-
-	Gx = sk1*rtv[1][1] + sk2*rtv[2][1] + sk3*rtv[3][1];
-	Gy = sk1*rtv[1][2] + sk2*rtv[2][2] + sk3*rtv[3][2]; 
-	Gz = sk1*rtv[1][3] + sk2*rtv[2][3] + sk3*rtv[3][3];
-	
-        fac_invG2 = tmp0/(Gx*Gx + Gy*Gy + Gz*Gz);
-
-	if (k1==0 && k2==0 && k3==0){
-	  ReTmp1[GN_in] = 0.0;
-	  ImTmp1[GN_in] = 0.0;
-	}
-	else{
-	  ReTmp1[GN_in] *= fac_invG2;
-	  ImTmp1[GN_in] *= fac_invG2;
-	}
-
-      }
-    }
-  }
-
-  /***********************************
-    inverse FFT of 4pi*rho(G)/|G|^2
-  ***********************************/
-
-  /* FFT along the c-axis */
-
-  p = fftw_plan_dft_1d(Ngrid3,in,out,1,FFTW_ESTIMATE);
-  
-  for (i=0; i<Ngrid1; i++){
-    for (j=0; j<Ngrid2; j++){
-
-      GN_in  = i*Ngrid2*Ngrid3 + j*Ngrid3;
-
-      for (k=0; k<Ngrid3; k++){
-        in[k][0] = ReTmp1[GN_in+k];
-        in[k][1] = ImTmp1[GN_in+k];
-      }
-
-      fftw_execute(p);
-      
-      for (k=0; k<Ngrid3; k++){
-	GN_out = k*Ngrid1*Ngrid2 + i*Ngrid2 + j;
-        ReTmp2[GN_out] = out[k][0];
-        ImTmp2[GN_out] = out[k][1];
-      }
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  /* FFT along the b-axis */
-
-  p = fftw_plan_dft_1d(Ngrid2,in,out,1,FFTW_ESTIMATE);
-
-  for (k=0; k<Ngrid3; k++){
-    for (i=0; i<Ngrid1; i++){
-
-      GN_in = k*Ngrid1*Ngrid2 + i*Ngrid2;
-
-      for (j=0; j<Ngrid2; j++){
-        in[j][0] = ReTmp2[GN_in+j];
-        in[j][1] = ImTmp2[GN_in+j];
-      }
-
-      fftw_execute(p);
-
-      for (j=0; j<Ngrid2; j++){
-	GN_out = j*Ngrid3*Ngrid1 + k*Ngrid1 + i;
-        ReTmp1[GN_out] = out[j][0];
-        ImTmp1[GN_out] = out[j][1];
-      }
-    }
-  }
-
-  fftw_destroy_plan(p);  
-
-  /* FFT along the a-axis */
-
-  p = fftw_plan_dft_1d(Ngrid1,in,out,1,FFTW_ESTIMATE);
-  
-  for (j=0; j<Ngrid2; j++){
-    for (k=0; k<Ngrid3; k++){
-
-      GN_in = j*Ngrid3*Ngrid1 + k*Ngrid1;
-
-      for (i=0; i<Ngrid1; i++){
-        in[i][0] = ReTmp1[GN_in+i];
-        in[i][1] = ImTmp1[GN_in+i];
-      }
-
-      fftw_execute(p);
-
-      for (i=0; i<Ngrid1; i++){
-	GN_out = i*Ngrid2*Ngrid3 + j*Ngrid3 + k;
-        ReTmp2[GN_out] = out[i][0];
-        ImTmp2[GN_out] = out[i][1];
-      }
-    }
-  }
-
-  fftw_destroy_plan(p);
-
-  /***********************************
-    inverse FFT of 4pi*rho(G)/|G|^2
-  ***********************************/
-
-  for (GN=0; GN<TNumGrid; GN++){
-    work2_on_grid[GN] = ReTmp2[GN];
-  }
-
-  /***********************************
-           freeing of arrays
-  ***********************************/
-
-  free(ReTmp1);
-  free(ImTmp1);
-
-  free(ReTmp2);
-  free(ImTmp2);
-
+  memcpy(work2_on_grid, src_re, size*sizeof(*src_re));
+  free(buffer);
   fftw_free(in);
   fftw_free(out);
   
