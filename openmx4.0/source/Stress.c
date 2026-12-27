@@ -15,6 +15,7 @@
 #include <time.h>
 #include "openmx_common.h"
 #include "force_density.h"
+#include "force_vna.h"
 #include "fft_grid.h"
 #include "mpi.h"
 #include <omp.h>
@@ -31,12 +32,6 @@ static void Stress_H0();
 static void Stress_H1();
 static void Stress_HNL(double *****CDM0, double *****iDM0);
 static void Stress_plus_U_dual(double *****CDM0);
-
-static void dHVNA(int where_flag, int Mc_AN, int h_AN, int q_AN,
-		  Type_DS_VNA *****DS_VNA1, 
-		  double *****TmpHVNA2, double *****TmpHVNA3, 
-		  double **Hx, double **Hy, double **Hz, 
-		  double ****H_sts);
 
 static void dHNL(int where_flag,
 		 int Mc_AN, int h_AN, int q_AN,
@@ -1913,849 +1908,10 @@ void Stress4()
 
 void Stress4B(double *****CDM0)
 {
-  /****************************************************
-                      #4 of Stress
-
-            by the projector expansion of VNA
-  ****************************************************/
-
-  int Mc_AN,Gc_AN,Cwan,i,j,k,m,n,h_AN,q_AN,start_q_AN,Mq_AN;
-  int jan,kl,Qwan,Gq_AN,Gh_AN,Mh_AN,Hwan,ian;
-  int l1,l2,l3,l,LL,Mul1,Num_RVNA,tno0,ncp;
-  int tno1,tno2,size1,size2,kk,num,po,po1,po2;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  int **S_array,**R_array;
-  int S_comm_flag,R_comm_flag;
-  int SA_num,q,Sc_AN,GSc_AN;
-  int Sc_wan,Sh_AN,GSh_AN,Sh_wan;
-  int Sh_AN2,fan,jg,j0,jg0,Mj_AN0;
-  int Original_Mc_AN;
-
-  double rcutA,rcutB,rcut;
-  double dEx,dEy,dEz,ene,pref;
-  double Stime_atom, Etime_atom;
-  double **HVNAx,**HVNAy,**HVNAz;
-  double ****HVNA_sts;
-
-  int *VNA_List;
-  int *VNA_List2;
-  int *Snd_DS_VNA_Size,*Rcv_DS_VNA_Size;  
-  int *Indicator;
-  Type_DS_VNA *tmp_array;
-  Type_DS_VNA *tmp_array2;
-
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop,ODNloop;
-  int *OneD2h_AN,*OneD2q_AN;
-  double *dEx_threads;
-  double *dEy_threads;
-  double *dEz_threads;
-  double stime,etime;
-  double stime1,etime1;
-
-  /* Stress */
-  double **My_Stress_threads;
-  double Stress[9],My_Stress[9];
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  dtime(&stime);
-
-  /****************************
-       allocation of arrays 
-  *****************************/
-
-  Indicator = (int*)malloc(sizeof(int)*numprocs);
-
-  S_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    S_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  R_array = (int**)malloc(sizeof(int*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    R_array[ID] = (int*)malloc(sizeof(int)*3);
-  }
-
-  Snd_DS_VNA_Size = (int*)malloc(sizeof(int)*numprocs);
-  Rcv_DS_VNA_Size = (int*)malloc(sizeof(int)*numprocs);
-
-  VNA_List  = (int*)malloc(sizeof(int)*(List_YOUSO[34]*(List_YOUSO[35] + 1)+2) ); 
-  VNA_List2 = (int*)malloc(sizeof(int)*(List_YOUSO[34]*(List_YOUSO[35] + 1)+2) );
-
-  /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-  {
-    Nthrds0 = omp_get_num_threads();
-  }
-
-  My_Stress_threads=(double**)malloc(sizeof(double*)*(Nthrds0));
-  for (i=0; i<Nthrds0; i++){
-    My_Stress_threads[i] = (double*)malloc(sizeof(double)*9);
-    for (j=0; j<9; j++) My_Stress_threads[i][j] = 0.0;
-  }
-
-  /* initialization of Stress and My_Stress */
-
-  for (i=0; i<9; i++){
-    Stress[i]    = 0.0;
-    My_Stress[i] = 0.0;
-  }
-
-  /*************************************************************
-                 contraction of DS_VNA and HVNA2
-  *************************************************************/
-
-  if (Cnt_switch==1 && ProExpn_VNA==1){
-
-    Cont_Matrix2(DS_VNA[0],CntDS_VNA[0]);
-    Cont_Matrix2(DS_VNA[1],CntDS_VNA[1]);
-    Cont_Matrix2(DS_VNA[2],CntDS_VNA[2]);
-    Cont_Matrix2(DS_VNA[3],CntDS_VNA[3]);
-
-    Cont_Matrix3(HVNA2[1],CntHVNA2[1]);
-    Cont_Matrix3(HVNA2[2],CntHVNA2[2]);
-    Cont_Matrix3(HVNA2[3],CntHVNA2[3]);
-
-    Cont_Matrix4(HVNA3[1],CntHVNA3[1]);
-    Cont_Matrix4(HVNA3[2],CntHVNA3[2]);
-    Cont_Matrix4(HVNA3[3],CntHVNA3[3]);
-  }
-
-  /*************************************************************
-                  make VNA_List and VNA_List2
-  *************************************************************/
-
-  l = 0;
-  for (i=0; i<=List_YOUSO[35]; i++){     /* max L */
-    for (j=0; j<List_YOUSO[34]; j++){    /* # of radial projectors */
-      VNA_List[l]  = i;
-      VNA_List2[l] = j;
-      l++;
-    }
-  }
-
-  Num_RVNA = List_YOUSO[34]*(List_YOUSO[35] + 1);
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part1 of force#4=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  /*****************************************************
-   if orbital optimization
-   copy CntDS_VNA[0] into DS_VNA[0]
-  *****************************************************/
-
-  if (Cnt_switch==1){
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      Gc_AN = F_M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-      tno0 = Spe_Total_CNO[Cwan];  
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<tno0; i++){
-
-	  l = 0;
-	  for (l1=0; l1<Num_RVNA; l1++){
-
-	    l2 = 2*VNA_List[l1];
-	    for (l3=0; l3<=l2; l3++){
-	      DS_VNA[0][Mc_AN][h_AN][i][l] = CntDS_VNA[0][Mc_AN][h_AN][i][l];
-	      l++;
-	    }
-	  }
-	}
-      }
-    }
-  }
-
-  /*****************************************************
-     (1) pre-multiplying DS_VNA[kk] with ene
-     (2) copy DS_VNA[kk] or CntDS_VNA[kk] into DS_VNA[kk]
-  *****************************************************/
-
-  dtime(&stime);
-
-  /* When Stress.c is integrated into Force.c and Total_Energy.c, the following note is very important.
-     if Stress() is called after calling Force(), the following calculations should be skipped.
-     Otherwise, DS_VNA[kk] is multiplied by "ene" twice.
-  */
-
-  if (0){
-
-#pragma omp parallel shared(CntDS_VNA,DS_VNA,Cnt_switch,VNA_proj_ene,VNA_List2,VNA_List,Num_RVNA,natn,FNAN,Spe_Total_CNO,WhatSpecies,F_M2G,Matomnum) private(kk,OMPID,Nthrds,Nprocs,Gc_AN,Cwan,tno0,Mc_AN,h_AN,Gh_AN,Hwan,i,l,l1,LL,Mul1,ene,l2,l3)
-  {
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (kk=1; kk<=3; kk++){
-      for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-	Gc_AN = F_M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];  
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-
-	  for (i=0; i<tno0; i++){
-
-	    l = 0;
-	    for (l1=0; l1<Num_RVNA; l1++){
-
-	      LL   = VNA_List[l1];
-	      Mul1 = VNA_List2[l1];
-
-	      ene = VNA_proj_ene[Hwan][LL][Mul1];
-	      l2 = 2*VNA_List[l1];
-
-	      if (Cnt_switch==0){
-		for (l3=0; l3<=l2; l3++){
-		  DS_VNA[kk][Mc_AN][h_AN][i][l] = ene*DS_VNA[kk][Mc_AN][h_AN][i][l];
-		  l++;
-		}
-	      }
- 
-	      else{
-		for (l3=0; l3<=l2; l3++){
-		  DS_VNA[kk][Mc_AN][h_AN][i][l] = ene*CntDS_VNA[kk][Mc_AN][h_AN][i][l];
-		  l++;
-		}
-	      }
-	    }
-	  } 
-
-	} /* h_AN */
-      } /* Mc_AN */
-    } /* kk */
-
-  } /* #pragma omp parallel */
-
-  }
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part2 of force#4=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  /*****************************************}********************** 
-      THE FIRST CASE:
-      In case of I=i or I=j 
-      for d [ \sum_k <i|k>ek<k|j> ]/dRI  
-  ****************************************************************/
-
-  /*******************************************************
-   *******************************************************
-      multiplying overlap integrals WITH COMMUNICATION
-   *******************************************************
-   *******************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  dtime(&stime);
-
-  for (ID=0; ID<numprocs; ID++){
-    F_Snd_Num_WK[ID] = 0;
-    F_Rcv_Num_WK[ID] = 0;
-  }
-
-  do {
-
-    /***********************************
-             set the size of data
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /* find the data size to send the block data */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN]; 
-	tno1 = Spe_Total_NO[Cwan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];        
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-	  size1 += tno1*tno2; 
-	}
- 
-	Snd_DS_VNA_Size[IDS] = size1;
-	MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-      }
-      else{
-	Snd_DS_VNA_Size[IDS] = 0;
-      }
-
-      /* receiving of the size of the data */
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-	MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	Rcv_DS_VNA_Size[IDR] = size2;
-      }
-      else{
-	Rcv_DS_VNA_Size[IDR] = 0;
-      }
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) )  MPI_Wait(&request,&stat);
-
-    } /* ID */
-
-      /***********************************
-                data transfer
-      ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      /******************************
-             sending of the data 
-      ******************************/
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
-
-	size1 = Snd_DS_VNA_Size[IDS];
-
-	/* allocation of the array */
-
-	tmp_array = (Type_DS_VNA*)malloc(sizeof(Type_DS_VNA)*size1);
-
-	/* multidimentional array to the vector array */
-
-	num = 0;
-	n = F_Snd_Num_WK[IDS];
-
-	Mc_AN = Snd_MAN[IDS][n];
-	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN]; 
-	tno1 = Spe_Total_NO[Cwan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];        
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-
-	  for (i=0; i<tno1; i++){
-	    for (j=0; j<tno2; j++){
-	      tmp_array[num] = DS_VNA[0][Mc_AN][h_AN][i][j];
-	      num++;
-	    } 
-	  } 
-	}
-
-	MPI_Isend(&tmp_array[0], size1, MPI_Type_DS_VNA, IDS, tag, mpi_comm_level1, &request);
-      }
-
-      /******************************
-          receiving of the block data
-      ******************************/
-
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-        
-	size2 = Rcv_DS_VNA_Size[IDR];
-	tmp_array2 = (Type_DS_VNA*)malloc(sizeof(Type_DS_VNA)*size2);
-	MPI_Recv(&tmp_array2[0], size2, MPI_Type_DS_VNA, IDR, tag, mpi_comm_level1, &stat);
-
-	/* store */
-
-	num = 0;
-	n = F_Rcv_Num_WK[IDR];
-	Original_Mc_AN = F_TopMAN[IDR] + n;
-	Gc_AN = Rcv_GAN[IDR][n];
-	Cwan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_NO[Cwan];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno2 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-
-	  for (i=0; i<tno1; i++){
-	    for (j=0; j<tno2; j++){
-	      DS_VNA[0][Matomnum+1][h_AN][i][j] = tmp_array2[num];
-	      num++;
-	    }
-	  }
-	}
-
-	/* free tmp_array2 */
-	free(tmp_array2);
-
-	/*****************************************
-               multiplying overlap integrals
-	*****************************************/
-
-#pragma omp parallel shared(List_YOUSO,time_per_atom,Gxyz,CDM0,SpinP_switch,CntHVNA2,HVNA2,DS_VNA,Cnt_switch,RMI1,Original_Mc_AN,IDR,Rcv_GAN,F_Rcv_Num_WK,Spe_Total_CNO,F_G2M,natn,FNAN,WhatSpecies,M2G,Matomnum,My_Stress_threads) private(OMPID,Nthrds,Nprocs,Stime_atom,Etime_atom,dEx,dEy,dEz,Gc_AN,Mc_AN,Cwan,fan,h_AN,Gh_AN,Mh_AN,Hwan,ian,jg,j0,jg0,Mj_AN0,po2,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,HVNAx,HVNAy,HVNAz,HVNA_sts,i,j,k,m,n,pref)
-	{
-
-	  /* allocation of array */
-
-	  HVNAx = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    HVNAx[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	  }
-
-	  HVNAy = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    HVNAy[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	  }
-
-	  HVNAz = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    HVNAz[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	  }
-
-	  HVNA_sts = (double****)malloc(sizeof(double***)*4);
-	  for (j=0; j<4; j++){
-	    HVNA_sts[j] = (double***)malloc(sizeof(double**)*4);
-	    for (k=0; k<4; k++){
-	      HVNA_sts[j][k] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	      for (m=0; m<List_YOUSO[7]; m++){
-		HVNA_sts[j][k][m] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	      }
-	    }
-	  }
-
-	  /* get info. on OpenMP */ 
-
-	  OMPID = omp_get_thread_num();
-	  Nthrds = omp_get_num_threads();
-	  Nprocs = omp_get_num_procs();
-
-	  for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-	    dtime(&Stime_atom);
-
-	    dEx = 0.0; 
-	    dEy = 0.0; 
-	    dEz = 0.0; 
-
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    fan = FNAN[Gc_AN];
-
-	    h_AN = 0;
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Mh_AN = F_G2M[Gh_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    ian = Spe_Total_CNO[Hwan];
-
-	    n = F_Rcv_Num_WK[IDR];
-	    jg = Rcv_GAN[IDR][n];
-
-	    for (j0=0; j0<=fan; j0++){
-
-	      jg0 = natn[Gc_AN][j0];
-	      Mj_AN0 = F_G2M[jg0];
-
-	      po2 = 0;
-	      if (Original_Mc_AN==Mj_AN0){
-		po2 = 1;
-		q_AN = j0;
-	      }
-
-	      if (po2==1){
-
-		Gq_AN = natn[Gc_AN][q_AN];
-		Mq_AN = F_G2M[Gq_AN];
-		Qwan = WhatSpecies[Gq_AN];
-		jan = Spe_Total_CNO[Qwan];
-		kl = RMI1[Mc_AN][h_AN][q_AN];
-
-		if (Cnt_switch==0) {
-		  dHVNA(0,Mc_AN,h_AN,q_AN,DS_VNA,HVNA2,HVNA3,HVNAx,HVNAy,HVNAz,HVNA_sts);
-		}
-		else { 
-		  dHVNA(0,Mc_AN,h_AN,q_AN,DS_VNA,CntHVNA2,CntHVNA3,HVNAx,HVNAy,HVNAz,HVNA_sts);
-		}
-
-		/* contribution of force = Trace(CDM0*dH) */
-		/* spin non-polarization */
-
-		if (SpinP_switch==0){
-
-                  if (q_AN==h_AN) pref = 2.0;
-                  else            pref = 4.0; 
-
-                  /* for forces */                 
-
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-		      dEx += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAx[i][j];
-		      dEy += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAy[i][j];
-		      dEz += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAz[i][j];
-		    }
-		  }
-
-		  /* for stress */                 
-
-		  for (m=1; m<=3; m++){
-		    for (n=1; n<=3; n++){
-		      for (i=0; i<ian; i++){
-			for (j=0; j<jan; j++){
-			  My_Stress_threads[OMPID][(m-1)*3+(n-1)] += pref*CDM0[0][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j];
-			}
-		      }
-		    }
-		  }
-
-		}
-
-		/* else */
-
-		else{
-
-  		  if (q_AN==h_AN) pref = 1.0;
-		  else            pref = 2.0; 
-
-                  /* for forces */                 
-
-		  for (i=0; i<ian; i++){
-		    for (j=0; j<jan; j++){
-
-		      dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			           + CDM0[1][Mh_AN][kl][i][j] )*HVNAx[i][j];
-		      dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			           + CDM0[1][Mh_AN][kl][i][j] )*HVNAy[i][j];
-		      dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			           + CDM0[1][Mh_AN][kl][i][j] )*HVNAz[i][j];
-		    }
-		  }
-
-                  /* for stress */                 
-
-		  for (m=1; m<=3; m++){
-		    for (n=1; n<=3; n++){
-		      for (i=0; i<ian; i++){
-			for (j=0; j<jan; j++){
-			  My_Stress_threads[OMPID][(m-1)*3+(n-1)] += pref*( CDM0[0][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j]
-			 	                                          + CDM0[1][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j]);
-			}
-		      }
-		    }
-		  }
-
-		} /* else */
-
-	      } /* if (po2==1) */
-	    } /* j0 */             
-
-	    /* force from #4B */
-
-	    Gxyz[Gc_AN][41] += dEx;
-	    Gxyz[Gc_AN][42] += dEy;
-	    Gxyz[Gc_AN][43] += dEz;
-
-	    /* timing */
-	    dtime(&Etime_atom);
-	    time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-	  } /* Mc_AN */
-
-	  /* freeing of array */
-
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(HVNAx[j]);
-	  }
-	  free(HVNAx);
-
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(HVNAy[j]);
-	  }
-	  free(HVNAy);
-
-	  for (j=0; j<List_YOUSO[7]; j++){
-	    free(HVNAz[j]);
-	  }
-	  free(HVNAz);
-
-	  for (j=0; j<4; j++){
-	    for (k=0; k<4; k++){
-	      for (m=0; m<List_YOUSO[7]; m++){
-		free(HVNA_sts[j][k][m]);
-	      }
-              free(HVNA_sts[j][k]);
-	    }
-            free(HVNA_sts[j]);
-	  }
-          free(HVNA_sts);
-
-	} /* #pragma omp parallel */
-
-	/********************************************
-              increment of F_Rcv_Num_WK[IDR] 
-	********************************************/
-
-	F_Rcv_Num_WK[IDR]++;
-
-      } /* if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) */
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) {
-
-	MPI_Wait(&request,&stat);
-	free(tmp_array);  /* freeing of array */
-
-	/********************************************
-             increment of F_Snd_Num_WK[IDS]
-	********************************************/
-
-	F_Snd_Num_WK[IDS]++;
-      } 
-
-    } /* ID */
-
-    /*****************************************************
-      check whether all the communications have finished
-    *****************************************************/
-
-    po = 0;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ) po += F_Snd_Num[IDS]-F_Snd_Num_WK[IDS];
-      if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ) po += F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR];
-    }
-
-  } while (po!=0);
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part3 of force#4=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-
-  /*******************************************************
-   *******************************************************
-      THE FIRST CASE:
-      multiplying overlap integrals WITHOUT COMMUNICATION
-   *******************************************************
-   *******************************************************/
-
-  dtime(&stime);
-
-#pragma omp parallel shared(time_per_atom,Gxyz,CDM0,SpinP_switch,CntHVNA2,HVNA2,DS_VNA,Cnt_switch,RMI1,FNAN,Spe_Total_CNO,WhatSpecies,F_G2M,natn,M2G,Matomnum,List_YOUSO,My_Stress_threads) private(HVNAx,HVNAy,HVNAz,HVNA_sts,OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Etime_atom,dEx,dEy,dEz,Gc_AN,h_AN,Gh_AN,Mh_AN,Hwan,ian,q_AN,Gq_AN,Mq_AN,Qwan,jan,kl,i,j,k,m,n,kk,pref)
-  {
-
-    /* allocation of array */
-
-    HVNAx = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      HVNAx[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-
-    HVNAy = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      HVNAy[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-
-    HVNAz = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-    for (j=0; j<List_YOUSO[7]; j++){
-      HVNAz[j] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-    }
-
-    HVNA_sts = (double****)malloc(sizeof(double***)*4);
-    for (j=0; j<4; j++){
-      HVNA_sts[j] = (double***)malloc(sizeof(double**)*4);
-      for (k=0; k<4; k++){
-	HVNA_sts[j][k] = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-	for (m=0; m<List_YOUSO[7]; m++){
-	  HVNA_sts[j][k][m] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-	}
-      }
-    }
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-
-    for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      dEx = 0.0; 
-      dEy = 0.0; 
-      dEz = 0.0; 
-
-      Gc_AN = M2G[Mc_AN];
-      h_AN = 0;
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      ian = Spe_Total_CNO[Hwan];
-
-      for (q_AN=h_AN; q_AN<=FNAN[Gc_AN]; q_AN++){
-
-	Gq_AN = natn[Gc_AN][q_AN];
-	Mq_AN = F_G2M[Gq_AN];
-
-	if (Mq_AN<=Matomnum){
-
-	  Qwan = WhatSpecies[Gq_AN];
-	  jan = Spe_Total_CNO[Qwan];
-	  kl = RMI1[Mc_AN][h_AN][q_AN];
-
-	  if (Cnt_switch==0) {
-	    dHVNA(0,Mc_AN,h_AN,q_AN,DS_VNA,HVNA2,HVNA3,HVNAx,HVNAy,HVNAz,HVNA_sts);
-	  }
-	  else { 
-	    dHVNA(0,Mc_AN,h_AN,q_AN,DS_VNA,CntHVNA2,CntHVNA3,HVNAx,HVNAy,HVNAz,HVNA_sts);
-	  }
-
-	  if (SpinP_switch==0){
-
-            if (q_AN==h_AN) pref = 2.0;
-            else            pref = 4.0; 
-
-            /* for forces */                 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-		dEx += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAx[i][j];
-		dEy += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAy[i][j];
-		dEz += pref*CDM0[0][Mh_AN][kl][i][j]*HVNAz[i][j];
-	      }
-	    }
-
-	    /* for stress */                 
-
-	    for (m=1; m<=3; m++){
-	      for (n=1; n<=3; n++){
-		for (i=0; i<ian; i++){
-		  for (j=0; j<jan; j++){
-		    My_Stress_threads[OMPID][(m-1)*3+(n-1)] += pref*CDM0[0][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j];
-		  }
-		}
-	      }
-	    }
-
-	  }
-
-	  /* else */
-
-	  else{
-
-	    if (q_AN==h_AN) pref = 1.0;
-	    else            pref = 2.0; 
-
-            /* for forces */                 
-
-	    for (i=0; i<ian; i++){
-	      for (j=0; j<jan; j++){
-
-		dEx += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			     + CDM0[1][Mh_AN][kl][i][j] )*HVNAx[i][j];
-		dEy += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			     + CDM0[1][Mh_AN][kl][i][j] )*HVNAy[i][j];
-		dEz += pref*(  CDM0[0][Mh_AN][kl][i][j]
-			     + CDM0[1][Mh_AN][kl][i][j] )*HVNAz[i][j];
-	      }
-	    }
-
-	    /* for stress */                 
-
-	    for (m=1; m<=3; m++){
-	      for (n=1; n<=3; n++){
-		for (i=0; i<ian; i++){
-		  for (j=0; j<jan; j++){
-		    My_Stress_threads[OMPID][(m-1)*3+(n-1)] += pref*( CDM0[0][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j]
-	 			                                    + CDM0[1][Mh_AN][kl][i][j]*HVNA_sts[m][n][i][j]);
-		  }
-		}
-	      }
-	    }
-
-	  }
-	}
-      }
-
-      /* force from #4B */
-
-      Gxyz[Gc_AN][41] += dEx;
-      Gxyz[Gc_AN][42] += dEy;
-      Gxyz[Gc_AN][43] += dEz;
-
-      /* timing */
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-      /* freeing of array */
-
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(HVNAx[j]);
-    }
-    free(HVNAx);
-
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(HVNAy[j]);
-    }
-    free(HVNAy);
-
-    for (j=0; j<List_YOUSO[7]; j++){
-      free(HVNAz[j]);
-    }
-    free(HVNAz);
-
-    for (j=0; j<4; j++){
-      for (k=0; k<4; k++){
-	for (m=0; m<List_YOUSO[7]; m++){
-	  free(HVNA_sts[j][k][m]);
-	}
-	free(HVNA_sts[j][k]);
-      }
-      free(HVNA_sts[j]);
-    }
-    free(HVNA_sts);
-
-  } /* #pragma omp parallel */
-
-  /* summing up results calculated by OpenMP threads */
-
-  for(i=0; i<Nthrds0; i++){
-    for(j=0; j<9; j++){
-      My_Stress[j] += My_Stress_threads[i][j];
-    }
-  }
-
-  /* MPI_Allreduce: My_Stress */
-
-  MPI_Allreduce(My_Stress, Stress, 9, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  for (i=0; i<9; i++){
-    Stress[i] = Stress[i]*(double)F_VNA_flag;
-  }
+  int i, j, myid;
+  double Stress[9];
+  MPI_Comm_rank(mpi_comm_level1, &myid);
+  VNA_Derivatives(CDM0, Stress);
 
   /* add stress coming from the projector expansion of VNA to Stress_Tensor */
 
@@ -2764,7 +1920,7 @@ void Stress4B(double *****CDM0)
   }
 
   /* show #4 of stress */
-  
+
   if (myid==Host_ID && 1<level_stdout){
     printf("  Stress: projector expansion of VNA \n");fflush(stdout);
     for (i = 0; i<3; i++){
@@ -2775,41 +1931,7 @@ void Stress4B(double *****CDM0)
     }
   }
 
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part4 of force#4=%18.5f\n",etime-stime);fflush(stdout);
-  } 
-        
-  /***********************************
-            freeing of arrays 
-  ************************************/
-
-  free(Indicator);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(S_array[ID]);
-  }
-  free(S_array);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(R_array[ID]);
-  }
-  free(R_array);
-
-  free(Snd_DS_VNA_Size);
-  free(Rcv_DS_VNA_Size);
-
-  free(VNA_List);
-  free(VNA_List2);
-
-  for (i=0; i<Nthrds0; i++){
-    free(My_Stress_threads[i]);
-  }
-  free(My_Stress_threads);
-
 }
-
-
 
 void Stress_core()
 {
@@ -2853,9 +1975,9 @@ void Stress_core()
   {
     Nthrds0 = omp_get_num_threads();
   }
-  
+
   /* allocation of array */
-  /* begin(yshiihara) */ 
+  /* begin(yshiihara) */
 
   My_Stress_threads=(double**)malloc(sizeof(double*)*(Nthrds0));
   for (i=0; i<Nthrds0; i++){
@@ -2863,22 +1985,22 @@ void Stress_core()
     for (j=0; j<9; j++) My_Stress_threads[i][j] = 0.0;
   }
   /* end(yshiihara) */
-  
-  /* begin(yshiihara) */ 
+
+  /* begin(yshiihara) */
 #pragma omp parallel shared(level_stdout,time_per_atom,atv,Gxyz,Dis,ncn,natn,FNAN,Spe_Core_Charge,WhatSpecies,M2G,Matomnum,My_Ecore_threads,DecEscc,My_Stress_threads) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,Gc_AN,Cwan,Zc,dEx,dEy,dEz,h_AN,Gh_AN,Rn,Hwan,Zh,r,lx,ly,lz,dum,dum2,Etime_atom,TmpEcore,i,j,sumt)
   {
     /* end(yshiihara) */
-    
-    /* get info. on OpenMP */ 
-    
+
+    /* get info. on OpenMP */
+
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
     Nprocs = omp_get_num_procs();
-    
+
     for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
-      
+
       dtime(&Stime_atom);
-      
+
       Gc_AN = M2G[Mc_AN];
       Cwan = WhatSpecies[Gc_AN];
       Zc = Spe_Core_Charge[Cwan];
@@ -2889,28 +2011,28 @@ void Stress_core()
       for (i=0; i<9; i++){
 	sumt[i] = 0.0;
       }
-      
+
       for (h_AN=1; h_AN<=FNAN[Gc_AN]; h_AN++){
-	
+
 	Gh_AN = natn[Gc_AN][h_AN];
 	Rn = ncn[Gc_AN][h_AN];
 	Hwan = WhatSpecies[Gh_AN];
 	Zh = Spe_Core_Charge[Hwan];
 	r = Dis[Gc_AN][h_AN];
-	
+
 	/* for empty atoms or finite elemens basis */
 	if (r<1.0e-10) r = 1.0e-10;
-	
+
 	lx = (Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1])/r;
 	ly = (Gxyz[Gc_AN][2] - Gxyz[Gh_AN][2] - atv[Rn][2])/r;
 	lz = (Gxyz[Gc_AN][3] - Gxyz[Gh_AN][3] - atv[Rn][3])/r;
 	dum = Zc*Zh/r;
 	dum2 = dum/r;
-        TmpEcore += dum; 
+        TmpEcore += dum;
 	dEx = dEx - lx*dum2;
 	dEy = dEy - ly*dum2;
 	dEz = dEz - lz*dum2;
-	/*begin(yshiihara) */ 
+        /*begin(yshiihara) */
 	sumt[0] -= (Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1])*lx*dum2;
 	sumt[1] -= (Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1])*ly*dum2;
 	sumt[2] -= (Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1])*lz*dum2;
@@ -2921,14 +2043,14 @@ void Stress_core()
 	sumt[7] -= (Gxyz[Gc_AN][3] - Gxyz[Gh_AN][3] - atv[Rn][3])*ly*dum2;
 	sumt[8] -= (Gxyz[Gc_AN][3] - Gxyz[Gh_AN][3] - atv[Rn][3])*lz*dum2;
 	/* end(yshiihara) */
-	
+
       } /* h_AN */
-      
+
       /****************************************************
                         #6 of force
          Contribution from the core-core repulsions
       ****************************************************/
-      /*begin(yshiihara) */ 
+      /*begin(yshiihara) */
       for (i=0; i<9; i++){
 	My_Stress_threads[OMPID][i] += sumt[i];
       }
@@ -2945,7 +2067,7 @@ void Stress_core()
       My_Stress[i] += 0.5*My_Stress_threads[Nloop][i];
     }
   }
-  
+
   MPI_Allreduce(&My_Stress[0],&Stress[0],9,MPI_DOUBLE,MPI_SUM,mpi_comm_level1);
 
   /* add stress coming from core-core to Stress_Tensor */
@@ -2955,7 +2077,7 @@ void Stress_core()
   }
 
   /* show stress coming from core-core */
-    
+
   if (myid==Host_ID && 1<level_stdout){
     printf(" Components of stress (Core-core): \n");fflush(stdout);
     for (i = 0; i<3; i++){
@@ -2965,11 +2087,11 @@ void Stress_core()
       printf("\n");fflush(stdout);
     }
   }
-  
+
   /* end(yshiihara) */
 
   /* freeing of array */
-  
+
   /* begin(yshiihara) */
   /* free(My_Ecore_threads); */
   for (i=0; i<Nthrds0; i++){
@@ -3012,15 +2134,15 @@ void Stress_H0()
   double      sumt[9];
   int    Rn;
   double lx,ly,lz;
-  
+
   int MD_iter;
-  
+
   for(i=0; i<9; i++) {
     Stress[i]    = 0.0;
     My_Stress[i] = 0.0;
   }
   /* end(yshiihara) */
-  
+
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
@@ -3030,15 +2152,15 @@ void Stress_H0()
   ****************************************************/
 
   /*(yshiihara) Following part can be neglected because it must be already performed in Total_Energy.c. */
-  MD_iter = 1; 
+  MD_iter = 1;
   if (MD_iter==1){
-    
+
     dtime(&stime);
 
     Scale_Grid_Ecut = 16.0*600.0;
-    
+
     /* estimate the size of an array g0 */
-    
+
     Max_Nd = 0;
     for (wan=0; wan<SpeciesNum; wan++){
       Spe_Spe2Ban[wan] = wan;
@@ -3047,12 +2169,12 @@ void Stress_H0()
       Nd = 2*(int)(bc/dx) + 1;
       if (Max_Nd<Nd) Max_Nd = Nd;
     }
-    
+
     /* estimate sizes of arrays GridX,Y,Z_EH0, Arho_EH0, and Wt_EH0 */
 
     Max_TGN_EH0 = 0;
     for (wan=0; wan<SpeciesNum; wan++){
-      
+
       Spe_Spe2Ban[wan] = wan;
       bc = Spe_Atom_Cut1[wan];
       dx = PI/sqrt(Scale_Grid_Ecut);
@@ -3160,18 +2282,18 @@ void Stress_H0()
 
       /* free */
       free(g0);
-	   
+
     } /* #pragma omp parallel */
-    
+
     dtime(&etime);
     if(myid==0 && measure_time){
       printf("Time for part1 of EH0=%18.5f\n",etime-stime);fflush(stdout);
     }
-    
+
   } /* if (MD_iter==1) */
 
-  /****************************************************                                                                             
-    calculation of scaling factors:                                                                                                 
+  /****************************************************
+    calculation of scaling factors:
   ****************************************************/
 
   if (MD_iter==1){
@@ -3203,8 +2325,8 @@ void Stress_H0()
   }
   /*(yshiihara) above part can be neglected because it must be performed in force part */
 
-  /****************************************************                                                                             
-                -1/2\int n^a(r) V^a_H dr                                                                                            
+  /****************************************************
+                -1/2\int n^a(r) V^a_H dr
   ****************************************************/
 
   dtime(&stime);
@@ -3229,9 +2351,9 @@ void Stress_H0()
   {
     /* end(yshiihara) */
 
-    double EH0ij[4];    
+    double EH0ij[4];
 
-    /* get info. on OpenMP */ 
+    /* get info. on OpenMP */
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
@@ -3243,19 +2365,19 @@ void Stress_H0()
 
       Gc_AN = M2G[Mc_AN];
       wan1 = WhatSpecies[Gc_AN];
-      
+
       for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	
+
 	Gh_AN = natn[Gc_AN][h_AN];
 	wan2 = WhatSpecies[Gh_AN];
-	
+
 	/* begin(yshiihara) */
 	Rn = ncn[Gc_AN][h_AN];
 	lx = Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1];
 	ly = Gxyz[Gc_AN][2] - Gxyz[Gh_AN][2] - atv[Rn][2];
 	lz = Gxyz[Gc_AN][3] - Gxyz[Gh_AN][3] - atv[Rn][3];
 	/* end(yshiihara) */
-	
+
 	if (h_AN==0) factor = 1.0;
 	else         factor = EH0_scaling[wan1][wan2];
 
@@ -3274,7 +2396,7 @@ void Stress_H0()
 	My_Stress_threads[OMPID][7] -= 0.25*factor*EH0ij[2]*lz;
 	My_Stress_threads[OMPID][8] -= 0.25*factor*EH0ij[3]*lz;
 
-	/* debug 
+        /* debug
 	   if (myid==Host_ID && 0<level_stdout){
 	   printf(" My_Stress_threads1 : \n");fflush(stdout);
 	   for (i = 0; i<3; i++){
@@ -3348,7 +2470,7 @@ void Stress_H0()
     }
   }
   */
-  
+
   MPI_Allreduce(&My_Stress[0],&Stress[0],9,MPI_DOUBLE,MPI_SUM,mpi_comm_level1);
 
   /* add stress coming from H0 to Stress_Tensor */
@@ -3358,7 +2480,7 @@ void Stress_H0()
   }
 
   /* show stress coming from H0 */
-  
+
   if (myid==Host_ID && 1<level_stdout){
     printf(" Components of stress (H0) : \n");fflush(stdout);
     for (i = 0; i<3; i++){
@@ -3390,7 +2512,7 @@ void Stress_H0()
 }
 
 void Stress_H1()
-{ 
+{
   int k1,k2,k3;
   int N2D,GNs,GN,BN_CB;
   int N3[4];
@@ -3412,15 +2534,15 @@ void Stress_H1()
 
   double   *ReRhok,*ImRhok;
 
-  /* allocation of arrays */  
-  
-  ReRhok = (double*)malloc(sizeof(double)*My_Max_NumGridB); 
+  /* allocation of arrays */
+
+  ReRhok = (double*)malloc(sizeof(double)*My_Max_NumGridB);
   for (i=0; i<My_Max_NumGridB; i++) ReRhok[i] = 0.0;
-  ImRhok = (double*)malloc(sizeof(double)*My_Max_NumGridB); 
+  ImRhok = (double*)malloc(sizeof(double)*My_Max_NumGridB);
   for (i=0; i<My_Max_NumGridB; i++) ImRhok[i] = 0.0;
 
-  /* initialization of arrays */  
-  
+  /* initialization of arrays */
+
   for(i=0; i<9; i++) {
     Stress[i]    = 0.0;
     My_Stress[i] = 0.0;
@@ -3438,7 +2560,7 @@ void Stress_H1()
   dtime(&TStime);
 
   /****************************************************
-            FFT of difference charge density 
+            FFT of difference charge density
   ****************************************************/
 
   etime = FFT_Density(0,ReRhok,ImRhok);
@@ -3460,7 +2582,7 @@ void Stress_H1()
     invG4 = 4.0*PI*invG4*invG4*(double)F_dVHart_flag;
     tmp1  = ReRhok[BN_CB]*ReRhok[BN_CB]+ImRhok[BN_CB]*ImRhok[BN_CB];
     tmp1  = tmp1*Cell_Volume;
-      
+
     {
       My_Stress[0] += invG4*Gx*Gx*tmp1;
       My_Stress[1] += invG4*Gy*Gx*tmp1;
@@ -3494,11 +2616,11 @@ void Stress_H1()
     }
   }
 
-  /* freeing of arrays */  
+  /* freeing of arrays */
 
   free(ReRhok);
   free(ImRhok);
-  
+
   /* for time */
   MPI_Barrier(mpi_comm_level1);
   dtime(&TEtime);
@@ -3534,7 +2656,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   dcomplex ***Hx0,***Hy0,***Hz0;
   dcomplex ***Hx1,***Hy1,***Hz1;
   dcomplex *****H_sts;
-  int *Snd_DS_NL_Size,*Rcv_DS_NL_Size;  
+  int *Snd_DS_NL_Size,*Rcv_DS_NL_Size;
   int *Indicator;
   double *tmp_array;
   double *tmp_array2;
@@ -3563,7 +2685,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   dtime(&stime);
 
   /****************************
-       allocation of arrays 
+       allocation of arrays
   *****************************/
 
   Indicator = (int*)malloc(sizeof(int)*numprocs);
@@ -3581,7 +2703,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   Snd_DS_NL_Size = (int*)malloc(sizeof(int)*numprocs);
   Rcv_DS_NL_Size = (int*)malloc(sizeof(int)*numprocs);
 
-  /* get Nthrds0 */  
+  /* get Nthrds0 */
 #pragma omp parallel shared(Nthrds0)
   {
     Nthrds0 = omp_get_num_threads();
@@ -3614,18 +2736,18 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
     }
   }
 
-  /*****************************************}********************** 
+  /*****************************************}**********************
       THE FIRST CASE:
-      In case of I=i or I=j 
-      for d [ \sum_k <i|k>ek<k|j> ]/dRI  
+      In case of I=i or I=j
+      for d [ \sum_k <i|k>ek<k|j> ]/dRI
   ****************************************************************/
 
   /*******************************************************
    *******************************************************
        multiplying overlap integrals WITH COMMUNICATION
 
-       In case of I=i or I=j 
-       for d [ \sum_k <i|k>ek<k|j> ]/dRI  
+       In case of I=i or I=j
+       for d [ \sum_k <i|k>ek<k|j> ]/dRI
    *******************************************************
    *******************************************************/
 
@@ -3705,8 +2827,8 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
   do {
 
-    /***********************************                                                            
-            set the size of data                                                                      
+    /***********************************
+            set the size of data
     ************************************/
 
     for (ID=0; ID<numprocs; ID++){
@@ -3764,7 +2886,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
       IDR = (myid - ID + numprocs) % numprocs;
 
       /******************************
-            sending of the data 
+            sending of the data
       ******************************/
 
       if ( 0<(F_Snd_Num[IDS]-F_Snd_Num_WK[IDS]) ){
@@ -3782,11 +2904,11 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
 	Mc_AN = Snd_MAN[IDS][n];
 	Gc_AN = Snd_GAN[IDS][n];
-	Cwan = WhatSpecies[Gc_AN]; 
+        Cwan = WhatSpecies[Gc_AN];
 	tno1 = Spe_Total_NO[Cwan];
 
 	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];        
+          Gh_AN = natn[Gc_AN][h_AN];
 	  Hwan = WhatSpecies[Gh_AN];
 	  tno2 = Spe_Total_VPS_Pro[Hwan];
 
@@ -3795,8 +2917,8 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      for (j=0; j<tno2; j++){
 		tmp_array[num] = DS_NL[so][0][Mc_AN][h_AN][i][j];
 		num++;
-	      } 
-	    } 
+              }
+            }
 	  }
 	}
 
@@ -3808,7 +2930,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
       ******************************/
 
       if ( 0<(F_Rcv_Num[IDR]-F_Rcv_Num_WK[IDR]) ){
-        
+
 	size2 = Rcv_DS_NL_Size[IDR];
 	tmp_array2 = (double*)malloc(sizeof(double)*size2);
 	MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
@@ -3848,9 +2970,9 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
 	  dtime(&Stime_atom);
 
-	  dEx = 0.0; 
-	  dEy = 0.0; 
-	  dEz = 0.0; 
+          dEx = 0.0;
+          dEy = 0.0;
+          dEz = 0.0;
 
 	  Gc_AN = M2G[Mc_AN];
 	  Cwan = WhatSpecies[Gc_AN];
@@ -3884,7 +3006,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      jan = Spe_Total_CNO[Qwan];
 	      kl = RMI1[Mc_AN][h_AN][q_AN];
 
- 	      dHNL(0,Mc_AN,h_AN,q_AN,DS_NL,Hx0,Hy0,Hz0,H_sts);
+              dHNL(0,Mc_AN,h_AN,q_AN,DS_NL,Hx0,Hy0,Hz0,H_sts);
 
 	      /* contribution of force = Trace(CDM0*dH) */
 	      /* spin non-polarization */
@@ -3892,9 +3014,9 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      if (SpinP_switch==0){
 
                 if (q_AN==h_AN) pref = 2.0;
-                else            pref = 4.0; 
+                else            pref = 4.0;
 
-                /* for forces */                 
+                /* for forces */
 
 		for (i=0; i<ian; i++){
 		  for (j=0; j<jan; j++){
@@ -3905,7 +3027,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		  }
 		}
 
-                /* for stress */                 
+                /* for stress */
 
                 for (m=1; m<=3; m++){
 		  for (n=1; n<=3; n++){
@@ -3921,12 +3043,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      /* collinear spin polarized or non-colliear without SO and LDA+U */
 
 	      else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-		   && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
+                   && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){
 
 		if (q_AN==h_AN) pref = 1.0;
-		else            pref = 2.0; 
+                else            pref = 2.0;
 
-                /* for forces */                 
+                /* for forces */
 
 		for (i=0; i<Spe_Total_CNO[Hwan]; i++){
 		  for (j=0; j<Spe_Total_CNO[Qwan]; j++){
@@ -3940,7 +3062,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		  }
 		}
 
-                /* for stress */                 
+                /* for stress */
 
                 for (m=1; m<=3; m++){
 		  for (n=1; n<=3; n++){
@@ -3957,12 +3079,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
 	      /* spin non-collinear with spin-orbit coupling or with LDA+U */
 
-	      else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
+              else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
                      || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
 
                 if (q_AN==h_AN){
 
-                  /* for forces */ 
+                  /* for forces */
 
 		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){
 		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){
@@ -3975,26 +3097,26 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
 		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
 
-		      dEy += 
+                      dEy +=
 			  CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
 			- iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
 			+ CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
 			- iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
 		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
+                    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i;
 
-		      dEz +=  
+                      dEz +=
 			  CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
 			- iDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].i
 			+ CDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].r
 			- iDM0[1][Mh_AN][kl][i][j]*Hz0[1][i][j].i
 		    + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hz0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i; 
+                    - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hz0[2][i][j].i;
 
 		    }
 		  }
 
-                  /* for stress */ 
+                  /* for stress */
 
 		  for (m=1; m<=3; m++){
 		    for (n=1; n<=3; n++){
@@ -4017,12 +3139,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
                 else {
 
-                  /* for forces */ 
+                  /* for forces */
 
 		  for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
 		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
 
-		      dEx += 
+                      dEx +=
 			  CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
 			- iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
 			+ CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
@@ -4030,26 +3152,26 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
 		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
 
-		      dEy += 
+                      dEy +=
 			  CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
 			- iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
 			+ CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
 			- iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
+                    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
+                    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i;
 
 		      dEz +=
 			  CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
 			- iDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].i
 			+ CDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].r
 			- iDM0[1][Mh_AN][kl ][i][j]*Hz0[1][i][j].i
-	 	    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
+                    + 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hz0[2][i][j].r
 		    - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hz0[2][i][j].i;
 
 		    } /* j */
 		  } /* i */
 
-                  /* for stress */ 
+                  /* for stress */
 
 		  for (m=1; m<=3; m++){
 		    for (n=1; n<=3; n++){
@@ -4073,12 +3195,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		  dHNL(0,Mc_AN,q_AN,h_AN,DS_NL,Hx1,Hy1,Hz1,H_sts);
 		  kl1 = RMI1[Mc_AN][q_AN][h_AN];
 
-                  /* for forces */ 
+                  /* for forces */
 
 		  for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
 		    for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
 
-		      dEx += 
+                      dEx +=
 			  CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
 			- iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
 			+ CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
@@ -4086,13 +3208,13 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
 		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
 
-		      dEy += 
+                      dEy +=
 			  CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
 			- iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
 			+ CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
 			- iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
 		    + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-		    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
+                    - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i;
 
 		      dEz +=
 			  CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
@@ -4105,7 +3227,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		    } /* j */
 		  } /* i */
 
-                  /* for stress */ 
+                  /* for stress */
 
 		  for (m=1; m<=3; m++){
 		    for (n=1; n<=3; n++){
@@ -4129,7 +3251,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      }
 
 	    } /* if (po2==1) */
-	  } /* j0 */             
+          } /* j0 */
 
 	  /* force from HNL */
 	  /*
@@ -4145,7 +3267,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	} /* Mc_AN */
 
 	/********************************************
-          increment of F_Rcv_Num_WK[IDR] 
+          increment of F_Rcv_Num_WK[IDR]
 	********************************************/
 
 	F_Rcv_Num_WK[IDR]++;
@@ -4162,7 +3284,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	********************************************/
 
 	F_Snd_Num_WK[IDS]++;
-      } 
+      }
 
     } /* ID */
 
@@ -4266,8 +3388,8 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
      THE FIRST CASE:
      multiplying overlap integrals WITHOUT COMMUNICATION
 
-     In case of I=i or I=j 
-     for d [ \sum_k <i|k>ek<k|j> ]/dRI  
+     In case of I=i or I=j
+     for d [ \sum_k <i|k>ek<k|j> ]/dRI
    *******************************************************
    *******************************************************/
 
@@ -4340,7 +3462,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
       }
     }
 
-    /* get info. on OpenMP */ 
+    /* get info. on OpenMP */
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
@@ -4350,9 +3472,9 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
       dtime(&Stime_atom);
 
-      dEx = 0.0; 
-      dEy = 0.0; 
-      dEz = 0.0; 
+      dEx = 0.0;
+      dEy = 0.0;
+      dEz = 0.0;
 
       Gc_AN = M2G[Mc_AN];
       h_AN = 0;
@@ -4377,9 +3499,9 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	  if (SpinP_switch==0){
 
             if (q_AN==h_AN) pref = 2.0;
-            else            pref = 4.0; 
+            else            pref = 4.0;
 
-            /* for forces */                 
+            /* for forces */
 
 	    for (i=0; i<ian; i++){
 	      for (j=0; j<jan; j++){
@@ -4389,7 +3511,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      }
 	    }
 
-	    /* for stress */                 
+            /* for stress */
 
 	    for (m=1; m<=3; m++){
 	      for (n=1; n<=3; n++){
@@ -4406,12 +3528,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
           /* collinear spin polarized or non-colliear without SO and LDA+U */
 
 	  else if (SpinP_switch==1 || (SpinP_switch==3 && SO_switch==0 && Hub_U_switch==0
-	        && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){ 
+                && Constraint_NCS_switch==0 && Zeeman_NCS_switch==0 && Zeeman_NCO_switch==0)){
 
 	    if (q_AN==h_AN) pref = 1.0;
-	    else            pref = 2.0; 
+            else            pref = 2.0;
 
-            /* for forces */                 
+            /* for forces */
 
 	    for (i=0; i<ian; i++){
 	      for (j=0; j<jan; j++){
@@ -4425,14 +3547,14 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	      }
 	    }
 
-	    /* for stress */                 
+            /* for stress */
 
 	    for (m=1; m<=3; m++){
 	      for (n=1; n<=3; n++){
 		for (i=0; i<ian; i++){
 		  for (j=0; j<jan; j++){
 		    My_Stress_threads[OMPID][(m-1)*3+(n-1)] += pref*( CDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].r
-	 			                                    + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r);
+                                                                    + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r);
 		  }
 		}
 	      }
@@ -4441,17 +3563,17 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
 	  /* spin non-collinear with spin-orbit coupling or with LDA+U */
 
-	  else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1) 
+          else if ( SpinP_switch==3 && (SO_switch==1 || (Hub_U_switch==1 && F_U_flag==1)
 		|| 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)){
 
             if (q_AN==h_AN){
 
-              /* for forces */ 
+              /* for forces */
 
 	      for (i=0; i<Spe_Total_CNO[Hwan]; i++){
 		for (j=0; j<Spe_Total_CNO[Qwan]; j++){
 
-		  dEx += 
+                  dEx +=
                       CDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].r
 		    - iDM0[0][Mh_AN][kl][i][j]*Hx0[0][i][j].i
 		    + CDM0[1][Mh_AN][kl][i][j]*Hx0[1][i][j].r
@@ -4459,13 +3581,13 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 	        + 2.0*CDM0[2][Mh_AN][kl][i][j]*Hx0[2][i][j].r
 		- 2.0*CDM0[3][Mh_AN][kl][i][j]*Hx0[2][i][j].i;
 
-		  dEy += 
+                  dEy +=
                       CDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].r
 		    - iDM0[0][Mh_AN][kl][i][j]*Hy0[0][i][j].i
 		    + CDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].r
 		    - iDM0[1][Mh_AN][kl][i][j]*Hy0[1][i][j].i
 		+ 2.0*CDM0[2][Mh_AN][kl][i][j]*Hy0[2][i][j].r
-	        - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i; 
+                - 2.0*CDM0[3][Mh_AN][kl][i][j]*Hy0[2][i][j].i;
 
 		  dEz +=
                       CDM0[0][Mh_AN][kl][i][j]*Hz0[0][i][j].r
@@ -4478,7 +3600,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		}
 	      }
 
-	      /* for stress */ 
+              /* for stress */
 
 	      for (m=1; m<=3; m++){
 		for (n=1; n<=3; n++){
@@ -4486,9 +3608,9 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		    for (j=0; j<Spe_Total_CNO[Qwan]; j++){
 
 		      My_Stress_threads[OMPID][(m-1)*3+(n-1)] +=
-		   	      CDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].r
+                              CDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].r
 			    - iDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].i
-		  	    + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r
+                            + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r
 			    - iDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].i
 			+ 2.0*CDM0[2][Mh_AN][kl][i][j]*H_sts[2][m][n][i][j].r
 			- 2.0*CDM0[3][Mh_AN][kl][i][j]*H_sts[2][m][n][i][j].i;
@@ -4501,12 +3623,12 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
             else{
 
-              /* for forces */ 
+              /* for forces */
 
               for (i=0; i<Spe_Total_CNO[Hwan]; i++){  /* Hwan */
 		for (j=0; j<Spe_Total_CNO[Qwan]; j++){ /* Qwan  */
 
-		  dEx += 
+                  dEx +=
                       CDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].r
 		    - iDM0[0][Mh_AN][kl ][i][j]*Hx0[0][i][j].i
 		    + CDM0[1][Mh_AN][kl ][i][j]*Hx0[1][i][j].r
@@ -4514,13 +3636,13 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hx0[2][i][j].r
                 - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hx0[2][i][j].i;
 
-		  dEy += 
+                  dEy +=
                       CDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].r
 		    - iDM0[0][Mh_AN][kl ][i][j]*Hy0[0][i][j].i
 		    + CDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].r
 		    - iDM0[1][Mh_AN][kl ][i][j]*Hy0[1][i][j].i
 		+ 2.0*CDM0[2][Mh_AN][kl ][i][j]*Hy0[2][i][j].r
-                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i; 
+                - 2.0*CDM0[3][Mh_AN][kl ][i][j]*Hy0[2][i][j].i;
 
 		  dEz +=
                       CDM0[0][Mh_AN][kl ][i][j]*Hz0[0][i][j].r
@@ -4533,7 +3655,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		} /* j */
 	      } /* i */
 
-	      /* for stress */ 
+              /* for stress */
 
 	      for (m=1; m<=3; m++){
 		for (n=1; n<=3; n++){
@@ -4542,8 +3664,8 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 
 		      My_Stress_threads[OMPID][(m-1)*3+(n-1)] +=
 			      CDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].r
-		  	    - iDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].i
-		 	    + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r
+                            - iDM0[0][Mh_AN][kl][i][j]*H_sts[0][m][n][i][j].i
+                            + CDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].r
 			    - iDM0[1][Mh_AN][kl][i][j]*H_sts[1][m][n][i][j].i
 			+ 2.0*CDM0[2][Mh_AN][kl][i][j]*H_sts[2][m][n][i][j].r
 			- 2.0*CDM0[3][Mh_AN][kl][i][j]*H_sts[2][m][n][i][j].i;
@@ -4555,14 +3677,14 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
               /* call dHNL */
 
               dHNL(0,Mc_AN,q_AN,h_AN,DS_NL,Hx1,Hy1,Hz1,H_sts);
-       	      kl1 = RMI1[Mc_AN][q_AN][h_AN];
+              kl1 = RMI1[Mc_AN][q_AN][h_AN];
 
-              /* for forces */ 
+              /* for forces */
 
 	      for (i=0; i<Spe_Total_CNO[Qwan]; i++){ /* Qwan */
 		for (j=0; j<Spe_Total_CNO[Hwan]; j++){ /* Hwan */
 
-		  dEx += 
+                  dEx +=
 		      CDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].r
 		    - iDM0[0][Mq_AN][kl1][i][j]*Hx1[0][i][j].i
 		    + CDM0[1][Mq_AN][kl1][i][j]*Hx1[1][i][j].r
@@ -4570,13 +3692,13 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		+ 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hx1[2][i][j].r
 		- 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hx1[2][i][j].i;
 
-		  dEy += 
+                  dEy +=
                       CDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].r
 		    - iDM0[0][Mq_AN][kl1][i][j]*Hy1[0][i][j].i
 		    + CDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].r
 		    - iDM0[1][Mq_AN][kl1][i][j]*Hy1[1][i][j].i
 	        + 2.0*CDM0[2][Mq_AN][kl1][i][j]*Hy1[2][i][j].r
-	        - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i; 
+                - 2.0*CDM0[3][Mq_AN][kl1][i][j]*Hy1[2][i][j].i;
 
 		  dEz +=
                       CDM0[0][Mq_AN][kl1][i][j]*Hz1[0][i][j].r
@@ -4589,7 +3711,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		} /* j */
 	      } /* i */
 
-	      /* for stress */ 
+              /* for stress */
 
 	      for (m=1; m<=3; m++){
 		for (n=1; n<=3; n++){
@@ -4609,7 +3731,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
 		}
 	      }
 
-	    } 
+            }
 	  }
 	}
       }
@@ -4708,7 +3830,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   MPI_Allreduce(My_Stress, Stress, 9, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
 
   for (i=0; i<9; i++){
-    Stress[i] = Stress[i]*(double)F_NL_flag; 
+    Stress[i] = Stress[i]*(double)F_NL_flag;
   }
 
   /* add stress coming from HNL to Stress_Tensor */
@@ -4737,7 +3859,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   dtime(&etime);
   if(myid==0 && measure_time){
     printf("Time for part2 of force_NL=%18.5f\n",etime-stime);fflush(stdout);
-  } 
+  }
 
   /*
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
@@ -4751,7 +3873,7 @@ void Stress_HNL(double *****CDM0, double *****iDM0)
   */
 
   /***********************************
-            freeing of arrays 
+            freeing of arrays
   ************************************/
 
   free(Indicator);
@@ -4826,7 +3948,7 @@ void Stress_plus_U_dual(double *****CDM0)
     double dEx,dEy,dEz,dege;
     double lx,ly,lz;
 
-    /* get info. on OpenMP */ 
+    /* get info. on OpenMP */
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
@@ -4841,7 +3963,7 @@ void Stress_plus_U_dual(double *****CDM0)
       dege = 1.0;
     }
 
-    /* loop for Mc_AN */ 
+    /* loop for Mc_AN */
 
     for (Mc_AN=(OMPID*Matomnum/Nthrds+1); Mc_AN<((OMPID+1)*Matomnum/Nthrds+1); Mc_AN++){
 
@@ -4867,9 +3989,9 @@ void Stress_plus_U_dual(double *****CDM0)
 	  for (i=0; i<Spe_Total_NO[Cwan]; i++){
 	    for (j=0; j<Spe_Total_NO[Hwan]; j++){
 
-	      tmp1 = 0.0; 
-	      tmp2 = 0.0; 
-	      tmp3 = 0.0; 
+              tmp1 = 0.0;
+              tmp2 = 0.0;
+              tmp3 = 0.0;
 
 	      for (k=0; k<Spe_Total_NO[Cwan]; k++){
 		tmp = v_eff[spin][Mc_AN][i][k];
@@ -4934,7 +4056,7 @@ void Stress_plus_U_dual(double *****CDM0)
   }
 
   /* show Kinetic components of stress */
-  
+
   if (myid==Host_ID && 1<level_stdout){
     printf(" Components of stress (DFT+U, dual) : \n");fflush(stdout);
     for (i = 0; i<3; i++){
@@ -4954,503 +4076,6 @@ void Stress_plus_U_dual(double *****CDM0)
 
 }
 
-
-
-
-void dHVNA(int where_flag, int Mc_AN, int h_AN, int q_AN,
-           Type_DS_VNA *****DS_VNA1, 
-           double *****TmpHVNA2, double *****TmpHVNA3, 
-           double **Hx, double **Hy, double **Hz, 
-           double ****H_sts)
-{
-  int i,j,k,m,n,l,kg,kan,so,deri_kind;
-  int ig,ian,jg,jan,kl,kl1,kl2,Rni,Rnj,Rnk;
-  int wakg,l1,l2,l3,Gc_AN,Mi_AN,Mj_AN,Mj_AN2,num_projectors;
-  double sumx,sumy,sumz,ene,rcuti,rcutj,rcut;
-  double tmpx,tmpy,tmpz,dmp,deri_dmp,tmp;
-  double dx,dy,dz,x0,y0,z0,x1,y1,z1,r;
-  double PFp,PFm,ene_p,ene_m;
-  double sumx0,sumy0,sumz0;
-  double sumx1,sumy1,sumz1;
-  double sumx2,sumy2,sumz2;
-  double tx,ty,tz;
-  int L,LL,Mul1,Num_RVNA;
-
-  Num_RVNA = List_YOUSO[34]*(List_YOUSO[35] + 1);
-  num_projectors = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-
-  /****************************************************
-   start calc.
-  ****************************************************/
-
-  Gc_AN = M2G[Mc_AN];
-  ig = natn[Gc_AN][h_AN];
-  Rni = ncn[Gc_AN][h_AN];
-  Mi_AN = F_G2M[ig];
-  ian = Spe_Total_CNO[WhatSpecies[ig]];
-  rcuti = Spe_Atom_Cut1[WhatSpecies[ig]];
-
-  jg = natn[Gc_AN][q_AN];
-  Rnj = ncn[Gc_AN][q_AN];
-  Mj_AN = F_G2M[jg];
-  jan = Spe_Total_CNO[WhatSpecies[jg]];
-  rcutj = Spe_Atom_Cut1[WhatSpecies[jg]];
-
-  rcut = rcuti + rcutj;
-  kl = RMI1[Mc_AN][h_AN][q_AN];
-  dmp = dampingF(rcut,Dis[ig][kl]);
-
-  for (m=0; m<ian; m++){
-    for (n=0; n<jan; n++){
-      Hx[m][n] = 0.0;
-      Hy[m][n] = 0.0;
-      Hz[m][n] = 0.0;
-    }
-  }
-
-  for (i=0; i<4; i++){
-    for (j=0; j<4; j++){
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-	  H_sts[i][j][m][n] = 0.0;
-	}
-      }
-    }
-  }
-
-  /****************************************************
-    two-center integral with orbitals on one-center 
-    
-    in case of h_AN==0 && q_AN==0
-  ****************************************************/
-
-  if (h_AN==0 && q_AN==0 && where_flag==0){
-
-    for (k=1; k<=FNAN[Gc_AN]; k++){
-
-      kg = natn[Gc_AN][k];
-      Rnk = ncn[Gc_AN][k];
-
-      tx = Gxyz[Gc_AN][1] - Gxyz[kg][1] - atv[Rnk][1];
-      ty = Gxyz[Gc_AN][2] - Gxyz[kg][2] - atv[Rnk][2];
-      tz = Gxyz[Gc_AN][3] - Gxyz[kg][3] - atv[Rnk][3];
-
-      /* for force */ 
-
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-	  Hx[m][n] += TmpHVNA2[1][Mc_AN][k][m][n];
-	  Hy[m][n] += TmpHVNA2[2][Mc_AN][k][m][n];
-	  Hz[m][n] += TmpHVNA2[3][Mc_AN][k][m][n];
-        }
-      }      
-
-      /* for stress calculation */ 
-
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-
-	  H_sts[1][1][m][n] += TmpHVNA2[1][Mc_AN][k][m][n]*tx;
-	  H_sts[1][2][m][n] += TmpHVNA2[1][Mc_AN][k][m][n]*ty;
-	  H_sts[1][3][m][n] += TmpHVNA2[1][Mc_AN][k][m][n]*tz;
-
-	  H_sts[2][1][m][n] += TmpHVNA2[2][Mc_AN][k][m][n]*tx;
-	  H_sts[2][2][m][n] += TmpHVNA2[2][Mc_AN][k][m][n]*ty;
-	  H_sts[2][3][m][n] += TmpHVNA2[2][Mc_AN][k][m][n]*tz;
-
-	  H_sts[3][1][m][n] += TmpHVNA2[3][Mc_AN][k][m][n]*tx;
-	  H_sts[3][2][m][n] += TmpHVNA2[3][Mc_AN][k][m][n]*ty;
-	  H_sts[3][3][m][n] += TmpHVNA2[3][Mc_AN][k][m][n]*tz;
-        }
-      }    
-    } /* k */
-  }
-
-  /****************************************************
-    two-center integral with orbitals on one-center 
-    
-    in case of h_AN==q_AN && h_AN!=0 
-  ****************************************************/
-
-  else if (h_AN==q_AN && h_AN!=0){
-
-    kl = RMI1[Mc_AN][h_AN][0];
-
-    for (m=0; m<ian; m++){
-      for (n=0; n<jan; n++){
-
-	Hx[m][n] = -TmpHVNA3[1][Mc_AN][h_AN][m][n];
-	Hy[m][n] = -TmpHVNA3[2][Mc_AN][h_AN][m][n];
-	Hz[m][n] = -TmpHVNA3[3][Mc_AN][h_AN][m][n];
-      }
-    } 
-  }
-
-  /****************************************************
-             two and three center integrals
-             with orbitals on two-center
-  ****************************************************/
-
-  else{
-
-    if (h_AN==0){
-
-      /****************************************************
-			   dH*ep*H
-      ****************************************************/
-
-      for (k=0; k<=FNAN[Gc_AN]; k++){
-
-	kg = natn[Gc_AN][k];
-        Rnk = ncn[Gc_AN][k];
-	wakg = WhatSpecies[kg];
-	kl = RMI1[Mc_AN][q_AN][k];
-
-        tx = Gxyz[Gc_AN][1] - Gxyz[kg][1] - atv[Rnk][1];
-        ty = Gxyz[Gc_AN][2] - Gxyz[kg][2] - atv[Rnk][2];
-        tz = Gxyz[Gc_AN][3] - Gxyz[kg][3] - atv[Rnk][3];
-
-	/****************************************************
-			     non-local part
-	****************************************************/
-
-	if (0<=kl && where_flag==0){
-
-          if (Mj_AN<=Matomnum) Mj_AN2 = Mj_AN;
-          else                 Mj_AN2 = Matomnum+1; 
-
-	  for (m=0; m<ian; m++){
-	    for (n=0; n<jan; n++){
-
-	      sumx = 0.0;
-	      sumy = 0.0;
-	      sumz = 0.0;
-
-	      for (l=0; l<num_projectors; l++){
-		sumx += DS_VNA1[1][Mc_AN][k][m][l]*DS_VNA1[0][Mj_AN2][kl][n][l];
-		sumy += DS_VNA1[2][Mc_AN][k][m][l]*DS_VNA1[0][Mj_AN2][kl][n][l];
-		sumz += DS_VNA1[3][Mc_AN][k][m][l]*DS_VNA1[0][Mj_AN2][kl][n][l];
-	      }
-
-              /* for forces */
-
-	      Hx[m][n] += sumx;
-	      Hy[m][n] += sumy;
-	      Hz[m][n] += sumz;
-
-              /* for stress calculation */ 
-
-	      H_sts[1][1][m][n] += sumx*tx;
-	      H_sts[1][2][m][n] += sumx*ty;
-	      H_sts[1][3][m][n] += sumx*tz;
-
-	      H_sts[2][1][m][n] += sumy*tx;
-	      H_sts[2][2][m][n] += sumy*ty;
-	      H_sts[2][3][m][n] += sumy*tz;
-
-	      H_sts[3][1][m][n] += sumz*tx;
-	      H_sts[3][2][m][n] += sumz*ty;
-	      H_sts[3][3][m][n] += sumz*tz;
-
-	    } /* n */
-	  } /* m */
-
-	} /* if */
-
-      } /* k */
-
-      /****************************************************
- 		  	     H*ep*dH 
-      ****************************************************/
-
-      /* non-local part */
-
-      if (q_AN==0){
-
-        /* for forces */
-
-	for (m=0; m<ian; m++){
-	  for (n=m; n<jan; n++){
-            
-            tmpx = Hx[m][n] + Hx[n][m];
-	    Hx[m][n] = tmpx;
-	    Hx[n][m] = tmpx;
-
-            tmpy = Hy[m][n] + Hy[n][m];
-	    Hy[m][n] = tmpy;
-	    Hy[n][m] = tmpy;
-
-            tmpz = Hz[m][n] + Hz[n][m];
-	    Hz[m][n] = tmpz;
-	    Hz[n][m] = tmpz;
-	  }
-	}
-
-        /* for stress */
-
-	for (i=1; i<=3; i++){
-	  for (j=1; j<=3; j++){
-	    for (m=0; m<ian; m++){
-	      for (n=m; n<jan; n++){
-
-		tmp = H_sts[i][j][m][n] + H_sts[i][j][n][m];
-		H_sts[i][j][m][n] = tmp;
-		H_sts[i][j][n][m] = tmp;
-
-		tmp = H_sts[i][j][m][n] + H_sts[i][j][n][m];
-		H_sts[i][j][m][n] = tmp;
-		H_sts[i][j][n][m] = tmp;
-	      }
-	    }
-	  }
-	}
-
-      }
-
-      else if (where_flag==1) {
-
-	kg = natn[Gc_AN][0];
-	wakg = WhatSpecies[kg];
-
-	/****************************************************
-			     non-local part
-	****************************************************/
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-            if (Mj_AN<=Matomnum){
-              Mj_AN2 = Mj_AN;
- 	      kl = RMI1[Mc_AN][q_AN][0];
-	    }
-            else{
-              Mj_AN2 = Matomnum+1; 
-	      kl = RMI1[Mc_AN][0][q_AN];
-            }
-
-	    for (l=0; l<num_projectors; l++){
-	      sumx -= DS_VNA1[0][Mc_AN][0][m][l]*DS_VNA1[1][Mj_AN2][kl][n][l];
-	      sumy -= DS_VNA1[0][Mc_AN][0][m][l]*DS_VNA1[2][Mj_AN2][kl][n][l];
-	      sumz -= DS_VNA1[0][Mc_AN][0][m][l]*DS_VNA1[3][Mj_AN2][kl][n][l];
-	    }
-
-	    Hx[m][n] += sumx;
-	    Hy[m][n] += sumy;
-	    Hz[m][n] += sumz;
-
-	  }
-	}
-
-      }
-
-    } /* if (h_AN==0) */
-
-    else {
-
-      /****************************************************
-			   dH*ep*H
-      ****************************************************/
-
-      kg = natn[Gc_AN][0];
-      wakg = WhatSpecies[kg];
-      kl1 = RMI1[Mc_AN][0][h_AN];
-      kl2 = RMI1[Mc_AN][0][q_AN];
-
-      /****************************************************
- 		         non-local part
-      ****************************************************/
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-
-	  sumx = 0.0;
-	  sumy = 0.0;
-	  sumz = 0.0;
-
-          for (l=0; l<num_projectors; l++){
-	    sumx -= DS_VNA1[1][Matomnum+1][kl1][m][l]*DS_VNA1[0][Matomnum+1][kl2][n][l];
-	    sumy -= DS_VNA1[2][Matomnum+1][kl1][m][l]*DS_VNA1[0][Matomnum+1][kl2][n][l];
-	    sumz -= DS_VNA1[3][Matomnum+1][kl1][m][l]*DS_VNA1[0][Matomnum+1][kl2][n][l];
-	  }
-
-	  Hx[m][n] = sumx;
-	  Hy[m][n] = sumy;
-	  Hz[m][n] = sumz;
-	}
-      }
-
-      /****************************************************
-			   H*ep*dH
-      ****************************************************/
-
-      if (q_AN!=0){
-
-	kg = natn[Gc_AN][0];
-	wakg = WhatSpecies[kg];
-	kl1 = RMI1[Mc_AN][0][h_AN];
-	kl2 = RMI1[Mc_AN][0][q_AN];
-
-	/****************************************************
-			    non-local part
-	****************************************************/
-
-	for (m=0; m<ian; m++){
-	  for (n=0; n<jan; n++){
-
-	    sumx = 0.0;
-	    sumy = 0.0;
-	    sumz = 0.0;
-
-	    for (l=0; l<num_projectors; l++){
-	      sumx -= DS_VNA1[0][Matomnum+1][kl1][m][l]*DS_VNA1[1][Matomnum+1][kl2][n][l];
-	      sumy -= DS_VNA1[0][Matomnum+1][kl1][m][l]*DS_VNA1[2][Matomnum+1][kl2][n][l];
-	      sumz -= DS_VNA1[0][Matomnum+1][kl1][m][l]*DS_VNA1[3][Matomnum+1][kl2][n][l];
-	    }
-
-	    Hx[m][n] += sumx;
-	    Hy[m][n] += sumy;
-	    Hz[m][n] += sumz;
-
-	  }
-	}
-      }
-
-    }
-  }
-
-  /****************************************************
-                contribution by dampingF 
-  ****************************************************/
-
-  /* Qij * dH/d(x,y,z) for forces */
-
-  for (m=0; m<ian; m++){
-    for (n=0; n<jan; n++){
-      Hx[m][n] = dmp*Hx[m][n];
-      Hy[m][n] = dmp*Hy[m][n];
-      Hz[m][n] = dmp*Hz[m][n];
-    }
-  }
-
-  /* Qij * H_sts for stress */
-
-  for (i=1; i<=3; i++){
-    for (j=1; j<=3; j++){
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-	  H_sts[i][j][m][n] = dmp*H_sts[i][j][m][n];
-	  H_sts[i][j][m][n] = dmp*H_sts[i][j][m][n];
-	}
-      }
-    }
-  }
-
-  /* dQij/d(x,y,z) * H for forces and dQij/depsilon * H for stress */
-
-  if ( (h_AN==0 && q_AN!=0) || (h_AN!=0 && q_AN==0) ){
-
-    if      (h_AN==0)   kl = q_AN;
-    else if (q_AN==0)   kl = h_AN;
-
-    r = Dis[Gc_AN][kl];
- 
-    if (rcut<=r) {
-      deri_dmp = 0.0;
-      tmp = 0.0; 
-    }
-    else {
-      deri_dmp = deri_dampingF(rcut,r);
-      tmp = deri_dmp/dmp;
-    }
-
-    x0 = Gxyz[ig][1] + atv[Rni][1];
-    x1 = Gxyz[jg][1] + atv[Rnj][1];
-
-    y0 = Gxyz[ig][2] + atv[Rni][2];
-    y1 = Gxyz[jg][2] + atv[Rnj][2];
-
-    z0 = Gxyz[ig][3] + atv[Rni][3];
-    z1 = Gxyz[jg][3] + atv[Rnj][3];
-
-    tx = x0 - x1;
-    ty = y0 - y1;
-    tz = z0 - z1;
-
-    /* for empty atoms or finite elemens basis */
-    if (r<1.0e-10) r = 1.0e-10;
-
-    if ( h_AN==0 ){
-      dx = tmp*(x0-x1)/r;
-      dy = tmp*(y0-y1)/r;
-      dz = tmp*(z0-z1)/r;
-    }
-
-    else if ( q_AN==0 ){
-      dx = tmp*(x1-x0)/r;
-      dy = tmp*(y1-y0)/r;
-      dz = tmp*(z1-z0)/r;
-    }
-
-    if (h_AN==0){ 
-
-      /* for forces */
-
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-	  Hx[m][n] += HVNA[Mc_AN][kl][m][n]*dx;
-	  Hy[m][n] += HVNA[Mc_AN][kl][m][n]*dy;
-	  Hz[m][n] += HVNA[Mc_AN][kl][m][n]*dz;
-        }
-      }
-
-      /* for stress */
-
-      for (m=0; m<ian; m++){
-	for (n=0; n<jan; n++){
-	  H_sts[1][1][m][n] += HVNA[Mc_AN][kl][m][n]*dx*tx;
-	  H_sts[1][2][m][n] += HVNA[Mc_AN][kl][m][n]*dx*ty;
-	  H_sts[1][3][m][n] += HVNA[Mc_AN][kl][m][n]*dx*tz;
-	  H_sts[2][1][m][n] += HVNA[Mc_AN][kl][m][n]*dy*tx;
-	  H_sts[2][2][m][n] += HVNA[Mc_AN][kl][m][n]*dy*ty;
-	  H_sts[2][3][m][n] += HVNA[Mc_AN][kl][m][n]*dy*tz;
-	  H_sts[3][1][m][n] += HVNA[Mc_AN][kl][m][n]*dz*tx;
-	  H_sts[3][2][m][n] += HVNA[Mc_AN][kl][m][n]*dz*ty;
-	  H_sts[3][3][m][n] += HVNA[Mc_AN][kl][m][n]*dz*tz;
-	}
-      }
-
-    } /* if (h_AN==0) */ 
-
-    else if (q_AN==0){ 
-
-      /* for forces */
-
-      for (m=0; m<ian; m++){
-        for (n=0; n<jan; n++){
-	  Hx[m][n] += HVNA[Mc_AN][kl][n][m]*dx;
-	  Hy[m][n] += HVNA[Mc_AN][kl][n][m]*dy;
-	  Hz[m][n] += HVNA[Mc_AN][kl][n][m]*dz;
-        }
-      }
-
-    }
-  }
-
-  /*
-  printf("ABC1 Mc_AN=%2d h_AN=%2d q_AN=%2d\n",Mc_AN,h_AN,q_AN);
-  for (m=0; m<ian; m++){
-    for (n=0; n<jan; n++){
-      printf("%10.5f ",H_sts[1][1][m][n]);
-    }
-    printf("\n");
-  }
-  */
-
-}
 
 
 

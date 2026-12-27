@@ -16,6 +16,11 @@ enum ProfilePoint {
   X(OVERLAP, "Overlap") \
   X(NONLOCAL, "Nonlocal") \
   X(COREHOLE, "CoreHole") \
+  X(VNA_PREPARE, "VNA_Prepare") \
+  X(VNA_REMOTE, "VNA_Remote") \
+  X(VNA_LOCAL, "VNA_Local") \
+  X(VNA_EXCHANGE, "VNA_Exchange") \
+  X(VNA_CENTER, "VNA_Center") \
   X(BARRIER, "Barrier")
 
 enum ProfileKernel {
