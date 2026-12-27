@@ -2826,7 +2826,8 @@ int empty_occupation_flag,empty_occupation_num;
 int empty_states_flag,empty_states_atom;
 int empty_states_orbitals_sidx,empty_states_orbitals_num;
 
-double **CompTime;
+#define OPENMX_TIME_COUNT 23
+double CompTime[OPENMX_TIME_COUNT];
 
 char filename[YOUSO10],filepath[YOUSO10],command[YOUSO10];
 char ref_diff_charge_filename[YOUSO10];

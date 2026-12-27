@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <omp.h>
 #include "openmx_common.h"
+#include "openmx_profile.h"
 #include "openmx_run.h"
 #include "tran_prototypes.h"
 #include "tran_variables.h"
@@ -54,7 +55,7 @@ static void calculate(int argc, char *argv[], int myid)
 
     /* EvsLC and cell optimization rebuild the grid for each cell. */
     int rebuild = MD_switch==12 || MD_cellopt_flag==1;
-    CompTime[myid][2] += truncation(rebuild ? 1 : MD_iter, 1);
+    CompTime[2] += truncation(rebuild ? 1 : MD_iter, 1);
 
     if (ML_flag==1 && myid==Host_ID) Get_VSZ(MD_iter);
 
@@ -67,12 +68,12 @@ static void calculate(int argc, char *argv[], int myid)
 
     if (Solver!=4 || TRAN_SCF_skip==0){
 
-      CompTime[myid][3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
+      CompTime[3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
       iterout(MD_iter+MD_Current_Iter,MD_TimeStep*(MD_iter+MD_Current_Iter-1),filepath,filename);
 
       /* MD or geometry optimization */
 
-      if (ML_flag==0) CompTime[myid][4] += MD_pac(MD_iter,argv[1]);
+      if (ML_flag==0) CompTime[4] += MD_pac(MD_iter,argv[1]);
     }
     else{
       MD_Opt_OK = 1;
@@ -166,8 +167,7 @@ int OpenMX_Run(int argc, char *argv[], double start)
 
 int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles *files)
 {
-  int i, ready = 1;
-  const int numprocs = NUMPROCS_MPI_COMM_WORLD;
+  int ready = 1;
   const int myid = MYID_MPI_COMM_WORLD;
   const int diagnostic = ForceConsistency_flag || StressConsistency_flag;
   double end;
@@ -177,10 +177,7 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   Runtest_flag = files!=NULL;
   if (!Runtest_flag && neb_check(argv)) neb(argc,argv);
 
-  CompTime = malloc(sizeof(*CompTime)*numprocs);
-  for (i=0; i<numprocs; i++){
-    CompTime[i] = calloc(30, sizeof(**CompTime));
-  }
+  OpenMX_ResetTimes();
   OpenMX_PrintBanner();
 
   Init_List_YOUSO();
@@ -193,14 +190,14 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
 
   init_alloc_first();
 
-  CompTime[myid][1] = readfile(argv);
+  CompTime[1] = readfile(argv);
   MPI_Barrier(MPI_COMM_WORLD1);
 
   /* Use the paths resolved by Input_std, before opening any result files. */
   if (files){
     if (myid==Host_ID) ready = OpenMX_PrepareTest(files);
     MPI_Bcast(&ready, 1, MPI_INT, Host_ID, mpi_comm_level1);
-    if (!ready) goto release_times;
+    if (!ready) return EXIT_FAILURE;
   }
 
   /* initialize PrintMemory routine */
@@ -217,19 +214,13 @@ int OpenMX_RunCase(int argc, char *argv[], double start, struct OpenMX_TestFiles
   else if (StressConsistency_flag) Check_Stress(argv);
   else calculate(argc, argv, myid);
 
-  CompTime[myid][20] = OutData(argv[1]);
+  CompTime[20] = OutData(argv[1]);
   if (!diagnostic){
     if (HS_fileout==1) SCF2File("write",argv[1]);
     dtime(&end);
-    CompTime[myid][0] = end - start;
+    CompTime[0] = end - start;
     Output_CompTime();
   }
-
-release_times:
-  for (i=0; i<numprocs; i++) free(CompTime[i]);
-  free(CompTime);
-  CompTime = NULL;
-  if (!ready) return EXIT_FAILURE;
 
   Merge_LogFile(argv[1]);
   if (!diagnostic && Solver==4){

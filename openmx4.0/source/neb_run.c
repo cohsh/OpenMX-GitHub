@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "openmx_common.h"
+#include "openmx_profile.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -44,14 +45,7 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
 
   dtime(&TStime);
 
-  /* allocation of CompTime */
-
-  CompTime = (double**)malloc(sizeof(double*)*numprocs); 
-  for (i=0; i<numprocs; i++){
-    CompTime[i] = (double*)malloc(sizeof(double)*30); 
-    for (j=0; j<30; j++) CompTime[i][j] = 0.0;
-  }
-
+  OpenMX_ResetTimes();
   Init_List_YOUSO();
   remake_headfile = 0;
   ScaleSize = 1.2; 
@@ -64,7 +58,7 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
   init_alloc_first();
-  CompTime[myid][1] = readfile(argv);
+  CompTime[1] = readfile(argv);
 
   /*
   if (index_images==8){
@@ -111,8 +105,8 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
   ****************************************************/
 
   MD_iter = 1;
-  CompTime[myid][2] += truncation(MD_iter,1);
-  CompTime[myid][3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
+  CompTime[2] += truncation(MD_iter,1);
+  CompTime[3] += DFT(MD_iter,(MD_iter-1)%orbitalOpt_per_MDIter+1);
 
   /****************************************************
    store the total energy, coordinates, and gradients
@@ -188,14 +182,9 @@ void neb_run(char *argv[], MPI_Comm mpi_commWD, int index_images, double ***neb_
   /* elapsed time */
 
   dtime(&TEtime);
-  CompTime[myid][0] = TEtime - TStime;
+  CompTime[0] = TEtime - TStime;
 
   Output_CompTime();
-
-  for (i=0; i<numprocs; i++){
-    free(CompTime[i]);
-  }
-  free(CompTime);
 
   /* merge log files */
 

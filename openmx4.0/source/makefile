@@ -214,6 +214,7 @@ band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o DFT.o: band_solver.h openmx_commo
 openmx.o openmx_api.o openmx_run.o Runtest.o Maketest.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h
 openmx_api.o: openmx_api.h
+openmx_run.o DFT.o Output_CompTime.o neb_run.o: openmx_profile.h
 openmx_run.o: tran_prototypes.h tran_variables.h
 DFT.o: Inputtools.h flpq_dm.h lapack_prototypes.h mixing_grid.h
 mixing_grid.o: mixing_grid.h mixing_weight.h tran_variables.h tran_prototypes.h

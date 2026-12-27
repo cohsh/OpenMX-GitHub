@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "openmx_common.h"
+#include "openmx_profile.h"
 #include "mixing_grid.h"
 #include "band_solver.h"
 #include "Inputtools.h"
@@ -386,7 +387,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
         /* Calling RestartFileDFT overwrites HNL.
         Thus, we call Set_Nonlocal again, since HNL depends on basis functions. */
-        if (core_hole_state_flag==1) time2 = Set_Nonlocal(HNL,DS_NL);
+        if (core_hole_state_flag==1) time2 += Set_Nonlocal(HNL,DS_NL);
         if (xmcd_calc==1) time2 += Set_XMCD_penalty(0,pre_spin_moment,SCF_iter); // S. An
 
         time13 += etime;
@@ -2094,18 +2095,8 @@ double DFT(int MD_iter, int Cnt_Now)
 
   if (!orbitalOpt_Force_Skip) time7 += Force(H0,DS_NL,OLP,DM[0],EDM);
   
-  if (scf_stress_flag){
-    Stress(H0,DS_NL,OLP,DM[0],EDM); 
-  }
-
-  /*
-  if (SpinP_switch==3) {
-    Stress_NC(H0,DS_NL,OLP,DM[0],EDM); 
-  }
-  else{  
-    Stress(H0,DS_NL,OLP,DM[0],EDM); 
-  }
-  */
+  double stress_time = 0.0;
+  if (scf_stress_flag) stress_time = Stress(H0,DS_NL,OLP,DM[0],EDM);
 
   /****************************************************
      set Pulay_SCF = Pulay_SCF_original in anycase
@@ -2249,29 +2240,13 @@ double DFT(int MD_iter, int Cnt_Now)
     printf("  Enpy:    Enthalpy = Utot + UpV\n\n"); 
   }    
 
-  if ( MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout ){
-  
-    printf("\n*******************************************************\n"); 
-    printf("           Computational times (s) at MD =%2d            \n",MD_iter);
-    printf("*******************************************************\n\n"); 
-
-    printf("  DFT in total      = %10.5f\n\n",time0);
-    printf("  Set_OLP_Kin       = %10.5f\n",time1);
-    printf("  Set_Nonlocal      = %10.5f\n",time2);
-    printf("  Set_ProExpn_VNA   = %10.5f\n",time12);
-    printf("  Set_Hamiltonian   = %10.5f\n",time3);
-    printf("  Poisson           = %10.5f\n",time4);
-    printf("  diagonalization   = %10.5f\n",time5);
-    printf("  Mixing_DM         = %10.5f\n",time6);
-    printf("  Force             = %10.5f\n",time7);
-    printf("  Total_Energy      = %10.5f\n",time8);
-    printf("  Set_Aden_Grid     = %10.5f\n",time9);
-    printf("  Set_Orbitals_Grid = %10.5f\n",time10);
-    printf("  Set_Density_Grid  = %10.5f\n",time11);
-    printf("  RestartFileDFT    = %10.5f\n",time13);
-    printf("  Mulliken_Charge   = %10.5f\n",time14);
-    printf("  FFT(2D)_Density   = %10.5f\n",time15);
-  }
+  const double stage_times[OPENMX_TIME_COUNT] = {
+    [5] = time1, [6] = time2, [7] = time3, [8] = time4, [9] = time5,
+    [10] = time6, [11] = time7, [12] = time8, [13] = time9, [14] = time10,
+    [15] = time11, [16] = time12, [17] = time13, [18] = time14, [19] = time15,
+    [22] = stress_time
+  };
+  OpenMX_RecordDFT(MD_iter, time0, stage_times);
 
   /* added by M.FUKUDA for flpq */
   /*****************************************************
@@ -2519,30 +2494,6 @@ double DFT(int MD_iter, int Cnt_Now)
     }
   }
 
-  /****************************************************
-                     updating CompTime 
-  ****************************************************/
-
-  /* The Sum of Atomic Energy */
-  /* if (iter==1) Atomic_Energy();  */
-  /* Output_Energies_Forces(fp_DFTSCF); */
-
-  CompTime[myid0][5]  += time1;  /* Set_OLP_Kin       */
-  CompTime[myid0][6]  += time2;  /* Set_Nonlocal      */
-  CompTime[myid0][7]  += time3;  /* Set_Hamiltonian   */
-  CompTime[myid0][8]  += time4;  /* Poisson           */
-  CompTime[myid0][9]  += time5;  /* diagonalization   */
-  CompTime[myid0][10] += time6;  /* Mixing_DM         */
-  CompTime[myid0][11] += time7;  /* Force             */
-  CompTime[myid0][12] += time8;  /* Total_Energy      */
-  CompTime[myid0][13] += time9;  /* Set_Aden_Grid     */
-  CompTime[myid0][14] += time10; /* Set_Orbitals_Grid */
-  CompTime[myid0][15] += time11; /* Set_Density_Grid  */
-  CompTime[myid0][16] += time12; /* Set_ProExpn_VNA   */
-  CompTime[myid0][17] += time13; /* RestartFileDFT    */
-  CompTime[myid0][18] += time14; /* Mulliken_Charge   */
-  CompTime[myid0][19] += time15; /* FFT(2D)_Density   */
- 
   /* added by Chi-Cheng for unfolding */
   /*****************************************************
          Calc. of unfolded weight at given k-points
