@@ -15,7 +15,12 @@ def check():
     entries = sorted(SKILLS.glob("*/SKILL.md"))
     if not entries:
         failures.append("No skills found.")
-    for path in [SKILLS / "README.md"] + entries:
+    index = SKILLS / "README.md"
+    links = set(LINK.findall(index.read_text(encoding="utf-8")))
+    for entry in entries:
+        if entry.relative_to(SKILLS).as_posix() not in links:
+            failures.append("Missing skill index entry for " + entry.parent.name)
+    for path in sorted(SKILLS.rglob("*.md")):
         text = path.read_text(encoding="utf-8")
         if path.name == "SKILL.md":
             header = text.split("---", 2)

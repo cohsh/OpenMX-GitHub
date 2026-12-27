@@ -19,9 +19,11 @@ The [CPU checks](openmx4.0/tests/README.md) cover signed FFT indices, SCF mixing
 coefficients and the C API. Run `python3 tools/openmx_scf.py run.std` to summarize
 one calculation, including any unconverged steps.
 
-Optional [OpenMX skills](skills/README.md) support source navigation, builds,
-input preparation, SCF diagnosis and validation in Codex and Claude Code.
-All checks can also be run directly from the command line.
+The [OpenMX workflow index](skills/README.md) links to command-line tools
+for input checks, convergence studies, spectra, regression and CPU profiling.
+Use them directly or follow the bundled skills in Codex or Claude Code.
+Each analysis tool can emit JSON. For a first input check, run
+`python3 tools/openmx_input.py check openmx4.0/work/Cdia.dat` from the repository root.
 
 ## What's new in Ver. 4.0
 

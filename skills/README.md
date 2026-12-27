@@ -10,6 +10,28 @@ list the available tasks and check their local links. The checker expects
 single-line name and description fields and inline Markdown links.
 It works offline and does not check external websites.
 
+## Choose a task
+
+Start with the most specific guide. Each guide links to the relevant
+source, examples or manual sections. Commands assume the checkout root.
+The Python tools use the standard library and work without an AI client.
+
+| Task | Guides | Command-line entry point |
+| --- | --- | --- |
+| Check a compiler and MPI configuration | [Build](openmx-build/SKILL.md) | [Build diagnostic](../tools/openmx_build.py) with `--json` |
+| Adapt an example and check the database | [Input](openmx-input/SKILL.md), [basis](openmx-basis/SKILL.md) | [Input](../tools/openmx_input.py) with `check` or `derive` |
+| Investigate electronic convergence | [SCF](openmx-scf/SKILL.md), [magnetism](openmx-magnetism/SKILL.md) | [SCF](../tools/openmx_scf.py) with `--diagnose` or `--history` |
+| Converge a numerical parameter | [Convergence](openmx-convergence/SKILL.md) | [Sweep](../tools/openmx_convergence.py) with `plan` or `compare` |
+| Check forces, stress or dynamics | [Geometry](openmx-geometry/SKILL.md), [MD](openmx-md/SKILL.md) | [Results](../tools/openmx_results.py) with `show` |
+| Analyze electronic states | [Analysis](openmx-analysis/SKILL.md), [Wannier](openmx-wannier/SKILL.md), [transport](openmx-transport/SKILL.md) | [Spectra](../tools/openmx_spectra.py) for converted band, DOS and PDOS tables |
+| Investigate a regression | [Development](openmx-development/SKILL.md), [validation](openmx-validation/SKILL.md) | [Results](../tools/openmx_results.py) with `compare` |
+| Locate and measure CPU bottlenecks | [Performance](openmx-performance/SKILL.md) | [Performance](../tools/openmx_performance.py) with `measure` or `compare` |
+
+A normal process exit, a converged electronic state and a converged
+observable are separate checks. Even a reproducible energy can correspond
+to an unintended state. Verify composition, boundary conditions, magnetic
+order and the physical assumptions behind the observable.
+
 ## Use the skills
 
 Open a trusted checkout at the revision you intend to study. Choose a
@@ -48,3 +70,17 @@ When changing a source entry point or diagnostic, update its consumers
 and the relevant skill in the same series. Keep physical methods and
 test implementations in the source tree. Link to maintained procedures
 instead of embedding copies.
+
+## Verify the tools
+
+Keep the Python modules together. To check the readers, input generation
+and failure handling without an OpenMX installation, run the following.
+
+```sh
+python3 -m unittest discover -s tools -p 'test_openmx_*.py'
+```
+
+The [CPU regression guide](../openmx4.0/tests/README.md) covers compiled
+checks and comparison with a working installation. Keep run outputs in
+fresh directories. Specify the target accuracy in the units of the
+reported observable and inspect any missing data before drawing conclusions.
