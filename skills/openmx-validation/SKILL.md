@@ -42,7 +42,9 @@ occupations and spin-orbit coupling consistent across runs.
 For force or stress changes, run the [matrix and derivative checks](../../openmx4.0/tests/README.md#force-and-stress-checks).
 Include a displaced atom or a skew cell with nonzero components.
 Report the difference between builds separately from the error against
-an energy derivative.
+an energy derivative. When SCF trajectories differ, use
+[force replay](../../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
+for eligible systems to isolate the force calculation.
 
 ## Check fixed-structure runs
 

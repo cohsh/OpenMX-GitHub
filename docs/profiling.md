@@ -185,7 +185,7 @@ Additional work such as the dual Hubbard correction falls outside
 the named regions. Comparing the individual rank times can reveal
 which ranks did the work and which arrived early at a barrier.
 
-For `scf.ProExpn.VNA on`, [the projector path](../openmx4.0/source/force_vna.c)
+For `scf.ProExpn.VNA on`, [the projector driver](../openmx4.0/source/force_projector.c)
 reports five counters **inside** `Force_VNA`. `Force_VNA_Prepare` includes
 projector weights, `Force_VNA_Remote` includes communication and work
 on received endpoints, and `Force_VNA_Local` covers local endpoints.
@@ -193,7 +193,9 @@ on received endpoints, and `Force_VNA_Local` covers local endpoints.
 `Force_VNA_Center` accumulates its neighbor pairs. The stress tensor
 uses the same endpoint implementation but has its own stage. For a
 change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
-before interpreting a timing difference.
+before interpreting a timing difference. If independent SCF histories
+differ, [replay both force routines](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
+on the same electronic state. Keep the original comparison in the report.
 
 ## Measure scaling
 
