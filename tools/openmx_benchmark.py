@@ -7,7 +7,7 @@ import sys
 
 import openmx_performance as performance
 import openmx_results as results
-from openmx_cli import actions, file_digest, json_main, require
+from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_input import OpenMXInput, database_file, database_root
 
 
@@ -44,6 +44,10 @@ def evaluate(directory, plan, launch=None):
                 f"invalid {field}")
     limits = results.validate_tolerances(plan["tolerances"])
     require(limits.get("energy_hartree") is not None, "missing energy tolerance")
+    ceilings = plan.get("max_ratios", {})
+    for metric, ceiling in ceilings.items():
+        require(metric in ("wall_seconds", "peak_rss_kib") and type(ceiling) in (float, int)
+                and finite(ceiling) > 0, "expected a positive maximum time or memory ratio")
     runs = plan["runs"]
     if launch:
         directory.mkdir(mode=0o700)
@@ -94,6 +98,13 @@ def evaluate(directory, plan, launch=None):
     passed = all(check["status"] == "passed" for check in output["warmup"] + output["measured"])
     if passed:
         output["performance"] = performance.compare(pairs, plan["top"], reader=records.__getitem__)
+        output["cost_checks"] = {}
+        for key, ceiling in ceilings.items():
+            measured = output["performance"][key]
+            ratio = finite(measured["candidate"]["median"]/measured["baseline"]["median"])
+            output["cost_checks"][key] = dict(candidate_over_baseline=ratio, maximum=ceiling,
+                                               passed=ratio <= ceiling)
+            passed = passed and ratio <= ceiling
     output["status"] = "passed" if passed else "failed"
     return output
 
@@ -115,6 +126,10 @@ def run(args):
     plan = dict(version=1, pairs=args.pairs, warmup_pairs=args.warmup_pairs, threads=args.threads,
                 top=args.top, profile=args.profile, tolerances=results.tolerances(args),
                 sha256=fingerprints(), runs={})
+
+    plan["max_ratios"] = {key: value for key, value in
+                          (("wall_seconds", args.max_wall_ratio), ("peak_rss_kib", args.max_rss_ratio))
+                          if value is not None}
 
     def launch(folder, side):
         metrics = performance.measure(folder, binaries[side], source, args.threads, data,
@@ -149,6 +164,8 @@ def main():
     start.add_argument("--threads", type=int, default=1)
     start.add_argument("--top", type=int)
     start.add_argument("--profile", action="store_true")
+    start.add_argument("--max-wall-ratio", type=float, help="upper bound on candidate/baseline median wall time")
+    start.add_argument("--max-rss-ratio", type=float, help="upper bound on candidate/baseline median peak RSS")
     results.add_tolerances(start)
     commands.add_parser("report", help="recheck recorded pairs").add_argument("directory", type=Path)
     args = parser.parse_args()

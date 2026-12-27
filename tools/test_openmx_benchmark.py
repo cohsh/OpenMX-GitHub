@@ -93,6 +93,15 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIsNone(result["performance"])
         self.assertEqual(self.replay(), (result, code))
 
+    def test_cost_regression_keeps_the_scientific_checks(self):
+        result, code = self.invoke("--max-rss-ratio", "0.9")
+        self.assertEqual((result["status"], code), ("failed", 1))
+        self.assertEqual(result["measured"][0]["status"], "passed")
+        check = result["cost_checks"]["peak_rss_kib"]
+        self.assertEqual(check["candidate_over_baseline"], 1.0)
+        self.assertFalse(check["passed"])
+        self.assertEqual(self.replay(), (result, code))
+
     def test_process_failure(self):
         self.wait = (1, 256, self.wait[2])
         result, code = self.invoke()
@@ -114,7 +123,7 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_invalid_plan(self):
         for args in [("--threads", "0"), ("--warmup-pairs", "-1"), ("--pairs", "0"),
-                     ("--energy-tol", "nan")]:
+                     ("--energy-tol", "nan"), ("--max-wall-ratio", "inf"), ("--max-rss-ratio", "0")]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 self.invoke(*args)
         self.assertFalse(self.destination.exists())
