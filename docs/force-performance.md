@@ -96,3 +96,24 @@ reported for either failed comparison.
 - The [four two-step silicon trajectories](../openmx4.0/tests/README.md)
   had identical printed trajectory files, including forces at five
   decimal places. This is a short integration check.
+
+## Noncollinear DFT+U check
+
+The full projector example above also tests a symmetry limit. In the
+absence of spin–orbit coupling, aligning the initial spins along the
+quantization axis gives a collinear reference for the noncollinear force.
+At one MPI rank and four OpenMP threads, compare the two spin treatments
+using the same 54³ grid and the input SCF criterion of 10⁻¹⁵ Ha. Run the
+noncollinear case again with `-forcetest2 0` to differentiate the energy
+on atom 1 with all terms enabled and a step of 0.0003 Bohr.
+
+| Revision | Maximum force difference between spin treatments (Ha/Bohr) | Maximum residual against a central difference (Ha/Bohr) |
+| --- | ---: | ---: |
+| [Previous stable](https://github.com/cohsh/OpenMX-GitHub/commit/e2fe630d391a089c9780bfdce93aac4aa6cb0646) | 2.108 × 10⁻² | 2.108 × 10⁻² |
+| [Updated projector](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) | 1.0 × 10⁻¹² | 5.89 × 10⁻⁶ |
+
+The two central differences agreed within 1.7 × 10⁻¹⁰ Ha/Bohr. The
+[projector change](https://github.com/cohsh/OpenMX-GitHub/commit/d517f4120a9a79071d46b465591386a428d4d9ba)
+includes the reverse contribution of scalar nonlocal projectors when
+the spinor density is used. The residual at this grid and displacement
+is a diagnostic for this particular input.
