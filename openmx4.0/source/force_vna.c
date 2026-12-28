@@ -14,6 +14,45 @@ int VNA_Projectors(void)
   return l*l*List_YOUSO[34];
 }
 
+/* Each SIMD lane holds one independent orbital column. */
+static inline int VNA_Pack(VNAPanel *panel, Type_DS_VNA **values, int cols, int count)
+{
+  int width = cols < VNA_PANEL ? cols : VNA_PANEL;
+  for (int j=0; j<width; j++)
+    for (int l=0; l<count; l++) panel[l][j] = values[j][l];
+  return width;
+}
+
+/* Accumulate independent orbital columns in parallel lanes. The products
+   retain the overlap precision. Sum magnetic components before weighting
+   each radial projector, in the original order. */
+void VNA_Add(double **block, int rows, int cols, int species,
+                          Type_DS_VNA **left, Type_DS_VNA **right, VNAPanel *panel)
+{
+  int count = VNA_Projectors();
+  for (int first=0; first<cols; first+=VNA_PANEL){
+    int width = VNA_Pack(panel, right+first, cols-first, count);
+    for (int i=0; i<rows; i++){
+      double sum[VNA_PANEL] = {0};
+      int p = 0;
+      for (int l=0; l<=List_YOUSO[35]; l++){
+        for (int r=0; r<List_YOUSO[34]; r++){
+          double product[VNA_PANEL] = {0};
+          for (int m=0; m<=2*l; m++, p++){
+#pragma omp simd
+            for (int j=0; j<VNA_PANEL; j++)
+              product[j] += left[i][p]*panel[p][j];
+          }
+          double energy = VNA_proj_ene[species][l][r];
+#pragma omp simd
+          for (int j=0; j<VNA_PANEL; j++) sum[j] += energy*product[j];
+        }
+      }
+      for (int j=0; j<width; j++) block[i][first+j] += sum[j];
+    }
+  }
+}
+
 VNAGradient VNA_Workspace(int tensor)
 {
   VNAGradient work = {0};
@@ -48,11 +87,7 @@ static void project(VNAGradient work, int a, int ah, int b, int bh,
 {
   Type_DS_VNA **values = DS_VNA[0][b][bh];
   for (int first=0; first<cols; first+=VNA_PANEL){
-    int width = cols-first < VNA_PANEL ? cols-first : VNA_PANEL;
-    for (int j=0; j<width; j++){
-      const Type_DS_VNA *v = values[first+j];
-      for (int l=0; l<work.count; l++) work.panel[l][j] = v[l];
-    }
+    int width = VNA_Pack(work.panel, values+first, cols-first, work.count);
 
     for (int i=0; i<rows; i++){
       const Type_DS_VNA *x = DS_VNA[1][a][ah][i];

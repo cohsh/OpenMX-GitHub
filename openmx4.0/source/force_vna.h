@@ -2,10 +2,15 @@
 #define OPENMX_FORCE_VNA_H
 
 enum { VNA_PANEL = 8 };
+typedef Type_DS_VNA VNAPanel[VNA_PANEL];
+
+void VNA_Add(double **block, int rows, int cols, int species,
+             Type_DS_VNA **left, Type_DS_VNA **right, VNAPanel *panel);
+
 typedef struct {
   double ***axis, ***stress;
   int count;
-  Type_DS_VNA (*panel)[VNA_PANEL];
+  VNAPanel *panel;
 } VNAGradient;
 
 int VNA_Projectors(void);
