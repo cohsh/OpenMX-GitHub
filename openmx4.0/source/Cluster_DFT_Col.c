@@ -16,6 +16,7 @@
 #include <time.h>
 #include "mpi.h"
 #include "openmx_common.h"
+#include "band_solver.h"
 #include "fft_grid.h"
 #include "lapack_prototypes.h"
 #include <omp.h>
@@ -83,7 +84,6 @@ static void Save_DOS_Col( int n, int MaxN, int myid1, int *is2, int *ie2,
 static double Calc_DM_Cluster_collinear(int myid0,
 					int numprocs0,
 					int myid1,
-					int numprocs1,
 					int myworld1,
 					int size_H1,
 					int *is2,
@@ -99,31 +99,7 @@ static double Calc_DM_Cluster_collinear(int myid0,
 					double *EDM1,
 					double *PDM1,
 					double *Work1,
-					double **EVec1, 
-					int *SP_NZeros,
-					int *SP_Atoms );
-
-static double Calc_ParDM_Cluster_collinear(
-					   int myid0,
-					   int numprocs0,
-					   int myid1,
-					   int numprocs1,
-					   int myworld1,
-					   int size_H1,
-					   int *is2,
-					   int *ie2,
-					   int *MP,
-					   int n,
-					   MPI_Comm *MPI_CommWD1,
-					   int *Comm_World_StartID1,
-					   double *****CDM,
-					   double **ko,
-					   double *ParDM1,
-					   double *Work1,
-					   double **EVec1, 
-					   int *SP_NZeros,
-					   int *SP_Atoms );
-
+					double **EVec1 );
 
 static double Calc_KS_orbitals_on_grid_single(
                                         int myid0,
@@ -221,9 +197,7 @@ double Cluster_DFT_Col(
   int *is1,*ie1;
   double time0,lumos,av_num;
   double *OneD_Mat1;
-  double TZ,my_sum,sum,sumE,max_x=60.0;
-  double sum0,sum1,sum2,sum3;
-  double My_Eele1[2],tmp1,tmp2;
+  double TZ,max_x=60.0;
   double Num_State,x,FermiF,Dnum,Dnum2;
   double FermiF2,x2,diffF;
   double dum,ChemP_MAX,ChemP_MIN,spin_degeneracy;
@@ -456,7 +430,8 @@ double Cluster_DFT_Col(
 
   /* find the maximum states in solved eigenvalues */
 
-  if (SCF_iter==1){
+  const int partial = strcasecmp(mode,"ParDM")==0;
+  if (SCF_iter==1 || partial){
     MaxN = n;
   }
   else{
@@ -1177,51 +1152,15 @@ double Cluster_DFT_Col(
                   for up and down spins
     ****************************************************/
 
-    time6 += Calc_DM_Cluster_collinear( myid0,numprocs0,myid1,numprocs1,myworld1,
+    time6 += Calc_DM_Cluster_collinear( myid0,numprocs0,myid1,myworld1,
 					size_H1,is2,ie2,MP,n,MPI_CommWD1,Comm_World_StartID1,
-					CDM,EDM,ko,CDM1,EDM1,PDM1,Work1,EVec1,SP_NZeros,SP_Atoms);
-
-    /****************************************************
-                   calculation of ParDM
-    ****************************************************/
-
-    if ( strcasecmp(mode,"ParDM")==0 ){
-
-      time6 += Calc_ParDM_Cluster_collinear( myid0,numprocs0,myid1,numprocs1,myworld1,
-  			  		     size_H1,is2,ie2,MP,n,MPI_CommWD1,Comm_World_StartID1,
-					     ParDM,ko,CDM1,Work1,EVec1,SP_NZeros,SP_Atoms);
-    }
+					CDM,EDM,ko,CDM1,EDM1,PDM1,Work1,EVec1);
 
     /****************************************************
                         Bond Energies
     ****************************************************/
   
-    My_Eele1[0] = 0.0;
-    My_Eele1[1] = 0.0;
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (MA_AN=1; MA_AN<=Matomnum; MA_AN++){
-	GA_AN = M2G[MA_AN];
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	for (j=0; j<=FNAN[GA_AN]; j++){
-	  wanB = WhatSpecies[natn[GA_AN][j]];
-	  tnoB = Spe_Total_CNO[wanB];
-	  for (k=0; k<tnoA; k++){
-	    for (l=0; l<tnoB; l++){
-	      My_Eele1[spin] += CDM[spin][MA_AN][j][k][l]*nh[spin][MA_AN][j][k][l];
-	    }
-	  }
-	}
-      }
-    }
-  
-    /* MPI, My_Eele1 */
-    for (spin=0; spin<=SpinP_switch; spin++){
-      MPI_Allreduce(&My_Eele1[spin], &Eele1[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    }
-
-    if (SpinP_switch==0) Eele1[1] = Eele1[0];
+    collinear_bond_energy(CDM, nh, Eele1);
 
     if (2<=level_stdout && myid0==Host_ID){
       printf("Eele0[0]=%15.12f Eele0[1]=%15.12f\n",Eele0[0],Eele0[1]);
@@ -1546,6 +1485,22 @@ double Cluster_DFT_Col(
 
   } /* if ( strcasecmp(mode,"scf")==0 ) */
 
+  else if (partial){
+    /* Use the converged chemical potential and all eigenstates. Work1
+       holds local window weights before the spin groups exchange data. */
+    int split = SpinP_switch==1 && numprocs0>1;
+    DensityGroup group = {myid0, size_H1, MPI_CommWD1[myworld1],
+                          split ? Comm_World_StartID1 : NULL};
+    PartialDensity sum = {size_H1, CDM1, Work1, MP};
+    DensityChannel channel = {ParDM, CDM1, Work1};
+    int first = is2[myid1], last = ie2[myid1];
+    for (int s=myworld1; s<=(split ? myworld1 : SpinP_switch); s++){
+      add_partial_density(sum, 0, first, last, last-first+1, 0, 0, 0, 1,
+                          ko[s], NULL, EVec1[s]);
+      finish_density(group, s, &channel, 1, NULL);
+    }
+  }
+
   else if ( strcasecmp(mode,"dos")==0 ){
     Save_DOS_Col(n,MaxN,myid1,is2,ie2,MP,nh,CntOLP,EVec1,ko,NPROCS_WD1,Comm_World_StartID1);
   }
@@ -1601,7 +1556,6 @@ double Calc_DM_Cluster_collinear(
     int myid0,
     int numprocs0,
     int myid1,
-    int numprocs1,
     int myworld1,
     int size_H1,
     int *is2,
@@ -1617,9 +1571,7 @@ double Calc_DM_Cluster_collinear(
     double *EDM1,
     double *PDM1,
     double *Work1,
-    double **EVec1, 
-    int *SP_NZeros,
-    int *SP_Atoms )
+    double **EVec1 )
 {
   int spin,i,j,i0,j0,k,kmin,kmax,po,p,GA_AN,MA_AN,wanA,tnoA,Anum;
   int LB_AN,GB_AN,wanB,tnoB,Bnum,i1,j1,ID;
@@ -1966,303 +1918,6 @@ double Calc_DM_Cluster_collinear(
   return (etime-stime);
 
 }
-
-
-
-
-double Calc_ParDM_Cluster_collinear(
-    int myid0,
-    int numprocs0,
-    int myid1,
-    int numprocs1,
-    int myworld1,
-    int size_H1,
-    int *is2,
-    int *ie2,
-    int *MP,
-    int n,
-    MPI_Comm *MPI_CommWD1,
-    int *Comm_World_StartID1,
-    double *****ParDM,
-    double **ko,
-    double *ParDM1,
-    double *Work1,
-    double **EVec1, 
-    int *SP_NZeros,
-    int *SP_Atoms )
-{
-  int spin,i,j,i0,j0,k,kmin,kmax,po,p,GA_AN,MA_AN,wanA,tnoA,Anum;
-  int LB_AN,GB_AN,wanB,tnoB,Bnum,i1,j1,ID;
-  double dum,e0,e1,b0,b1,e,sum1,sum2;
-  double stime,etime,time,lumos;
-  MPI_Status stat;
-  MPI_Request request;
-  double *windowF;
-  double **TmpEVec0,**TmpEVec1;
-
-  dtime(&stime);
-
-  kmin = is2[myid1];
-  kmax = ie2[myid1];
-
-  /* allocation of arrays */
-
-  windowF = (double*)malloc(sizeof(double)*(n+1));
-
-  TmpEVec0 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    TmpEVec0[i] = (double*)malloc(sizeof(double)*(kmax-kmin+1));
-  }
-
-  TmpEVec1 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    TmpEVec1[i] = (double*)malloc(sizeof(double)*(kmax-kmin+1));
-  }
-
-  /* spin=myworld1 */
-
-  spin = myworld1;
-
- calc_dm_collinear:
-
-  /* initialize ParDM1 */
-
-  for (i=0; i<size_H1; i++){
-    ParDM1[i] = 0.0;
-  }
-
-  /* pre-calculation of the window function */ 
-
-  po = 0;
-
-  for (k=is2[myid1]; k<=ie2[myid1]; k++){
-
-    if (CWF_WindowF_switch==0){ // Poly
-
-      double in0,in1,out0,out1; 
-
-      out0 = CWF_disentangling_Erange[0];
-      in0 = CWF_disentangling_Erange[1];
-      in1 = CWF_disentangling_Erange[2];
-      out1 = CWF_disentangling_Erange[3];
-
-      e = ko[spin][k];
-      windowF[k] = weight_CWF2(e,ChemP,in0,in1,out0,out1); 
-    }
-
-    else if (CWF_WindowF_switch==1){ // Fermi
-
-      e = ko[spin][k];
-      b0 = 1.0/CWF_disentangling_smearing_kBT0;
-      b1 = 1.0/CWF_disentangling_smearing_kBT1;
-      e0 = CWF_disentangling_Erange[0] + ChemP; 
-      e1 = CWF_disentangling_Erange[1] + ChemP; 
-      windowF[k] = (1.0/(exp(b0*(e0-e))+1.0))*(1.0/(exp(b1*(e-e1))+1.0)) + CWF_disentangling_smearing_bound;
-    }
-
-  }
-
-  /* calculation of ParDM1 */ 
-
-  p = 0;
-  for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    Anum = MP[GA_AN];
-
-    /* store EVec1 to a temporal array */
-
-    for (i=0; i<tnoA; i++){
-      i0 = (Anum + i - 1)*(ie2[myid1]-is2[myid1]+1) - is2[myid1];
-      for (k=kmin; k<=kmax; k++){
-        TmpEVec0[i][k-kmin] = EVec1[spin][i0+k];
-      }        
-    }
-
-    /* loop for LB_AN */
-
-    for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-      GB_AN = natn[GA_AN][LB_AN];
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-      Bnum = MP[GB_AN];
-
-      /* store EVec1 to a temporal array */
-
-      for (j=0; j<tnoB; j++){
-        j0 = (Bnum + j - 1)*(ie2[myid1]-is2[myid1]+1) - is2[myid1];
-	for (k=kmin; k<=kmax; k++){
-	  TmpEVec1[j][k-kmin] = EVec1[spin][j0+k];
-	}        
-      }
-
-      /* loops for i and j */
-
-      for (i=0; i<tnoA; i++){
-	for (j=0; j<tnoB; j++){
-
-          sum1 = 0.0;
-          sum2 = 0.0;
-
-	  for (k=kmin; k<=kmax; k++){
-	    dum = windowF[k]*TmpEVec0[i][k-kmin]*TmpEVec1[j][k-kmin];
-	    sum1 += dum;
-	    sum2 += dum*ko[spin][k];
-	  }
-
-	  ParDM1[p]  = sum1;
-
-	  /* increment of p */
-	  p++;  
-
-	}
-      }
-    }
-  } /* GA_AN */
-
-  /* MPI_Allreduce */
-
-  MPI_Allreduce(ParDM1, Work1, size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-  for (i=0; i<size_H1; i++) ParDM1[i] = Work1[i];
-
-  /* store ParDM1 to a proper place */
-
-  p = 0;
-  for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-    MA_AN = F_G2M[GA_AN];
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    Anum = MP[GA_AN];
-    ID = G2ID[GA_AN];
-
-    for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-      GB_AN = natn[GA_AN][LB_AN];
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-      Bnum = MP[GB_AN];
-
-      if (myid0==ID){
-         
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-
-            ParDM[spin][MA_AN][LB_AN][i][j] = ParDM1[p];
-
-	    /* increment of p */
-	    p++;  
-	  }
-	}
-      }
-      else{
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-	    /* increment of p */
-	    p++;  
-	  }
-	}
-      }
-
-    } /* LB_AN */
-  } /* GA_AN */
-
-  if (SpinP_switch==1 && numprocs0==1 && spin==0){
-    spin++;  
-    goto calc_dm_collinear;
-  }
- 
-  else if (SpinP_switch==1 && numprocs0!=1){
-
-    /* MPI communication of ParDM1 */
-
-    if (Comm_World_StartID1[0]==myid0){
-      MPI_Isend(ParDM1,size_H1,MPI_DOUBLE,Comm_World_StartID1[1],10,mpi_comm_level1,&request);
-    }
-    if (Comm_World_StartID1[1]==myid0){
-      MPI_Isend(ParDM1,size_H1,MPI_DOUBLE,Comm_World_StartID1[0],20,mpi_comm_level1,&request);
-    }
-    if (Comm_World_StartID1[1]==myid0){
-      MPI_Recv(Work1,size_H1,MPI_DOUBLE,Comm_World_StartID1[0],10,mpi_comm_level1,&stat);
-      MPI_Wait(&request,&stat);
-    }
-    if (Comm_World_StartID1[0]==myid0){
-      MPI_Recv(Work1,size_H1,MPI_DOUBLE,Comm_World_StartID1[1],20,mpi_comm_level1,&stat);
-      MPI_Wait(&request,&stat);
-    }
-
-    MPI_Bcast(Work1, size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);  
-    for (i=0; i<size_H1; i++) ParDM1[i] = Work1[i];
-
-    /* store ParDM1 to a proper place */
-
-    if      (myworld1==0) spin = 1;
-    else if (myworld1==1) spin = 0;
-
-    p = 0;
-    for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-      MA_AN = F_G2M[GA_AN];
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      Anum = MP[GA_AN];
-      ID = G2ID[GA_AN];
-
-      for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-	GB_AN = natn[GA_AN][LB_AN];
-	wanB = WhatSpecies[GB_AN];
-	tnoB = Spe_Total_CNO[wanB];
-	Bnum = MP[GB_AN];
-
-	if (myid0==ID){
-         
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-              ParDM[spin][MA_AN][LB_AN][i][j] = ParDM1[p];
-	      
-	      /* increment of p */
-	      p++;  
-	    }
-	  }
-	}
-	else{
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      /* increment of p */
-	      p++;  
-	    }
-	  }
-	}
-
-      } /* LB_AN */
-    } /* GA_AN */
-  } /* end of else if (SpinP_switch==1) */
-
-  /* freeing of arrays */
-
-  free(windowF);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(TmpEVec0[i]);
-  }
-  free(TmpEVec0);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(TmpEVec1[i]);
-  }
-  free(TmpEVec1);
-
-  dtime(&etime);
-  return (etime-stime);
-
-}
-
-
-  
-
-
 
 
 void Save_DOS_Col( int n, int MaxN, int myid1, int *is2, int *ie2, 

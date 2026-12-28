@@ -387,34 +387,30 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
   for (int m=0; m<count; m++){
     if (!blocks[m].imaginary) memset(blocks[m].matrix, 0, bytes);
   }
-  size_t pos = 0;
-  for (int index=1; index<=atomnum; index++){
-    int a = atoms[index];
-    int rows = Spe_Total_CNO[WhatSpecies[a]];
-    for (int h=0; h<=FNAN[a]; h++){
-      int b = natn[a][h];
-      int cols = Spe_Total_CNO[WhatSpecies[b]];
-      int cell = ncn[a][h];
-      double phase = k1*atv_ijk[cell][1] + k2*atv_ijk[cell][2] + k3*atv_ijk[cell][3];
-      double sine = sin(2.0*PI*phase), cosine = cos(2.0*PI*phase);
-      for (int i=0; i<rows; i++, pos+=cols){
-        int row = local_orbital(offset[a]-1+i, np_rows, my_prow);
-        if (row<0) continue;
-        for (int j=0; j<cols; j++){
-          int col = local_orbital(offset[b]-1+j, np_cols, my_pcol);
-          if (col<0) continue;
-          size_t ix = (size_t)col*na_rows+row;
-          for (int m=0; m<count; m++){
-            dcomplex *element = blocks[m].matrix + ix;
-            double value = blocks[m].values[pos+j];
-            if (blocks[m].imaginary){
-              element->r -= value*sine;
-              element->i += value*cosine;
-            }
-            else {
-              element->r += value*cosine;
-              element->i += value*sine;
-            }
+  BandDensityBlock pair = {0};
+  while (band_next_block(&pair, atoms, atomnum)){
+    int a = pair.atom, b = pair.other, h = pair.h;
+    int rows = pair.rows, cols = pair.cols;
+    size_t pos = pair.start;
+    dcomplex phase = band_density_phase(a, h, k1, k2, k3);
+    double sine = phase.i, cosine = phase.r;
+    for (int i=0; i<rows; i++, pos+=cols){
+      int row = local_orbital(offset[a]-1+i, np_rows, my_prow);
+      if (row<0) continue;
+      for (int j=0; j<cols; j++){
+        int col = local_orbital(offset[b]-1+j, np_cols, my_pcol);
+        if (col<0) continue;
+        size_t ix = (size_t)col*na_rows+row;
+        for (int m=0; m<count; m++){
+          dcomplex *element = blocks[m].matrix + ix;
+          double value = blocks[m].values[pos+j];
+          if (blocks[m].imaginary){
+            element->r -= value*sine;
+            element->i += value*cosine;
+          }
+          else {
+            element->r += value*cosine;
+            element->i += value*sine;
           }
         }
       }
@@ -452,6 +448,22 @@ int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
   return maximum;
 }
 
+void collinear_bond_energy(double *****density, double *****hamiltonian, double energy[2])
+{
+  double local[2] = {0};
+  BandDensityBlock pair = {0};
+  while (band_next_block(&pair, M2G, Matomnum)){
+    for (int spin=0; spin<=SpinP_switch; spin++){
+      double **d = density[spin][pair.index][pair.h];
+      double **a = hamiltonian[spin][pair.index][pair.h];
+      for (int i=0; i<pair.rows; i++)
+        for (int j=0; j<pair.cols; j++) local[spin] += d[i][j]*a[i][j];
+    }
+  }
+  MPI_Allreduce(local, energy, SpinP_switch+1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  if (!SpinP_switch) energy[1] = energy[0];
+}
+
 double band_window(double energy)
 {
   const double *range = CWF_disentangling_Erange;
@@ -463,6 +475,94 @@ double band_window(double energy)
   double e0 = range[0]+ChemP, e1 = range[1]+ChemP;
   return (1.0/(exp(b0*(e0-energy))+1.0))*(1.0/(exp(b1*(energy-e1))+1.0))
         +CWF_disentangling_smearing_bound;
+}
+
+/* CWF molecular orbitals use the unweighted eigenvectors and the same
+   inversion weights as the occupation search. A distributed state block
+   is packed by column, whereas a complete local matrix has stride n. */
+void add_partial_density(PartialDensity partial, int slot, int first, int last,
+                         int stride, double k1, double k2, double k3, double weight,
+                         const double *energy, const dcomplex *vectors,
+                         const double *real_vectors)
+{
+  /* A single rank processes both spins consecutively. Each spin starts
+     a new sum at its first local k point, including on empty state ranks. */
+  if (slot==0) memset(partial.values, 0, (size_t)partial.count*sizeof(double));
+  if (last<first) return;
+  for (int k=first; k<=last; k++) partial.window[k-first] = band_window(energy[k]);
+
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    dcomplex phase = vectors ? band_density_phase(pair.atom, pair.h, k1, k2, k3)
+                             : (dcomplex){1.0, 0.0};
+    size_t p = pair.start;
+    for (int i=0; i<pair.rows; i++){
+      size_t left = (size_t)(partial.offset[pair.atom]+i-1)*stride;
+      for (int j=0; j<pair.cols; j++, p++){
+        size_t right = (size_t)(partial.offset[pair.other]+j-1)*stride;
+        double re = 0.0, im = 0.0;
+        for (int k=first; k<=last; k++){
+          size_t a = left+(k-first), b = right+(k-first);
+          if (real_vectors){
+            re += real_vectors[a]*real_vectors[b]*partial.window[k-first];
+            continue;
+          }
+          dcomplex x = vectors[a], y = vectors[b];
+          re += (x.r*y.r+x.i*y.i)*partial.window[k-first];
+          im += (x.r*y.i-x.i*y.r)*partial.window[k-first];
+        }
+        partial.values[p] += weight*(phase.r*re-phase.i*im);
+      }
+    }
+  }
+}
+
+static void store_density(int spin, int rank, const DensityChannel *channels, int count,
+                          int remote)
+{
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    if (G2ID[pair.atom]!=rank) continue;
+    int local = F_G2M[pair.atom];
+    for (int c=0; c<count; c++){
+      double **block = channels[c].matrix[spin][local][pair.h];
+      const double *values = remote ? channels[c].scratch : channels[c].values;
+      for (int i=0; i<pair.rows; i++)
+        memcpy(block[i], values+pair.start+(size_t)i*pair.cols, (size_t)pair.cols*sizeof(double));
+    }
+  }
+}
+
+/* Reduce each packed channel in place. Only split spin groups exchange
+   matrices, using the same global atom order on both roots. */
+void finish_density(DensityGroup group, int spin, const DensityChannel *channels,
+                    int count, double *timing)
+{
+  double start, reduced, stored, end;
+  if (timing) dtime(&start);
+  for (int c=0; c<count; c++)
+    MPI_Allreduce(MPI_IN_PLACE, channels[c].values, group.size, MPI_DOUBLE, MPI_SUM, group.group);
+  if (timing) dtime(&reduced);
+  store_density(spin, group.rank, channels, count, 0);
+  if (timing) dtime(&stored);
+
+  if (group.roots){
+    int peer = group.roots[1-spin];
+    for (int c=0; c<count; c++){
+      if (group.rank==group.roots[spin])
+        MPI_Sendrecv(channels[c].values, group.size, MPI_DOUBLE, peer, 999,
+                     channels[c].scratch, group.size, MPI_DOUBLE, peer, 999,
+                     mpi_comm_level1, MPI_STATUS_IGNORE);
+      MPI_Bcast(channels[c].scratch, group.size, MPI_DOUBLE, 0, group.group);
+    }
+    store_density(1-spin, group.rank, channels, count, 1);
+  }
+  if (timing){
+    dtime(&end);
+    timing[0] += reduced-start;
+    timing[1] += stored-reduced;
+    timing[2] += end-stored;
+  }
 }
 
 /* Regular meshes use half-step offsets. Gamma-centered grids follow

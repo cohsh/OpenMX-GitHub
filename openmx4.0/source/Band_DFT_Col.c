@@ -24,104 +24,6 @@
 
 #define  measure_time  0
 
-/* CWF molecular orbitals use the unweighted eigenvectors and the same
-   inversion weights as the occupation search. A distributed state block
-   is packed by column, whereas a complete local matrix has stride n. */
-typedef struct {
-  int count;
-  double *values, *window;
-  const int *offset;
-} PartialDensity;
-
-static void add_partial_density(PartialDensity partial, int slot, int first, int last,
-                                int stride, double k1, double k2, double k3, double weight,
-                                const double *energy, const dcomplex *vectors)
-{
-  /* A single rank processes both spins consecutively. Each spin starts
-     a new sum at its first local k point, including on empty state ranks. */
-  if (slot==0) memset(partial.values, 0, (size_t)partial.count*sizeof(double));
-  if (last<first) return;
-  for (int k=first; k<=last; k++) partial.window[k] = band_window(energy[k]);
-
-  BandDensityBlock pair = {0};
-  while (band_next_density_block(&pair)){
-    dcomplex phase = band_density_phase(pair.atom, pair.h, k1, k2, k3);
-    size_t p = pair.start;
-    for (int i=0; i<pair.rows; i++){
-      const dcomplex *left = vectors+(size_t)(partial.offset[pair.atom]+i-1)*stride;
-      for (int j=0; j<pair.cols; j++, p++){
-        const dcomplex *right = vectors+(size_t)(partial.offset[pair.other]+j-1)*stride;
-        double re = 0.0, im = 0.0;
-        for (int k=first; k<=last; k++){
-          dcomplex x = left[k-first], y = right[k-first];
-          re += (x.r*y.r+x.i*y.i)*partial.window[k];
-          im += (x.r*y.i-x.i*y.r)*partial.window[k];
-        }
-        partial.values[p] += weight*(phase.r*re-phase.i*im);
-      }
-    }
-  }
-}
-
-typedef struct {
-  int rank, size;
-  MPI_Comm group;
-  const int *roots;
-} DensityGroup;
-
-typedef struct {
-  double *****matrix;
-  double *values, *scratch;
-} DensityChannel;
-
-static void store_density(int spin, int rank, const DensityChannel *channels, int count,
-                          int remote)
-{
-  BandDensityBlock pair = {0};
-  while (band_next_density_block(&pair)){
-    if (G2ID[pair.atom]!=rank) continue;
-    int local = F_G2M[pair.atom];
-    for (int c=0; c<count; c++){
-      double **block = channels[c].matrix[spin][local][pair.h];
-      const double *values = remote ? channels[c].scratch : channels[c].values;
-      for (int i=0; i<pair.rows; i++)
-        memcpy(block[i], values+pair.start+(size_t)i*pair.cols, (size_t)pair.cols*sizeof(double));
-    }
-  }
-}
-
-/* Reduce each packed channel in place. Only split spin groups exchange
-   matrices, using the same global atom order on both roots. */
-static void finish_density(DensityGroup group, int spin, const DensityChannel *channels,
-                           int count, double *timing)
-{
-  double start, reduced, stored, end;
-  if (measure_time && timing) dtime(&start);
-  for (int c=0; c<count; c++)
-    MPI_Allreduce(MPI_IN_PLACE, channels[c].values, group.size, MPI_DOUBLE, MPI_SUM, group.group);
-  if (measure_time && timing) dtime(&reduced);
-  store_density(spin, group.rank, channels, count, 0);
-  if (measure_time && timing) dtime(&stored);
-
-  if (group.roots){
-    int peer = group.roots[1-spin];
-    for (int c=0; c<count; c++){
-      if (group.rank==group.roots[spin])
-        MPI_Sendrecv(channels[c].values, group.size, MPI_DOUBLE, peer, 999,
-                     channels[c].scratch, group.size, MPI_DOUBLE, peer, 999,
-                     mpi_comm_level1, MPI_STATUS_IGNORE);
-      MPI_Bcast(channels[c].scratch, group.size, MPI_DOUBLE, 0, group.group);
-    }
-    store_density(1-spin, group.rank, channels, count, 1);
-  }
-  if (measure_time && timing){
-    dtime(&end);
-    timing[0] += reduced-start;
-    timing[1] += stored-reduced;
-    timing[2] += end-stored;
-  }
-}
-
 /* Matrix values and their sparse traversal order for one spin channel. */
 typedef struct {
   int *offset, *atoms, *counts, *starts, *first_atom;
@@ -257,7 +159,6 @@ double Band_DFT_Col(struct BandCache *cache,
 
   int all_knum; 
   double d1,d2,d3,d4,ReA,ImA;
-  double My_Eele1[2]; 
   double TZ,dum,kRn,si,co;
   double TStime,TEtime,SiloopTime,EiloopTime;
   double Stime,Etime,Stime0,Etime0;
@@ -335,7 +236,7 @@ double Band_DFT_Col(struct BandCache *cache,
   lumos = 0.4*((double)TZ-(double)system_charge)/2.0;
   if (lumos<50.0) lumos = 100.0;
   MaxN = (TZ-system_charge)/2 + (int)lumos;
-  if (n<MaxN) MaxN = n;
+  if (ParDM_flag || n<MaxN) MaxN = n;
 
   /***********************************************
      allocation of arrays
@@ -781,7 +682,7 @@ diagonalize1:
 
     if (ParDM_flag==1){
       add_partial_density(partial, 0, kmin, kmax, kmax-kmin+1, k1, k2, k3, kw,
-                          EIGEN[spin][kloop], EVec1[spin]);
+                          EIGEN[spin][kloop], EVec1[spin], NULL);
       finish_density(density, spin, &cwf, 1, NULL);
     }
 
@@ -922,7 +823,7 @@ diagonalize1:
       time82 += Etime0 - Stime0;
     }
 
-    finish_density(density, spin, matrices, 2, density_time);
+    finish_density(density, spin, matrices, 2, measure_time ? density_time : NULL);
   } /* if (all_knum==1) */
 
 
@@ -1022,7 +923,7 @@ diagonalize1:
       kmax = MaxN;
       if (ParDM_flag==1)
         add_partial_density(partial, kloop0, kmin, kmax, n, k1, k2, k3, kw,
-                            EIGEN[spin][kloop], EVec1[spin]);
+                            EIGEN[spin][kloop], EVec1[spin], NULL);
 
       if (measure_time) dtime(&Stime1);
 
@@ -1228,38 +1129,7 @@ diagonalize1:
                        bond-energies
   ****************************************************/
 
-  My_Eele1[0] = 0.0;
-  My_Eele1[1] = 0.0;
-  for (MA_AN=1; MA_AN<=Matomnum; MA_AN++){
-    GA_AN = M2G[MA_AN];    
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    for (j=0; j<=FNAN[GA_AN]; j++){
-      GB_AN = natn[GA_AN][j];  
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-
-      for (k=0; k<tnoA; k++){
-	for (l=0; l<tnoB; l++){
-	  for (spin=0; spin<=SpinP_switch; spin++){
-	    My_Eele1[spin] += CDM[spin][MA_AN][j][k][l]*nh[spin][MA_AN][j][k][l];
-	  }
-	}
-      }
-    }
-  }
-
-  /* MPI, My_Eele1 */
-  MPI_Barrier(mpi_comm_level1);
-  for (spin=0; spin<=SpinP_switch; spin++){
-    MPI_Allreduce(&My_Eele1[spin], &Eele1[spin], 1, MPI_DOUBLE,
-                   MPI_SUM, mpi_comm_level1);
-  }
-
-  if (SpinP_switch==0){
-    Eele1[1] = Eele1[0];
-  }
+  collinear_bond_energy(CDM, nh, Eele1);
 
   if (3<=level_stdout && myid0==Host_ID){
     printf("Eele00=%15.12f Eele01=%15.12f\n",Eele0[0],Eele0[1]);

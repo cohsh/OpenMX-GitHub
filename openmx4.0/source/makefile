@@ -209,7 +209,7 @@ openmx:	$(OBJS)
 	$(CC) -c $< -o $@
 
 band_solver.o: lapack_prototypes.h
-band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o DFT.o: band_solver.h openmx_common.h
+band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
 openmx.o openmx_api.o openmx_run.o neb_run.o Runtest.o Maketest.o init.o Force_test.o Stress_test.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h

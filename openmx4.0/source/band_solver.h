@@ -63,26 +63,38 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
 
 int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
                     int *owners, int *first, int *local);
+void collinear_bond_energy(double *****density, double *****hamiltonian, double energy[2]);
 double band_window(double energy);
 
-/* Packed density matrices follow global atom order on every rank.
+static inline int band_orbitals(int atom)
+{
+  return Spe_Total_CNO[WhatSpecies[atom]];
+}
+
+/* Visit an ordered list of atoms or use global order for packed densities.
    Start with a zero-initialized block and include each on-site pair. */
 typedef struct {
-  int atom, h, other, rows, cols;
+  int index, atom, h, other, rows, cols;
   size_t start;
 } BandDensityBlock;
 
-static inline int band_next_density_block(BandDensityBlock *block)
+static inline int band_next_block(BandDensityBlock *block, const int *order, int count)
 {
   block->start += (size_t)block->rows*block->cols;
   if (!block->atom || ++block->h>FNAN[block->atom]){
-    if (++block->atom>atomnum) return 0;
+    if (++block->index>count) return 0;
+    block->atom = order ? order[block->index] : block->index;
     block->h = 0;
-    block->rows = Spe_Total_CNO[WhatSpecies[block->atom]];
+    block->rows = band_orbitals(block->atom);
   }
   block->other = natn[block->atom][block->h];
-  block->cols = Spe_Total_CNO[WhatSpecies[block->other]];
+  block->cols = band_orbitals(block->other);
   return 1;
+}
+
+static inline int band_next_density_block(BandDensityBlock *block)
+{
+  return band_next_block(block, NULL, atomnum);
 }
 
 static inline dcomplex band_density_phase(int atom, int h, double k1, double k2, double k3)
@@ -91,6 +103,30 @@ static inline dcomplex band_density_phase(int atom, int h, double k1, double k2,
   double angle = 2.0*PI*(k1*atv_ijk[cell][1]+k2*atv_ijk[cell][2]+k3*atv_ijk[cell][3]);
   return (dcomplex){cos(angle), sin(angle)};
 }
+
+typedef struct {
+  int count;
+  double *values, *window;
+  const int *offset;
+} PartialDensity;
+
+typedef struct {
+  int rank, size;
+  MPI_Comm group;
+  const int *roots;
+} DensityGroup;
+
+typedef struct {
+  double *****matrix;
+  double *values, *scratch;
+} DensityChannel;
+
+void add_partial_density(PartialDensity partial, int slot, int first, int last,
+                         int stride, double k1, double k2, double k3, double weight,
+                         const double *energy, const dcomplex *vectors,
+                         const double *real_vectors);
+void finish_density(DensityGroup group, int spin, const DensityChannel *channels,
+                    int count, double *timing);
 
 int band_mesh(enum BandSpin spin, int ni, int nj, int nk, int ***map,
               int *weights, double **axis, double *sum);
