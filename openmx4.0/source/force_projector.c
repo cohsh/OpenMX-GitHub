@@ -19,6 +19,7 @@ typedef struct {
   int spinor;
   double *serial_stress;
   int forces;
+  double (*partial)[3];
 } ProjectorTask;
 
 typedef struct {
@@ -454,29 +455,51 @@ static void endpoints(void *context, int remote)
 {
   ProjectorTask task = *(ProjectorTask *)context;
   int serial = remote && task.kind!=NEUTRAL_PROJECTOR;
+  int workers = 0;
 #pragma omp parallel if(!serial)
   {
     ForceRange range = Force_Range(Matomnum);
     int first = (int)range.begin+1, last = (int)range.end;
+    int team = omp_get_num_threads();
+    int split = task.kind==NEUTRAL_PROJECTOR && Matomnum>0 && team>Matomnum;
+    if (split){
+      /* Assign a team to each atom, including irregular team sizes. */
+      first = last = 1+range.id%Matomnum;
+      if (range.id==0) workers = team;
+    }
     double *tensor = task.stress ? (serial ? task.serial_stress : task.stress[range.id]) : NULL;
     if (first<=last){
       ProjectorWork w = workspace(task);
       for (int a=first; a<=last; a++){
-        double begin, end, force[3] = {0.0};
+        double begin, force[3] = {0.0};
         dtime(&begin);
         int g = M2G[a];
-        for (int q=0; q<=FNAN[g]; q++){
+        int lower = 0, upper = FNAN[g]+1;
+        if (split){
+          size_t lane = range.id/Matomnum, lanes = 1+(team-a)/Matomnum;
+          lower = lane*upper/lanes;
+          upper = (lane+1)*upper/lanes;
+        }
+        for (int q=lower; q<upper; q++){
           int b = F_G2M[natn[g][q]];
           if (remote ? b!=remote : b>Matomnum) continue;
           accumulate(task, &w, 0, a, 0, q, 0, force, tensor);
           if (task.spinor && q) accumulate(task, &w, 0, a, q, 0, 0, force, tensor);
         }
-        if (task.forces)
-          for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
-        dtime(&end);
-        time_per_atom[g] += end-begin;
+        if (task.forces){
+          if (split) memcpy(task.partial[range.id],force,sizeof(force));
+          else for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
+        }
+        Finish_Pair_Time(g,begin);
       }
       release(w);
+    }
+  }
+  /* Reduce contiguous neighbor intervals in increasing order. */
+  if (task.forces){
+    for (int id=0; id<workers; id++){
+      int g = M2G[1+id%Matomnum];
+      for (int d=0; d<3; d++) Gxyz[g][41+d] += task.partial[id][d];
     }
   }
 }
@@ -681,7 +704,9 @@ static void derivatives(ProjectorKind kind, ForceDensity density, int forces, do
   int spinor = kind!=NEUTRAL_PROJECTOR && SpinP_switch==3 && density.imag!=NULL;
   if (kind==CORE_PROJECTOR && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]) spinor = 0;
   double local[9] = {0.0};
-  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL, spinor, local, forces};
+  double (*sums)[3] = forces ? Force_Buffer(capacity, sizeof(*sums), 0) : NULL;
+  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL,
+                        spinor, local, forces, sums};
   int profile = kind==NEUTRAL_PROJECTOR && forces;
   double start = OpenMX_StartTimer(0);
   /* Only the force calculation weights the neutral-atom overlaps. */
@@ -710,7 +735,6 @@ static void derivatives(ProjectorKind kind, ForceDensity density, int forces, do
 
   MPI_Barrier(mpi_comm_level1);
   int *first = Force_Zeros(size, sizeof(*first));
-  double (*sums)[3] = Force_Buffer(capacity, sizeof(*sums), 0);
   for (int a=1; a<=Max_Matomnum; a++){
     double begin, end;
     dtime(&begin);
