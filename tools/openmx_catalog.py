@@ -1,5 +1,7 @@
 """Resolve versioned OpenMX CPU workloads and portable build records."""
 
+from decimal import Decimal
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -8,7 +10,7 @@ import re
 from openmx_cli import digest, file_digest, require
 from openmx_environment import toolchain
 from openmx_schema import BUILD_RECORD, SHA, check, check_environment, strict_json
-from openmx_input import ATOMS, OpenMXInput, database_names, logical
+from openmx_input import ATOMS, CELL, OpenMXInput, database_names, logical
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "openmx4.0" / "work"
@@ -105,7 +107,66 @@ def definition(version):
     require(re.fullmatch(r"v[1-9][0-9]*", version), "invalid suite version")
     spec = read_json(ROOT / "benchmarks" / (version + ".json"))
     require(spec["version"] == version, "suite version mismatch")
+    if version == "v2":
+        extend_diamond(spec, definition("v1"))
     return spec
+
+
+def extend_diamond(spec, parent):
+    """Resolve the shared controls without changing either released catalog."""
+    require(checksum(parent) == spec["parent_sha256"], "changed parent catalog")
+    for key in ("references", "environment", "ceilings"):
+        spec[key] = parent[key]
+    control = parent["cases"]["diamond-64"]
+    limit = control["tolerances"]
+    spec["tolerances"] = {limit: parent["tolerances"][limit]}
+    spec["database"] = {k: parent["database"][k] for k in ("PAO/C5.0.pao", "VPS/C_CA19.vps")}
+    for item in spec["sets"].values():
+        sampling = parent["sets"][item.pop("protocol")]
+        item.update(sampling, cases=item["cases"],
+                    layouts=sampling["layouts"] + item.pop("additional_layouts", []))
+    for name, recipe in spec["cases"].items():
+        match = re.fullmatch(r"d([1-9][0-9]*)-k([1-9][0-9]*)", name)
+        require(match and match[1] in spec["cells"] and int(match[2]) > 1, "invalid diamond case")
+        repeats = spec["cells"][match[1]]
+        require(len(repeats) == 3 and all(type(n) is int and n > 0 for n in repeats)
+                and 8*repeats[0]*repeats[1]*repeats[2] == int(match[1]), "invalid cell dimensions")
+        settings = dict(spec["settings"])
+        settings["scf.Kgrid"] = " ".join([match[2]]*3)
+        settings["scf.Ngrid"] = " ".join(str(spec["grid_per_cell"]*n) for n in repeats)
+        recipe.update(template=spec["template"], source_sha256=spec["source_sha256"],
+                      repeats=repeats, settings=settings, tolerances=limit, spin_range=control["spin_range"])
+
+
+def repeat_cell(doc, repeats):
+    """Translate the fixed Cartesian motif with exact decimal lattice vectors."""
+    require(doc.value("Atoms.SpeciesAndCoordinates.Unit").lower() == "ang"
+            and doc.value("Atoms.UnitVectors.Unit").lower() == "ang", "expected Cartesian angstroms")
+    lines = doc.lines.copy()
+    cell = doc.blocks[CELL]
+    axes = [[Decimal(x) for x in row] for _, row in cell]
+    for (index, _), vector, n in zip(cell, axes, repeats):
+        lines[index] = " ".join(str(n*x) for x in vector) + "\n"
+    atoms = doc.blocks[ATOMS]
+    rows = []
+    for tile in product(*(range(n) for n in repeats)):
+        shift = [sum(n*x for n, x in zip(tile, column)) for column in zip(*axes)]
+        for _, atom in atoms:
+            xyz = [str(Decimal(x)+d) for x, d in zip(atom[2:5], shift)]
+            rows.append(" ".join([str(len(rows)+1), atom[1], *xyz, *atom[5:]]) + "\n")
+    lines[atoms[0][0]:atoms[-1][0]+1] = rows
+    return OpenMXInput("".join(lines)).derive({"Atoms.Number": str(len(rows))})
+
+
+def generate_input(recipe):
+    """Derive a single case from the pinned template, before checking its own digest."""
+    source = WORK / recipe["template"]
+    require(WORK.resolve() in source.resolve().parents and file_digest(source) == recipe["source_sha256"],
+            "changed input template for " + recipe["template"])
+    doc = OpenMXInput(source.read_bytes().decode("utf-8"))
+    if "repeats" in recipe:
+        doc = repeat_cell(doc, recipe["repeats"])
+    return doc.derive(recipe["settings"])
 
 
 def normalized_input(doc):
@@ -116,10 +177,7 @@ def normalized_input(doc):
 def case_definition(spec, name, data=None, saved=None):
     recipe = spec["cases"][name]
     if saved is None:
-        source = WORK / recipe["template"]
-        require(WORK.resolve() in source.resolve().parents and file_digest(source) == recipe["source_sha256"],
-                "changed input template for " + name)
-        doc = OpenMXInput(source.read_bytes().decode("utf-8")).derive(recipe["settings"])
+        doc = generate_input(recipe)
         raw = doc.text.encode("utf-8")
     else:
         raw = (saved / (name+".dat")).read_bytes()
@@ -154,10 +212,22 @@ def case_definition(spec, name, data=None, saved=None):
     return conditions, raw
 
 
-def plan(version, name, data=None, saved=None):
+def layout_subset(protocol, family):
+    """Select an ordered slice of the fixed layouts without changing a case."""
+    layouts = protocol["layouts"]
+    if family == "all":
+        return layouts
+    require(family == "openmp", "unknown layout family")
+    subset = [layout for layout in layouts if layout["ranks"] == 1]
+    require(len(subset) >= 2 and subset[0]["threads"] == 1, "no OpenMP scaling series")
+    return subset
+
+
+def plan(version, name, data=None, saved=None, *, family="all"):
     spec = definition(version)
     require(name in spec["sets"], "unknown benchmark set")
-    selected = spec["sets"][name]
+    protocol = spec["sets"][name]
+    selected = dict(protocol, layouts=layout_subset(protocol, family))
     cases, inputs = {}, {}
     for case in selected["cases"]:
         require(re.fullmatch(r"[a-z0-9-]+", case) and case not in cases, "invalid or repeated case")

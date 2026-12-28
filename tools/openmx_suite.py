@@ -136,7 +136,8 @@ def run(args):
         changes = performance.differences(builds["baseline"]["toolchain"], toolchain)
         require(not changes, "build conditions differ in "+", ".join(changes))
     data = args.data.resolve(strict=True)
-    plan, inputs = catalog.plan(args.version, args.set, data)
+    family = getattr(args, "family", "all")
+    plan, inputs = catalog.plan(args.version, args.set, data, family=family)
     chosen = [args.case] if args.case else plan["protocol"]["cases"]
     check_builds(plan, builds, args.reference, args.reference_id)
     env = runtime_settings(plan)
@@ -160,6 +161,8 @@ def run(args):
                 reference=args.reference, profile=args.profile, environments=identities,
                 builds={k: dict(revision=b["revision"], sha256=b["sha256"]) for k, b in builds.items()},
                 manifests={})
+    if family != "all":
+        lock["family"] = family
     if saved:
         lock["reuse"] = saved.origin
         saved.validate(directory, lock)
@@ -220,7 +223,10 @@ def load(directory, reuse_upstream=None):
     saved = Upstream(reuse_upstream) if reuse_upstream is not None else None
     if saved:
         saved.validate(directory, lock)
-    plan, _ = catalog.plan(lock["version"], lock["set"], saved=directory/"inputs")
+    plan, _ = catalog.plan(lock["version"], lock["set"], saved=directory/"inputs",
+                           family=lock.get("family", "all"))
+    require(set(lock["environments"]) == {layout_id(row) for row in plan["protocol"]["layouts"]},
+            "different measurement layouts")
     require(plan["definition_sha256"] == lock["definition"], "changed benchmark definition")
     builds = lock["builds"]
     require(set(builds) == set(benchmark.SIDES), "invalid build set")
@@ -300,6 +306,8 @@ def command():
         sub = commands.add_parser(action)
         sub.add_argument("set")
         sub.add_argument("--version", default="v1")
+        sub.add_argument("--family", choices=("all", "openmp"), default="all",
+                         help="select the complete set or its fixed single-rank scaling series")
         sub.add_argument("--data", type=Path)
         if action == "plan":
             continue
@@ -330,7 +338,7 @@ def command():
         if args.action == "record-build":
             return catalog.record_build(args.executable, args.revision, args.cc, args.fc, args.source), 0
         if args.action == "plan":
-            return catalog.plan(args.version, args.set, args.data)[0], 0
+            return catalog.plan(args.version, args.set, args.data, family=args.family)[0], 0
         if args.action == "run":
             args.data = args.data or catalog.ROOT/"openmx4.0"/"DFT_DATA19"
             report = run(args)

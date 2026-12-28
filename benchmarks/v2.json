@@ -1,0 +1,58 @@
+{
+  "version": "v2",
+  "parent_sha256": "682688534449f0db9466aeef0ac581867261b9a8075040d1cee0fb1de689668a",
+  "template": "DIA8_DC.dat",
+  "source_sha256": "932f3fc1ee01ac8b1f99d270d503539cdc2ed36dbdf4b52520d494f842fea620",
+  "settings": {
+    "System.Name": "diamond",
+    "memory.usage.fileout": "off",
+    "scf.EigenvalueSolver": "band",
+    "scf.Generation.Kpoint": "GCenter",
+    "scf.Mixing.Type": "rmm-diisk",
+    "scf.maxIter": "100",
+    "MD.maxIter": "1"
+  },
+  "grid_per_cell": 24,
+  "cells": {
+    "8": [1, 1, 1],
+    "16": [2, 1, 1],
+    "32": [2, 2, 1],
+    "64": [2, 2, 2],
+    "128": [4, 2, 2],
+    "256": [4, 4, 2]
+  },
+  "cases": {
+    "d8-k2": {"generated_sha256": "74211598f301455551e797b215e330d4f6cdff3e9663cc805305699a628192f0"},
+    "d16-k2": {"generated_sha256": "8a6b10998fc643e008f0dc8f778ff963d672cac56a712117cf33f8cf7da4eac2"},
+    "d32-k2": {"generated_sha256": "9544d0ffa747bc7027735637152720fbfd802985344489a5a84dc8b338c96b5d"},
+    "d64-k2": {"generated_sha256": "6b44d9fa395bf1afa57a278f0bb52e94b4be2e64b95a581d1f7eb1cdd750c600"},
+    "d128-k2": {"generated_sha256": "9b3453d10b177a9863c13d17ca82b67921aeef689b6de4e00e669b2bbfe6856b"},
+    "d256-k2": {"generated_sha256": "15c4e41f94d3ab96b75c16cec3ba514d974652194ba4904c4f172cc313897209"},
+    "d8-k4": {"generated_sha256": "472ab44051cd1c175591b86f419dd707f93047b1b5d14bd5a3810c5a0c78d564"},
+    "d8-k8": {"generated_sha256": "b943cd25909988110fbd6b2357136a07d9a337b269a2ce900d45342a6403dbfa"},
+    "d8-k12": {"generated_sha256": "0dd7c53feaded1c64ff0be99e097f5c6175d681f9ebf67d704d1916b1db2507c"},
+    "d8-k16": {"generated_sha256": "a81d3e85824a130baa46f45b50826d8d11de990cbd424d7a5488b4b20f703332"}
+  },
+  "sets": {
+    "size": {
+      "protocol": "large",
+      "cases": ["d8-k2", "d16-k2", "d32-k2", "d64-k2", "d128-k2", "d256-k2"]
+    },
+    "kmesh": {
+      "protocol": "large",
+      "cases": ["d8-k2", "d8-k4", "d8-k8", "d8-k12", "d8-k16"]
+    },
+    "scaling": {
+      "protocol": "scaling",
+      "cases": ["d64-k2"],
+      "additional_layouts": [
+        {"ranks": 1, "threads": 16},
+        {"ranks": 16, "threads": 1},
+        {"ranks": 4, "threads": 4},
+        {"ranks": 1, "threads": 64},
+        {"ranks": 64, "threads": 1},
+        {"ranks": 16, "threads": 4}
+      ]
+    }
+  }
+}
