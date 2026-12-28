@@ -64,6 +64,9 @@ adding or subtracting timings.
    Use the [density matrix timer](../../docs/profiling.md#attribute-a-change)
    to separate state sums over periodic images from the eigensolve.
    Check the cache budget against the actual k-point distribution.
+   For grid changes, compare `Set_Density_Grid` and `Set_Hamiltonian`
+   per iteration. Include a second MPI and OpenMP layout to exercise
+   received orbital rows and changes in the thread reduction order.
 3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)
    on individual ranks. Separate endpoint work from projector-center
    work. When stress is requested, compare the combined force and

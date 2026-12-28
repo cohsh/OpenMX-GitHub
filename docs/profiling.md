@@ -153,6 +153,14 @@ call counts and rank-local values. Several scopes overlap.
   block, including partial densities for molecular-orbital guides.
   A spinor projection uses three blocks. Compare ranks with the same
   state distribution and distinguish this work from `Set_Density_Grid`.
+- `Set_Density_Grid` maps the density matrix onto real-space points.
+  Compare time per SCF iteration at fixed grid size and basis. Changing
+  the thread count or point grouping can change the order of partial
+  sums. Check forces and site moments as well as total energy.
+- `Set_Hamiltonian` includes potential construction, grid integration
+  and synchronization. A change in this stage alone cannot establish
+  the speedup of the integration loop. Check load balance across ranks
+  and compare the same spin treatment and orbital contraction settings.
 - `Band_Pack` times local packing and unpacking. `Band_Redistribute`
   includes packing, exchange and reconstruction on a distributed grid.
   `Band_Exchange` is nested in redistribution. Its calls cover a count
