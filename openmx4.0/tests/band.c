@@ -33,6 +33,8 @@ static int projection_check(void)
   }
   BandProjection input = {2,3,x,y,NULL,NULL,energy};
   int failed = band_project_density(&input, offsets, 0.25, 0, 0, 1, re, im, ed)!=4;
+  /* Accumulation into nonempty blocks must preserve the first k point. */
+  failed |= band_project_density(&input, offsets, 0.25, 0, 0, 0.5, re, NULL, NULL)!=4;
   int p = 0;
   for (int atom=1; atom<=2; atom++){
     for (int h=0; h<=counts[atom]; h++){
@@ -47,7 +49,7 @@ static int projection_check(void)
             sum += product;
             weighted += product*energy[k];
           }
-          failed |= !(cabs(re[p]+I*im[p]-sum)<1e-12 && fabs(ed[p]-creal(weighted))<1e-12);
+          failed |= !(cabs(re[p]/1.5+I*im[p]-sum)<1e-12 && fabs(ed[p]-creal(weighted))<1e-12);
         }
       }
     }

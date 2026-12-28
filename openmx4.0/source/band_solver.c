@@ -6,7 +6,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include "openmx_common.h"
+#include <omp.h>
 #include "band_solver.h"
+#include "force_density.h"
 #include "openmx_profile.h"
 #include "lapack_prototypes.h"
 #include "tran_variables.h"
@@ -648,47 +650,54 @@ size_t band_project_density(const BandProjection *input, const int *offset,
                             double k1, double k2, double k3, double weight,
                             double *density, double *imaginary, double *weighted)
 {
-  if (input->states<=0) return 0;
+  if (input->states<=0 || atomnum<=0) return 0;
   double start = OpenMX_StartTimer(0);
   size_t contractions = 0, width = 0, neighbors = 0;
-  for (int a=1; a<=atomnum; a++){
-    size_t cols = band_orbitals(a);
-    if (cols>width) width = cols;
+  size_t *starts = Force_Buffer((size_t)atomnum+1, sizeof(*starts), 0);
+  BandDensityBlock cursor = {0};
+  while (band_next_density_block(&cursor)){
+    if (cursor.h) continue;
+    int a = cursor.atom;
+    starts[a] = cursor.start;
+    if ((size_t)cursor.rows>width) width = cursor.rows;
     if ((size_t)FNAN[a]>neighbors) neighbors = FNAN[a];
   }
-  int *heads = calloc((size_t)atomnum+1, sizeof(*heads));
-  DensityImage *images = malloc((neighbors+1)*sizeof(*images));
-  double *work = width && SIZE_MAX/sizeof(double)/4/width>=width
-                 ? malloc(4*width*width*sizeof(*work)) : NULL;
-  if (!work || !images || !heads){
-    fprintf(stderr, "Cannot allocate the band density workspace.\n");
-    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
-    exit(EXIT_FAILURE);
-  }
-  BandDensityBlock pair = {0};
-  while (band_next_density_block(&pair)){
-    int a = pair.atom, b = pair.other, h = pair.h;
-    images[h].start = pair.start;
-    images[h].phase = input->real_vectors ? (dcomplex){1.0, 0.0}
-                                         : band_density_phase(a, h, k1, k2, k3);
-    images[h].next = heads[b]-1;
-    heads[b] = h+1;
-    if (h!=FNAN[a]) continue;
 
-    /* Neighbor lists can interleave images of different atoms. Reset
-       only the occupied heads before advancing to the next center. */
-    for (int j=0; j<=h; j++){
-      int other = natn[a][j];
-      if (!heads[other]) continue;
-      project_pair(input, offset[a]-1, offset[other]-1, pair.rows, band_orbitals(other),
-                   images, heads[other]-1, work, weight, density, imaginary, weighted);
-      heads[other] = 0;
-      contractions++;
+  /* Each center owns a disjoint interval in the packed matrices. The
+     state sum, image order and k-point accumulation stay serial per entry. */
+  int workers = omp_get_max_threads();
+  if (workers>atomnum) workers = atomnum;
+#pragma omp parallel num_threads(workers) if(workers>1) reduction(+:contractions)
+  {
+    int *heads = Force_Buffer((size_t)atomnum+1, sizeof(*heads), 1);
+    DensityImage *images = Force_Buffer(neighbors+1, sizeof(*images), 0);
+    double *work = Force_Buffer(width, 4*width*sizeof(*work), 0);
+#pragma omp for schedule(static)
+    for (int a=1; a<=atomnum; a++){
+      BandDensityBlock pair = {.index=a-1, .start=starts[a]};
+      while (band_next_block(&pair,NULL,a)){
+        int b = pair.other, h = pair.h;
+        images[h].start = pair.start;
+        images[h].phase = input->real_vectors ? (dcomplex){1.0, 0.0}
+                                             : band_density_phase(a,h,k1,k2,k3);
+        images[h].next = heads[b]-1;
+        heads[b] = h+1;
+      }
+      /* A neighbor can have several nonconsecutive periodic images. */
+      for (int j=0; j<=FNAN[a]; j++){
+        int other = natn[a][j];
+        if (!heads[other]) continue;
+        project_pair(input, offset[a]-1, offset[other]-1, pair.rows, band_orbitals(other),
+                     images, heads[other]-1, work, weight, density, imaginary, weighted);
+        heads[other] = 0;
+        contractions++;
+      }
     }
+    free(work);
+    free(images);
+    free(heads);
   }
-  free(work);
-  free(images);
-  free(heads);
+  free(starts);
   OpenMX_StopTimer(PROFILE_BAND_DENSITY, start, 0);
   return contractions;
 }
