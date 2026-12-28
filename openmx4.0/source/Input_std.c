@@ -717,6 +717,11 @@ void Input_std(char *file)
 
   input_logical("CWF.Calc",&CWF_Calc,0); /* default=off */
 
+  /* CWF guides index primitive shells, but the SCF matrices use the
+     contracted basis during orbital optimization. */
+  if (CWF_Calc && Cnt_switch)
+    input_control_error("CWF.Calc requires orbitalOpt.Method Off.");
+
   /****************************************************
              solver of the eigenvalue problem
   ****************************************************/
