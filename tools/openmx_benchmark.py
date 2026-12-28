@@ -29,14 +29,20 @@ def save(directory, plan):
     temporary.replace(directory / "manifest.json")
 
 
+def evidence_files(folder):
+    return dict(input=folder / "input.dat", metrics=folder / "metrics.json",
+                stdout=folder / "run.std", output=results.unique(folder, "*.out"))
+
+
 def evidence(folder):
-    return dict(input=file_digest(folder / "input.dat"), metrics=file_digest(folder / "metrics.json"),
-                stdout=file_digest(folder / "run.std"), output=file_digest(results.unique(folder, "*.out")))
+    return {key: file_digest(path) for key, path in evidence_files(folder).items()}
 
 
-def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None):
+def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None, saved=None):
     """Run and replay use the same order, acceptance checks and summary."""
     require(plan["version"] == 1 and type(plan["profile"]) is bool, "invalid benchmark manifest")
+    require(plan.get("upstream_manifest_sha256") == (saved.origin["manifest_sha256"] if saved else None),
+            "wrong or missing upstream study")
     for field in ("pairs", "warmup_pairs", "threads", "top"):
         value = plan[field]
         if field == "top" and value is None:
@@ -59,30 +65,41 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
     output = dict(status="incomplete", warmup=[], measured=[], tolerances=limits,
                   sha256=plan["sha256"], performance=None)
     records = {} if records is None else records
+    local = set()
     pairs = []
     input_hash = reference = placement = None
     environment_id = plan.get("environment_id")
     for phase, index, order in schedule(plan):
         folders = {side: directory / f"{index:03d}-{side}" for side in SIDES}
-        for side in order:
+        for side in SIDES if saved else order:
             folder = folders[side]
             name = folder.name
-            if launch:
+            cached = saved and side == "baseline"
+            if launch and not cached:
                 try:
                     runs[name] = launch(folder, side)
                 except (OSError, ValueError, OverflowError):
                     runs[name] = dict(status="measurement_failed")
                 save(directory, plan)
             entry = runs.get(name, {})
-            if entry.get("status") != "recorded" or entry.get("returncode") != 0:
+            if not cached and (entry.get("status") != "recorded" or entry.get("returncode") != 0):
                 return dict(output, run=name, reason=entry.get("status", "missing"),
                             returncode=entry.get("returncode"))
             try:
-                hashes = entry["sha256"]
-                require(launch or hashes == evidence(folder), "changed measurement")
-                input_hash = input_hash or hashes["input"]
-                require(input_hash == hashes["input"], "different inputs")
-                record = records[folder] = results.read_run(folder)
+                if cached:
+                    record = dict(saved.baseline(folder))
+                else:
+                    local.add(name)
+                    hashes = entry["sha256"]
+                    require(launch or hashes == evidence(folder), "changed measurement")
+                    input_hash = input_hash or hashes["input"]
+                    require(input_hash == hashes["input"], "different inputs")
+                    record = results.read_run(folder)
+                    if state and "normalized" in state:
+                        actual = OpenMXInput((folder/"input.dat").read_text(encoding="utf-8"))
+                        require(normalized_input(actual) == state["normalized"], "different numerical input")
+                        record["input_sha256"] = state["normalized"]
+                records[folder] = record
                 require(record.get("executable_sha256") == plan["sha256"][side],
                         "executable checksum mismatch")
                 require(results.has_energy(record), "missing converged energy")
@@ -101,9 +118,6 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                     require(record["environment_id"] == environment_id, "measurement environment differs")
                     output["environment_id"] = environment_id
                 if state is not None:
-                    if "normalized" in state:
-                        actual = OpenMXInput((folder/"input.dat").read_text(encoding="utf-8"))
-                        require(normalized_input(actual) == state["normalized"], "different numerical input")
                     results.check_state(record, state)
                     if reference is None:
                         reference = record
@@ -123,10 +137,10 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
             check = results.compare(*(records[path] for path in pair), limits)
         except ValueError as exc:
             return dict(output, index=index, reason=str(exc))
-        output[phase].append(dict(check, index=index, order=list(order)))
+        output[phase].append(dict(check, index=index, order=["candidate"] if saved else list(order)))
         if phase == "measured":
             pairs.append(pair)
-    require(len(runs) == len(records), "unexpected benchmark records")
+    require(set(runs) == local, "unexpected benchmark records")
     passed = all(check["status"] == "passed" for check in output["warmup"] + output["measured"])
     if passed:
         output["performance"] = performance.compare(
@@ -168,7 +182,7 @@ def run(args):
 
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
              tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
-             environment_id=None, environment_dir=None):
+             environment_id=None, environment_dir=None, saved=None):
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
@@ -178,12 +192,16 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
     performance.launcher_args(launcher, ranks)
 
     def fingerprints():
-        return dict(template=file_digest(source), database=[file_digest(p) for p in files],
-                    **{side: file_digest(path) for side, path in binaries.items()})
+        hashes = {side: file_digest(path) for side, path in binaries.items()}
+        if saved:
+            hashes["baseline"] = saved.build["sha256"]
+        return dict(template=file_digest(source), database=[file_digest(p) for p in files], **hashes)
 
     plan = dict(version=1, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
                 top=top, profile=profile, tolerances=tolerances, state=state,
                 sha256=fingerprints(), runs={}, max_ratios=ceilings, environment_id=environment_id)
+    if saved:
+        plan["upstream_manifest_sha256"] = saved.origin["manifest_sha256"]
     environment_dir = environment_dir or directory/"environments"
 
     def launch(folder, side):
@@ -196,15 +214,15 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
             return dict(status="inputs_changed", returncode=0)
         return dict(status="recorded", returncode=0, sha256=evidence(folder))
 
-    return evaluate(directory, plan, launch, environment_dir=environment_dir)
+    return evaluate(directory, plan, launch, environment_dir=environment_dir, saved=saved)
 
 
-def report(directory, *, expected=None, records=None, environment_dir=None):
+def report(directory, *, expected=None, records=None, environment_dir=None, saved=None):
     plan = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     try:
         if expected:
             require(all(plan[k] == value for k, value in expected.items()), "case manifest mismatch")
-        return evaluate(directory, plan, records=records, environment_dir=environment_dir)
+        return evaluate(directory, plan, records=records, environment_dir=environment_dir, saved=saved)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("invalid benchmark manifest") from exc
 

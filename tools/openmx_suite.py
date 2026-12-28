@@ -16,6 +16,10 @@ from openmx_cli import actions, file_digest, json_main, require
 from openmx_schema import METHOD, SHA, check
 
 
+REUSE_METHOD = dict(METHOD, order="candidate-only", first="candidate")
+STUDY_CONDITIONS = ("version", "definition", "set", "selected", "environments", "profile")
+
+
 def layout_id(layout):
     return "{ranks}x{threads}".format(**layout)
 
@@ -48,25 +52,78 @@ def reference_id(plan, kind, override):
     return expected
 
 
+def check_builds(plan, builds, kind, override):
+    ref = reference_id(plan, kind, override)
+    require(builds["baseline"]["revision"] == ref, "wrong baseline revision")
+    require(ref != builds["candidate"]["revision"], "expected two distinct revisions")
+    if kind == "upstream":
+        require(builds["baseline"]["sha256"] != builds["candidate"]["sha256"],
+                "the upstream and candidate binaries are identical")
+
+
 def runtime_settings(plan):
     # Forward the normal execution environment. Only specific controls
     # are inspected by the metadata collector.
     return dict(os.environ, **plan["environment"])
 
 
+def check_studies(directory, old, other, new):
+    """Require the same workload and measured environment across sessions."""
+    changed = [k for k in STUDY_CONDITIONS if old[k] != new[k]]
+    if "environments" in changed:
+        for label in sorted(old["environments"].keys() & new["environments"].keys()):
+            x, y = (catalog.load_environment(root/"environments", record["environments"][label])
+                    for root, record in ((directory, old), (other, new)))
+            changed.extend(performance.differences(x, y, label))
+    require(not changed, "incompatible measurements in "+", ".join(changed))
+    require(directory.resolve() != other.resolve(), "use two distinct benchmark directories")
+
+
+class Upstream:
+    """Read only verified baseline measurements from a direct study."""
+
+    def __init__(self, directory):
+        self.directory = directory
+        manifest = directory/"manifest.json"
+        identity = file_digest(manifest)
+        # No reuse argument here. An indirect source must fail before recursion.
+        report, self.records, _ = load(directory)
+        self.lock = report["conditions"]
+        require(self.lock["reference"] == "upstream" and not self.lock["profile"]
+                and report["status"] != "incomplete", "expected a complete direct upstream study")
+        require(file_digest(manifest) == identity, "upstream manifest changed during replay")
+        self.origin = dict(date=self.lock["date"], manifest_sha256=identity)
+        self.build = self.lock["builds"]["baseline"]
+
+    def validate(self, directory, lock):
+        check_studies(self.directory, self.lock, directory, lock)
+        require(lock["reference"] == "upstream" and lock["reuse"] == self.origin
+                and lock["builds"]["baseline"] == self.build, "different upstream evidence")
+
+    def baseline(self, folder):
+        return self.records[self.directory/folder.parent.name/folder.name]
+
+
 def run(args):
     directory = args.directory
-    binaries = {side: getattr(args, side) for side in benchmark.SIDES}
+    source = getattr(args, "reuse_upstream", None)
+    require((source is None) != (args.baseline is None), "select one baseline source")
+    if source is not None:
+        require(args.reference == "upstream" and not args.profile, "reuse requires plain upstream timing")
+        require(source.resolve() not in directory.resolve().parents, "keep the saved study separate")
+    saved = Upstream(source) if source is not None else None
+    binaries = {side: getattr(args, side) for side in benchmark.SIDES if getattr(args, side) is not None}
     builds = {side: catalog.build(path) for side, path in binaries.items()}
+    toolchain = builds["candidate"]["toolchain"]
+    if saved:
+        builds["baseline"] = saved.build
+    else:
+        changes = performance.differences(builds["baseline"]["toolchain"], toolchain)
+        require(not changes, "build conditions differ in "+", ".join(changes))
     data = args.data.resolve(strict=True)
     plan, inputs = catalog.plan(args.version, args.set, data)
     chosen = [args.case] if args.case else plan["protocol"]["cases"]
-    ref = reference_id(plan, args.reference, args.reference_id)
-    require(builds["baseline"]["revision"] == ref, "wrong baseline revision")
-    require(ref != builds["candidate"]["revision"], "expected two distinct revisions")
-    changes = performance.differences(builds["baseline"]["toolchain"], builds["candidate"]["toolchain"])
-    require(not changes, "build conditions differ in "+", ".join(changes))
-    toolchain = builds["baseline"]["toolchain"]
+    check_builds(plan, builds, args.reference, args.reference_id)
     env = runtime_settings(plan)
     contexts = {}
     for key, case, layout in tasks(plan, chosen):
@@ -82,11 +139,15 @@ def run(args):
     snapshot.mkdir(mode=0o700)
     for key, raw in inputs.items():
         (snapshot/(key+".dat")).write_bytes(raw)
-    lock = dict(schema=1, version=args.version, set=args.set, selected=chosen, method=METHOD.copy(),
+    lock = dict(schema=1, version=args.version, set=args.set, selected=chosen,
+                method=REUSE_METHOD if saved else METHOD,
                 date=datetime.now(timezone.utc).date().isoformat(), definition=plan["definition_sha256"],
                 reference=args.reference, profile=args.profile, environments=identities,
                 builds={k: dict(revision=b["revision"], sha256=b["sha256"]) for k, b in builds.items()},
                 manifests={})
+    if saved:
+        lock["reuse"] = saved.origin
+        saved.validate(directory, lock)
     benchmark.save(directory, lock)
     for key, case, layout in tasks(plan, chosen):
         folder = directory/key
@@ -96,10 +157,10 @@ def run(args):
                            layout["threads"], config["pairs"], config["warmup_pairs"],
                            args.profile, config["tolerances"], config["max_ratios"],
                            state=config["state"], ranks=layout["ranks"], launcher=args.launcher,
-                           environment=env, environment_id=identity, environment_dir=store)
+                           environment=env, environment_id=identity, environment_dir=store, saved=saved)
         lock["manifests"][key] = file_digest(folder/"manifest.json")
         benchmark.save(directory, lock)
-    return load(directory)[0]
+    return load(directory, source)[0]
 
 
 def summarize_cases(lock, cases):
@@ -135,10 +196,15 @@ def cross_check(left, right, records, limits, ceilings, scaling=False):
     return result
 
 
-def load(directory):
+def load(directory, reuse_upstream=None):
     lock = catalog.read_json(directory/"manifest.json")
     require(lock["schema"] == 1 and type(lock["profile"]) is bool, "unsupported suite record")
-    check(lock["method"], METHOD)
+    require(("reuse" in lock) == (reuse_upstream is not None),
+            "supply --reuse-upstream only for a saved-baseline comparison")
+    check(lock["method"], REUSE_METHOD if reuse_upstream is not None else METHOD)
+    saved = Upstream(reuse_upstream) if reuse_upstream is not None else None
+    if saved:
+        saved.validate(directory, lock)
     plan, _ = catalog.plan(lock["version"], lock["set"], saved=directory/"inputs")
     require(plan["definition_sha256"] == lock["definition"], "changed benchmark definition")
     builds = lock["builds"]
@@ -146,8 +212,7 @@ def load(directory):
     for item in builds.values():
         catalog.revision(item["revision"])
         check(item["sha256"], SHA)
-    reference_id(plan, lock["reference"], builds["baseline"]["revision"])
-    require(builds["baseline"]["revision"] != builds["candidate"]["revision"], "same source revision")
+    check_builds(plan, builds, lock["reference"], builds["baseline"]["revision"])
     cases, records = {}, {}
     store = directory/"environments"
     for key, case, layout in tasks(plan, lock["selected"]):
@@ -160,10 +225,8 @@ def load(directory):
         require(file_digest(folder/"manifest.json") == lock["manifests"][key], "changed case manifest")
         config = settings(plan, case, layout, builds, identity, lock["profile"])
         rows = {}
-        summary = benchmark.report(folder, expected=config, records=rows, environment_dir=store)
+        summary = benchmark.report(folder, expected=config, records=rows, environment_dir=store, saved=saved)
         if summary.get("performance"):
-            for row in rows.values():
-                row["input_sha256"] = case["normalized"]
             records.update(rows)
             summary["observed"] = [rows[path]["observed"] for path in sorted(rows)]
         cases[key] = summary
@@ -193,15 +256,7 @@ def compare(directory, other):
     first, a, plan = load(directory)
     second, b, _ = load(other)
     old, new = first["conditions"], second["conditions"]
-    keys = ("version", "definition", "set", "selected", "environments", "profile")
-    changed = [k for k in keys if old[k] != new[k]]
-    if "environments" in changed:
-        for label in sorted(old["environments"].keys() & new["environments"].keys()):
-            x, y = (catalog.load_environment(root/"environments", record["environments"][label])
-                    for root, record in ((directory, old), (other, new)))
-            changed.extend(performance.differences(x, y, label))
-    require(not changed, "incompatible measurements in "+", ".join(changed))
-    require(directory.resolve() != other.resolve(), "use two distinct benchmark directories")
+    check_studies(directory, old, other, new)
     record = dict(new, reference="historical", builds=dict(baseline=old["builds"]["candidate"],
                                                             candidate=new["builds"]["candidate"]))
     cases = {}
@@ -218,6 +273,8 @@ def compare(directory, other):
 def command():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = actions(parser)
+    identity = commands.add_parser("source-id", help="identify the solver source tree")
+    identity.add_argument("--source", type=Path, default=catalog.ROOT/"openmx4.0"/"source")
     stamp = commands.add_parser("record-build")
     stamp.add_argument("executable", type=Path)
     stamp.add_argument("--revision", required=True, help="full source commit ID")
@@ -232,10 +289,14 @@ def command():
         if action == "plan":
             continue
         sub.add_argument("directory", type=Path)
-        for side in benchmark.SIDES:
-            sub.add_argument("--"+side, type=Path, required=True)
+        baseline = sub.add_mutually_exclusive_group(required=True)
+        baseline.add_argument("--baseline", type=Path)
+        baseline.add_argument("--reuse-upstream", type=Path, metavar="DIR",
+                              help="reuse a complete direct upstream study and run only the candidate")
+        sub.add_argument("--candidate", type=Path, required=True)
         sub.add_argument("--case", help="measure a single named member")
-        sub.add_argument("--reference", choices=("upstream", "stable", "before"), required=True)
+        sub.add_argument("--reference", choices=("upstream", "stable", "before"), default="upstream",
+                         help="baseline source revision (default: upstream)")
         sub.add_argument("--reference-id", help="pin a different stable or pre-change revision")
         sub.add_argument("--launcher", help="MPI launcher with one {ranks} placeholder")
         sub.add_argument("--profile", action="store_true")
@@ -244,8 +305,13 @@ def command():
         sub.add_argument("directory", type=Path)
         if action == "compare":
             sub.add_argument("other", type=Path)
+        else:
+            sub.add_argument("--reuse-upstream", type=Path, metavar="DIR",
+                             help="supply the original direct study for a saved-baseline comparison")
     args = parser.parse_args()
     try:
+        if args.action == "source-id":
+            return dict(source_sha256=catalog.source_id(args.source)), 0
         if args.action == "record-build":
             return catalog.record_build(args.executable, args.revision, args.cc, args.fc, args.source), 0
         if args.action == "plan":
@@ -256,7 +322,7 @@ def command():
         elif args.action == "compare":
             report = compare(args.directory, args.other)
         else:
-            report = load(args.directory)[0]
+            report = load(args.directory, args.reuse_upstream)[0]
     except (KeyError, TypeError, AttributeError, IndexError) as exc:
         raise ValueError("invalid benchmark record") from exc
     return report, int(report["status"] != "passed")

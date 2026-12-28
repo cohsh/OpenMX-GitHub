@@ -8,7 +8,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
+import openmx_catalog as catalog
+import openmx_suite as suite
 from openmx_benchmark import main
+from openmx_cli import file_digest
 from test_openmx_input import SAMPLE
 from test_openmx_results import OUTPUT, STDOUT
 
@@ -57,9 +60,12 @@ class BenchmarkTests(unittest.TestCase):
         argv = ["benchmark", "run", self.destination, "--baseline", self.root / "base",
                 "--candidate", self.root / "new", "--input", self.source,
                 "--data", self.root, "--pairs", "1", "--energy-tol", "0", *options]
+        return self.command(main, argv)
+
+    def command(self, program, argv):
         with patch.object(sys, "argv", list(map(str, argv))), \
                 patch("subprocess.Popen", side_effect=self.launch), patch("os.wait4", return_value=self.wait):
-            return main()
+            return program()
 
     def replay(self):
         with patch.object(sys, "argv", ["benchmark", "report", str(self.destination)]), \
@@ -126,11 +132,9 @@ class BenchmarkTests(unittest.TestCase):
         result, code = self.invoke("--profile")
         self.assertEqual((result["reason"], code), ("missing profile", 1))
 
-    def suite_run(self, name="study", energy=None):
-        import openmx_catalog as catalog
-        import openmx_suite as suite
-        from openmx_cli import file_digest
+    def suite_run(self, name="study", energy=None, reuse_upstream=None):
         spec = catalog.definition("v1")
+        spec["references"]["upstream"] = "1"*40
         identity = file_digest(self.source)
         spec["sets"]["trial"] = dict(cases=["test"], layouts=[dict(ranks=1, threads=1)],
                                     warmup_pairs=1, pairs=2)
@@ -150,36 +154,71 @@ class BenchmarkTests(unittest.TestCase):
             self.addCleanup(context.stop)
         if energy:
             self.energies[4] = energy
-        args = SimpleNamespace(directory=self.root / name, data=self.root, version="v1", set="trial",
-                               reference="before", reference_id="1"*40, case=None, launcher=None,
-                               baseline=builds[0], candidate=builds[1], profile=False)
-        with patch("subprocess.Popen", side_effect=self.launch), patch("os.wait4", return_value=self.wait):
-            return suite.run(args)
+        baseline = ("--reuse-upstream", reuse_upstream) if reuse_upstream else ("--baseline", builds[0])
+        return self.command(suite.command, ["suite", "run", "trial", self.root/name,
+                            "--data", self.root, "--candidate", builds[1], *baseline])[0]
 
     def test_fixed_suite_replay(self):
-        from openmx_suite import load
         report = self.suite_run()
         case = report["cases"]["test-1x1"]
         self.assertIsNotNone(case["performance"], case.get("reason"))
         self.assertEqual(len(case["observed"]), 6)
         self.assertEqual(case["performance"]["max_abs_delta"]["atomic_moment_muB"], 0)
-        self.assertEqual(report, load(self.destination)[0])
+        self.assertEqual(report, suite.load(self.destination)[0])
         self.assertEqual(len(list((self.destination / "environments").glob("*.json"))), 1)
         self.source.unlink()
         self.pao.unlink()
-        self.assertEqual(report, load(self.destination)[0])
+        self.assertEqual(report, suite.load(self.destination)[0])
         (self.destination / "inputs/test.dat").write_text(SAMPLE+"scf.maxIter 2\n")
         with self.assertRaises(ValueError):
-            load(self.destination)
+            suite.load(self.destination)
 
     def test_fixed_suite_repeated_state(self):
-        from openmx_suite import load
         report = self.suite_run(energy="-4")
         self.assertEqual(report["invalid"], ["test-1x1"])
         case = report["cases"]["test-1x1"]
         self.assertIn("physical state", case["reason"])
         self.assertIsNone(case["performance"])
-        self.assertEqual(report, load(self.destination)[0])
+        self.assertEqual(report, suite.load(self.destination)[0])
+
+    def test_saved_upstream_replay(self):
+        original = self.suite_run()
+        self.assertEqual(original["conditions"]["reference"], "upstream")
+        manifest = self.destination/"manifest.json"
+        identity = file_digest(manifest)
+        self.order.clear()
+        (self.root/"later").mkdir()
+        target = self.root/"later/study"
+        report = self.suite_run("later/study", reuse_upstream=self.destination)
+        self.assertEqual(report["conditions"]["reuse"],
+                         dict(date=original["conditions"]["date"], manifest_sha256=identity))
+        self.assertEqual(report["conditions"]["method"]["order"], "candidate-only")
+        case = report["cases"]["test-1x1"]
+        self.assertIsNotNone(case["performance"], case.get("reason"))
+        self.assertEqual(case["measured"][0]["order"], ["candidate"])
+        self.assertEqual(file_digest(manifest), identity)
+        replay = self.command(suite.command, ["suite", "report", target, "--reuse-upstream", self.destination])
+        self.assertEqual(replay[0], report)
+        with self.assertRaises(ValueError):
+            suite.load(target)
+        with self.assertRaises(ValueError):
+            self.suite_run("recursive", reuse_upstream=target)
+        manifest.write_text(manifest.read_text()+"\n")
+        with self.assertRaisesRegex(ValueError, "different upstream evidence"):
+            suite.load(target, self.destination)
+        self.assertEqual(self.order, ["new"]*3)
+
+    def test_saved_upstream_requires_matching_build_conditions(self):
+        self.suite_run()
+        self.order.clear()
+        path = catalog.build_path(self.root/"new")
+        build = catalog.read_json(path)
+        build["toolchain"]["precision"] = "binary32"
+        path.unlink()
+        catalog.save_json(path, build)
+        with self.assertRaisesRegex(ValueError, "build.precision"):
+            self.suite_run("later", reuse_upstream=self.destination)
+        self.assertEqual(self.order, [])
 
     def test_invalid_plan(self):
         for args in [("--threads", "0"), ("--warmup-pairs", "-1"), ("--pairs", "0"),
