@@ -140,6 +140,5 @@ selects typed fields. Register new public revisions in
 [published.json](../benchmarks/published.json) before export. The catalog
 references are already recognized. Review the compact record and any new
 environment document. Keep local run directories, raw logs, command lines
-and machine identifiers outside the published archive. The index and
-chart are generated from the checked records, including regressions and
-unavailable comparisons.
+and machine identifiers outside the published archive. The tables include
+regressions and unavailable comparisons from the checked records.

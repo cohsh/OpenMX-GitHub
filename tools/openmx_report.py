@@ -1,4 +1,4 @@
-"""Render the benchmark index and accessible charts from verified observations."""
+"""Generate benchmark tables from verified observations."""
 
 import argparse
 from pathlib import Path
@@ -67,61 +67,62 @@ def latest(records):
                   row["date"], row["reference"] == "upstream"), reverse=True)
 
 
-def chart(record):
-    """A proportional text chart also works in a plain Markdown reader."""
-    rows = list(observations(record))
-    sides = ("baseline", "candidate")
-    scale = max([r[s] or 0 for r in rows for s in sides]+[0.001])
-    lines = ["```text", "Median wall time (s)   Reference ░   Candidate █"]
-    for row in rows:
-        lines.append(f'{row["name"]}   {row["layout"]}   {ratio_label(row["ratio"])}   {row["status"]}')
+def mesh(grid):
+    return "×".join(map(str, grid)) or "—"
+
+
+def report_table(record, contexts):
+    label = "Pre-suite study" if record["version"] == "pilot" else record["set"]+" "+record["version"]
+    lines = [f'**{label}** · {REFERENCES[record["reference"]]} '
+             f'{commit(record["baseline"])} → {commit(record["candidate"])} · {record["date"]}']
+    for identity in sorted({r["environment_id"] for r in record["cases"]}):
+        context = contexts[identity]
+        cpu, cc = context["hardware"]["cpu"], context["build"]["c"]
+        lines[0] += (f' · [{cpu}, {cc["family"]} {cc["version"]}]'
+                     f'(benchmarks/environments/{identity}.json)')
+    lines[0] += f' · [Record](benchmarks/history/{record_name(record)})'
+    lines.extend(["", "| System | k grid | FFT grid | MPI × OMP | Before (s) | After (s) | Speedup | "
+                      "RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"])
+    for row in observations(record):
+        case = row["case"]
+        diff = case["maximum_difference"]
+        checks = case["reason"]
+        timing = ["—"]*5
         if row["ratio"] is not None:
-            for side, symbol in zip(sides, "░█"):
-                bars = max(1, round(30*row[side]/scale))
-                lines.append(f'  {record[side][:7]} {symbol*bars:<30} {row[side]:8.3f}')
-    lines.append("```")
-    return "\n".join(lines)
-
-
-def report_table(lines, rows):
-    lines.extend(["| Case | MPI × threads | Wall (s) | Ratio | Peak RSS (KiB) | RSS change | Result |",
-                  "| --- | ---: | ---: | ---: | ---: | ---: | --- |"])
-    for row in rows:
-        label = row["name"]
-        if row["ratio"] is None:
-            lines.append(f'| {label} | {row["layout"]} | — | — | — | — | {row["status"]} |')
-        else:
-            lines.append('| {} | {} | {:.3f} → {:.3f} | {} | {:.0f} → {:.0f} | {:+.2f}% | {} |'.format(
-                label, row["layout"], row["baseline"], row["candidate"], ratio_label(row["ratio"]),
-                row["rss_base"], row["rss_new"], row["rss_percent"], row["status"]))
+            timing = [display(row["baseline"]), display(row["candidate"]), ratio_label(row["ratio"]),
+                      display(row["rss_base"]/1024, ".2f"), display(row["rss_new"]/1024, ".2f")]
+            checks = "Pass"
+            if row["status"].startswith("mixed"):
+                checks += ", mixed timing"
+            if case["regressions"]:
+                checks += ", cost alert"
+        columns = [row["name"], mesh(case["kgrid"]), mesh(case["grid"]), row["layout"], *timing,
+                   display(diff["energy_hartree"], ".3g"), display(diff["force_ha_bohr"], ".3g"), checks]
+        lines.append("| "+" | ".join(columns)+" |")
+    return lines
 
 
 def comparison(record, contexts):
-    tag = "Pre-suite study" if record["version"] == "pilot" else record["version"]
-    lines = [f'## {REFERENCES[record["reference"]]} · {record["set"]} · {tag}', "",
-             f'{record["date"]} · {commit(record["baseline"])} → {commit(record["candidate"])} · '
-             f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs · '
-             f'[Measurement record](benchmarks/history/{record_name(record)})', ""]
-    rows = list(observations(record))
-    report_table(lines, rows)
-    lines.extend(["", "| Case | FFT grid | SCF samples per pair | Max ΔE (Ha) | Max ΔF (Ha/Bohr) | Max Δσ (Ha/Bohr³) | Max ΔM (μB) |",
-                  "| --- | --- | --- | ---: | ---: | ---: | ---: |"])
-    for r in rows:
+    lines = report_table(record, contexts)
+    lines.extend(["", f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
+                  "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
+                  "Max ΔM (μB) | Max site ΔM (μB) | Timing |",
+                  "| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |"])
+    for r in observations(record):
         item = r["case"]
         diff = item["maximum_difference"]
         samples = ", ".join(f"{sum(a)}/{sum(b)}" for a, b in zip(item["baseline"]["scf_samples"],
                                                                   item["candidate"]["scf_samples"]))
-        grid = " × ".join(map(str, item["grid"]))
         values = [display(diff[k], ".3g") for k in
-                  ("energy_hartree", "force_ha_bohr", "stress_ha_bohr3", "spin_moment_muB")]
-        lines.append("| "+" | ".join([r["name"], grid or "—", samples or "—"]+values)+" |")
+                  ("stress_ha_bohr3", "spin_moment_muB", "atomic_moment_muB")]
+        rss = f'{r["rss_percent"]:+.2f}%' if r["ratio"] is not None else "—"
+        lines.append("| "+" | ".join([r["name"], r["layout"], samples or "—", rss, *values, r["status"]])+" |")
     for identity in sorted({r["environment_id"] for r in record["cases"]}):
         context = contexts[identity]
-        system, hw, build = context["platform"], context["hardware"], context["build"]
-        lines.extend(["", f'{hw["cpu"]}, {hw["sockets"]} sockets, {hw["physical_cores"]} physical cores, '
-                      f'{system["os"]} {system["architecture"]}. '
-                      f'C compiler {build["c"]["family"]} {build["c"]["version"]}. '
-                      f'[Environment {identity[:8]}](benchmarks/environments/{identity}.json)'])
+        system, hw = context["platform"], context["hardware"]
+        lines.extend(["", f'{hw["sockets"]} sockets, {hw["physical_cores"]} physical cores, '
+                      f'{system["os"]} {system["architecture"]}.'])
     if record["version"] == "pilot":
         lines.extend(["", "This study used a 15³ diamond grid and no discarded warm-up. "
                       "See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, "
@@ -157,17 +158,16 @@ def index(records, environments):
     require(featured, "a benchmark index needs an unprofiled study")
     lines = ["# Latest Benchmark Results", "",
              "CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). "
-             "Each ratio divides the reference median by the candidate median for the same case. "
+             "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
-             "A positive RSS change means more memory. A dash marks missing or inapplicable data.", "",
-             chart(featured[0]), ""]
+             "A positive RSS change means more memory. A dash marks missing or inapplicable data.", ""]
     for kind in ("upstream", "stable"):
         if not any(r["reference"] == kind for r in featured):
             label = REFERENCES[kind]
             lines.extend([f"**{label}.** No comparable fixed-suite result has been published for this reference. "
                           "Ratios from different experiments cannot be chained.", ""])
     for record in featured:
-        lines.extend([comparison(record, environments), ""])
+        lines.extend([f'## {record["set"].capitalize()} · {record["candidate"][:7]}', "", comparison(record, environments), ""])
     lines.extend(["## Parallel performance", "",
                   "Strong scaling requires the same executable, workload and hardware. "
                   "Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. "
@@ -186,7 +186,7 @@ def index(records, environments):
         mode = "diagnostic counters" if rec["profile"] else "ordinary timing"
         lines.append(f'- [{rec["date"]} · {rec["set"]} · {rec["version"]} · {mode} · '
                      f'{rec["baseline"][:7]} → {rec["candidate"][:7]}](benchmarks/history/{record_name(rec)})')
-    lines.extend(["", "Regenerate this page and its chart with `python3 tools/openmx_report.py`.", ""])
+    lines.extend(["", "Regenerate these tables with `python3 tools/openmx_report.py`.", ""])
     return "\n".join(lines)
 
 
@@ -195,7 +195,7 @@ def generate(check_only=False):
     markdown = index(records, environments)
     path = ROOT/"BENCHMARKS.md"
     if check_only:
-        require(path.read_text(encoding="utf-8") == markdown, "stale benchmark index")
+        require(path.read_text(encoding="utf-8") == markdown, "stale benchmark tables")
     else:
         path.write_text(markdown, encoding="utf-8")
 
