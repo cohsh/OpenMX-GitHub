@@ -8,6 +8,17 @@
 #include "force_vna.h"
 #include "force_density.h"
 
+/* Use the same ordered sums on generic and AVX2 processors. A compiler
+   without x86 runtime dispatch builds only the portable implementation. */
+#if defined(__x86_64__) && defined(__GLIBC__) && defined(__has_attribute)
+#if __has_attribute(target_clones)
+#define VNA_DISPATCH __attribute__((target_clones("avx2","default")))
+#endif
+#endif
+#ifndef VNA_DISPATCH
+#define VNA_DISPATCH
+#endif
+
 int VNA_Projectors(void)
 {
   const int l = List_YOUSO[35]+1;
@@ -26,30 +37,37 @@ static inline int VNA_Pack(VNAPanel *panel, Type_DS_VNA **values, int cols, int 
 /* Accumulate independent orbital columns in parallel lanes. The products
    retain the overlap precision. Sum magnetic components before weighting
    each radial projector, in the original order. */
+VNA_DISPATCH
+static void add_panel(double **block, int rows, int first, int width, int species,
+                      Type_DS_VNA **left, const VNAPanel *panel)
+{
+  for (int i=0; i<rows; i++){
+    double sum[VNA_PANEL] = {0};
+    int p = 0;
+    for (int l=0; l<=List_YOUSO[35]; l++){
+      for (int r=0; r<List_YOUSO[34]; r++){
+        double product[VNA_PANEL] = {0};
+        for (int m=0; m<=2*l; m++, p++){
+#pragma omp simd
+          for (int j=0; j<VNA_PANEL; j++)
+            product[j] += left[i][p]*panel[p][j];
+        }
+        double energy = VNA_proj_ene[species][l][r];
+#pragma omp simd
+        for (int j=0; j<VNA_PANEL; j++) sum[j] += energy*product[j];
+      }
+    }
+    for (int j=0; j<width; j++) block[i][first+j] += sum[j];
+  }
+}
+
 void VNA_Add(double **block, int rows, int cols, int species,
-                          Type_DS_VNA **left, Type_DS_VNA **right, VNAPanel *panel)
+             Type_DS_VNA **left, Type_DS_VNA **right, VNAPanel *panel)
 {
   int count = VNA_Projectors();
   for (int first=0; first<cols; first+=VNA_PANEL){
     int width = VNA_Pack(panel, right+first, cols-first, count);
-    for (int i=0; i<rows; i++){
-      double sum[VNA_PANEL] = {0};
-      int p = 0;
-      for (int l=0; l<=List_YOUSO[35]; l++){
-        for (int r=0; r<List_YOUSO[34]; r++){
-          double product[VNA_PANEL] = {0};
-          for (int m=0; m<=2*l; m++, p++){
-#pragma omp simd
-            for (int j=0; j<VNA_PANEL; j++)
-              product[j] += left[i][p]*panel[p][j];
-          }
-          double energy = VNA_proj_ene[species][l][r];
-#pragma omp simd
-          for (int j=0; j<VNA_PANEL; j++) sum[j] += energy*product[j];
-        }
-      }
-      for (int j=0; j<width; j++) block[i][first+j] += sum[j];
-    }
+    add_panel(block,rows,first,width,species,left,panel);
   }
 }
 
@@ -81,6 +99,7 @@ static inline void add_term(VNAGradient work, int i, int j, int axis, double ter
   }
 }
 
+VNA_DISPATCH
 static void project(VNAGradient work, int a, int ah, int b, int bh,
                     int rows, int cols, int center, int transpose,
                     double ***stress, const double *distance)
