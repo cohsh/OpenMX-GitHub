@@ -1,5 +1,7 @@
 # OpenMX Ver. 4.0
 
+**[Latest Benchmark Results](BENCHMARKS.md) · [Key Changes from Upstream](HIGHLIGHTS.md)**
+
 [Website](https://www.openmx-square.org/) · [Downloads](https://www.openmx-square.org/download.html) · [English manual](https://www.openmx-square.org/openmx_man4.0/) · [日本語マニュアル](https://www.openmx-square.org/openmx_man4.0jp/index.html) · [Forum](https://www.openmx-square.org/forum/patio.cgi) · [Contributors](#contributors)
 
 <a href="https://www.openmx-square.org/"><img align="right" width="128" src="https://www.openmx-square.org/OpenMX_LOGO_S.PNG" alt="OpenMX"></a>
