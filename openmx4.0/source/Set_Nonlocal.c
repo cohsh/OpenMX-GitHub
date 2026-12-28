@@ -25,16 +25,15 @@
 #include "mpi.h"
 #include <omp.h>
 #include "neighbor_pairs.h"
+#include "radial_interpolation.h"
 #include "force_projector.h"
 
 static void Multiply_DS_NL(int Mc_AN, int Mj_AN, int k, int kl,
                            int Cwan, int Hwan, int wakg, dcomplex ***NLH);
 
 #ifdef kcomp
-static double NLRF_BesselF(int Gensi, int L, int so, double R);
 static void Nonlocal0(double *****HNL, double ******DS_NL);
 #else
-inline double NLRF_BesselF(int Gensi, int L, int so, double R);
 inline void Nonlocal0(double *****HNL, double ******DS_NL);
 #endif
 
@@ -160,7 +159,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
 
 		for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
 
-		  Bessel_Pro1 = NLRF_BesselF(Hwan,L,so,Normk);  /* j-dependent */
+		  Bessel_Pro1 = radial_momentum(Ngrid_NormK,Normk,NormK,Spe_NLRF_Bessel[so][Hwan][L],1);
 
 		  tmp3 = tmp1*Bessel_Pro1;
 		  tmp4 = tmp2*Bessel_Pro1;
@@ -595,94 +594,4 @@ void Multiply_DS_NL(int Mc_AN, int Mj_AN, int k, int kl,
 
   } /* else if */
 
-}
-
-double NLRF_BesselF(int Gensi, int L, int so, double R)
-{
-  int mp_min,mp_max,m,po;
-  double h1,h2,h3,f1,f2,f3,f4;
-  double g1,g2,x1,x2,y1,y2,f;
-  double result;
-
-  mp_min = 0;
-  mp_max = Ngrid_NormK - 1;
-  po = 0;
-
-  if (R<NormK[0]){
-    m = 1;
-  }
-  else if (NormK[mp_max]<R){
-    result = 0.0;
-    po = 1;
-  }
-  else{
-    do{
-      m = (mp_min + mp_max)/2;
-      if (NormK[m]<R)
-        mp_min = m;
-      else
-        mp_max = m;
-    }
-    while((mp_max-mp_min)!=1);
-    m = mp_max;
-  }
-
-  /****************************************************
-                 Spline like interpolation
-  ****************************************************/
-
-  if (po==0){
-
-    if (m==1){
-      h2 = NormK[m]   - NormK[m-1];
-      h3 = NormK[m+1] - NormK[m];
-
-      f2 = Spe_NLRF_Bessel[so][Gensi][L][m-1];
-      f3 = Spe_NLRF_Bessel[so][Gensi][L][m];
-      f4 = Spe_NLRF_Bessel[so][Gensi][L][m+1];
-
-      h1 = -(h2+h3);
-      f1 = f4;
-    }
-    else if (m==(Ngrid_NormK-1)){
-      h1 = NormK[m-1] - NormK[m-2];
-      h2 = NormK[m]   - NormK[m-1];
-
-      f1 = Spe_NLRF_Bessel[so][Gensi][L][m-2];
-      f2 = Spe_NLRF_Bessel[so][Gensi][L][m-1];
-      f3 = Spe_NLRF_Bessel[so][Gensi][L][m];
-
-      h3 = -(h1+h2);
-      f4 = f1;
-    }
-    else{
-      h1 = NormK[m-1] - NormK[m-2];
-      h2 = NormK[m]   - NormK[m-1];
-      h3 = NormK[m+1] - NormK[m];
-
-      f1 = Spe_NLRF_Bessel[so][Gensi][L][m-2];
-      f2 = Spe_NLRF_Bessel[so][Gensi][L][m-1];
-      f3 = Spe_NLRF_Bessel[so][Gensi][L][m];
-      f4 = Spe_NLRF_Bessel[so][Gensi][L][m+1];
-    }
-
-    /****************************************************
-                Calculate the value at R
-    ****************************************************/
-
-    g1 = ((f3-f2)*h1/h2 + (f2-f1)*h2/h1)/(h1+h2);
-    g2 = ((f4-f3)*h2/h3 + (f3-f2)*h3/h2)/(h2+h3);
-
-    x1 = R - NormK[m-1];
-    x2 = R - NormK[m];
-    y1 = x1/h2;
-    y2 = x2/h2;
-
-    f =  y2*y2*(3.0*f2 + h2*g1 + (2.0*f2 + h2*g1)*y2)
-       + y1*y1*(3.0*f3 - h2*g2 - (2.0*f3 - h2*g2)*y1);
-
-    result = f;
-  }
-
-  return result;
 }

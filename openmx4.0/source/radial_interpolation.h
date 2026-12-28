@@ -3,13 +3,14 @@
 
 #include <math.h>
 
-/* OpenMX cubic interpolation on a nonuniform radial mesh. The outer
-   endpoint uses a reflected neighbor, without reading past the table. */
+/* OpenMX cubic interpolation on a nonuniform radial mesh. Reflect a missing
+   neighbor at either endpoint without reading past the table. */
 static inline double radial_segment(int n, int m, double r, const double *rv,
                                     const double *yv, int derivative)
 {
-  double h1 = rv[m-1]-rv[m-2], h2 = rv[m]-rv[m-1];
-  double f1 = yv[m-2], f2 = yv[m-1], f3 = yv[m];
+  double h2 = rv[m]-rv[m-1], f2 = yv[m-1], f3 = yv[m];
+  double h1 = m==1 ? -(h2+(rv[2]-rv[1])) : rv[m-1]-rv[m-2];
+  double f1 = m==1 ? yv[2] : yv[m-2];
   double h3 = m==n-1 ? -(h1+h2) : rv[m+1]-rv[m];
   double f4 = m==n-1 ? f1 : yv[m+1];
   double g1 = ((f3-f2)*h1/h2 + (f2-f1)*h2/h1)/(h1+h2);
@@ -34,16 +35,34 @@ static inline double radial_origin(int n, double r, const double *rv,
   return a*r*r + b;
 }
 
-static inline double radial_table(int n, double r, const double *rv,
-                                  const double *yv, int derivative)
+static inline int radial_interval(int n, double r, const double *rv)
 {
-  if (r<rv[0]) return radial_origin(n, r, rv, yv, derivative);
   int lo = 0, hi = n-1;
   while (hi-lo>1){
     int mid = lo+(hi-lo)/2;
     if (rv[mid]<r) lo = mid;
     else hi = mid;
   }
+  return hi;
+}
+
+/* On the first momentum interval the PAO extrapolates the second
+   segment, while a nonlocal projector uses the reflected first segment.
+   Both use reflection below the mesh and vanish beyond the last knot. */
+static inline double radial_momentum(int n, double k, const double *grid,
+                                     const double *values, int projector)
+{
+  if (k>grid[n-1]) return 0.0;
+  int m = radial_interval(n,k,grid);
+  if (!projector && m==1 && k>=grid[0]) m = 2;
+  return radial_segment(n,m,k,grid,values,0);
+}
+
+static inline double radial_table(int n, double r, const double *rv,
+                                  const double *yv, int derivative)
+{
+  if (r<rv[0]) return radial_origin(n, r, rv, yv, derivative);
+  int hi = radial_interval(n,r,rv);
   return radial_segment(n, hi<2 ? 2 : hi, r, rv, yv, derivative);
 }
 

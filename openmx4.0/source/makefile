@@ -321,8 +321,8 @@ test-lno: ../tests/lno.c lno_solver.h openmx_common.h lapack_prototypes.h
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
-RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o
-$(RADIAL_TABLES): radial_interpolation.h
+RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o RF_BesselF.o
+$(RADIAL_TABLES) Set_Nonlocal.o: radial_interpolation.h
 test-radial: ../tests/radial.c $(RADIAL_TABLES) openmx_common.o
 dampingF.o deri_dampingF.o: projector_damping.h
 test-spin: ../tests/force_spin.c force_spin.h openmx_common.h

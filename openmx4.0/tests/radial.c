@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "../source/openmx_common.h"
+#include "../source/radial_interpolation.h"
 
 static void check(const char *label, double actual, double expected)
 {
@@ -55,6 +56,16 @@ int main(void)
   check("neutral cutoff", VNAF(0,2.05), 0.0);
   check("outer endpoint", PhiF(r[n-1], f, r, n), f[n-1]);
   check("outside", PhiF(2.2, f, r, n), 0.0);
+  /* For samples 0,1,4,10 the reflected interval follows (k-1)^2.
+     PAOs extrapolate a cubic with slopes 2 and 4.5 at k=2 and k=3. */
+  double k[] = {1,2,3,4}, q[] = {0,1,4,10};
+  check("PAO inner interval", radial_momentum(4,1.25,k,q,0), -0.4296875);
+  check("projector inner interval", radial_momentum(4,1.25,k,q,1), 0.0625);
+  for (int projector=0; projector<=1; projector++){
+    check("below mesh", radial_momentum(4,0.5,k,q,projector), 0.25);
+    check("last knot", radial_momentum(4,4.0,k,q,projector), 10.0);
+    check("above mesh", radial_momentum(4,4.1,k,q,projector), 0.0);
+  }
   puts("Radial table checks passed.");
   return 0;
 }
