@@ -56,7 +56,7 @@ def check_binary(executable, revision, config, source):
 def build(root, source, identity, revision, config, retained=None):
     """Bind one private recipe to an executable only after checking the build."""
     key = build_key(config, identity, revision)
-    with reference.snapshot(root/"recipes"/key) as (folder, new):
+    with reference.snapshot(root, "recipes", key) as (folder, new):
         index = folder/"artifact.json"
         if new:
             if retained:

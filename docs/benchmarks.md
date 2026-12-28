@@ -127,8 +127,11 @@ For MPI layouts, supply the [launcher](#measure-and-replay) as for `run`.
 The workflow checks both source digests and stages only the corresponding
 build inputs. It looks up each build by source, revision, build variables,
 compiler information and CPU. It checks the binary digest and observed
-toolchain again on reuse. A changed runtime dependency can invalidate a
-recipe. Investigate the change and use a separate store for a new stack.
+toolchain again on reuse. Concurrent studies sharing a store wait for
+the first writer of each object, then verify the saved result. Use a
+separate study directory for each run. The store must support file locks
+across all participating nodes. A changed runtime dependency can
+invalidate a recipe. Investigate the change and use a separate store for a new stack.
 To adopt a pre-existing verified upstream binary in this store, supply
 `--upstream-build "$STORE/builds/$DIGEST/openmx"` on the first invocation.
 

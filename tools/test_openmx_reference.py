@@ -1,5 +1,7 @@
 """Exercise private storage with synthetic fixed-suite measurements."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +31,30 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(code, int(result["status"] == "incomplete"))
         folder = self.store / "studies" / result["conditions_sha256"] / result["manifest_sha256"]
         return result, folder
+
+    def test_concurrent_recipe_reuses_first_result(self):
+        store = reference.private_root(self.store, self.source)
+        key = ("recipes", "a"*64)
+        started = Event()
+        lock = suite.exclusive_lock
+
+        def acquire(path, *, wait):
+            started.set()
+            return lock(path, wait=wait)
+
+        def lookup():
+            with reference.snapshot(store, *key) as (folder, new):
+                return new, (folder/"result").read_text()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with reference.snapshot(store, *key) as (folder, new):
+                self.assertTrue(new)
+                with patch.object(suite, "exclusive_lock", side_effect=acquire):
+                    second = pool.submit(lookup)
+                    second.add_done_callback(lambda _: started.set())
+                    started.wait()
+                (folder/"result").write_text("complete")
+            self.assertEqual(second.result(), (False, "complete"))
 
     def test_replay_and_repeated_storage(self):
         report = self.trial.suite_run()

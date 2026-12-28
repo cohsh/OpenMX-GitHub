@@ -120,18 +120,22 @@ class Upstream:
 
 
 @contextmanager
-def study_lock(directory, resume):
-    """Exclude a second writer without leaving a stale lock after interruption."""
+def exclusive_lock(path, *, wait):
+    """Release the lock on close, including after an interrupted process."""
     import fcntl
-    if not resume:
-        directory.mkdir(mode=0o700)
-    require(directory.is_dir() and not directory.is_symlink(), "expected a study directory")
-    handle = os.open(directory/".study.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    handle = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         yield
     finally:
         os.close(handle)
+
+
+def study_lock(directory, resume):
+    if not resume:
+        directory.mkdir(mode=0o700)
+    require(directory.is_dir() and not directory.is_symlink(), "expected a study directory")
+    return exclusive_lock(directory/".study.lock", wait=False)
 
 
 def run(args):

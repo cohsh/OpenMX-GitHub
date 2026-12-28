@@ -15,16 +15,22 @@ import openmx_suite as suite
 
 
 @contextmanager
-def snapshot(target):
-    """Verify an existing object or install a new one only after validation."""
-    require(target.resolve() == target, "unexpected link in the reference store")
-    if target.exists():
-        yield target, False
-        return
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target.parent) as staging:
-        yield Path(staging), True
-        Path(staging).rename(target)
+def snapshot(root, *key):
+    """Serialize creation of each immutable object across concurrent studies."""
+    target = root.joinpath(*key)
+    locks = root / ".locks"
+    require(locks.resolve() == locks, "unexpected link in the reference store")
+    locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with suite.exclusive_lock(locks / catalog.checksum(key), wait=True):
+        # Another process may have installed the object while we waited.
+        require(target.resolve() == target, "unexpected link in the reference store")
+        if target.exists():
+            yield target, False
+            return
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+            yield Path(staging), True
+            Path(staging).rename(target)
 
 
 def copy_member(original, target):
@@ -90,7 +96,7 @@ def stage_source(source, folder, identity):
 
 
 def store_build(root, source_id, baseline, build):
-    with snapshot(root / "builds" / build["sha256"]) as (folder, new):
+    with snapshot(root, "builds", build["sha256"]) as (folder, new):
         executable = folder / "openmx"
         binding = folder / "source.json"
         if new:
@@ -121,9 +127,9 @@ def retain(study, source, baseline, destination):
     source_id = verified_source(source, expected["revision"])
     root = private_root(destination, study, source)
     store_build(root, source_id, baseline, build)
-    with snapshot(root / "sources" / source_id) as (folder, new):
+    with snapshot(root, "sources", source_id) as (folder, new):
         stage_source(source if new else None, folder, source_id)
-    with snapshot(root / "studies" / key / identity) as (folder, new):
+    with snapshot(root, "studies", key, identity) as (folder, new):
         if new:
             for path in study_files(study, lock, plan):
                 copy_member(path, folder / path.relative_to(study))
