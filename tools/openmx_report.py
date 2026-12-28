@@ -55,14 +55,18 @@ def observations(record):
                    rss_percent=100*(rss["candidate"]["median"]/rss["baseline"]["median"]-1))
 
 
+def study_key(rec):
+    return (rec["version"], rec["set"], rec["reference"], rec["baseline"],
+            tuple(sorted({case["environment_id"] for case in rec["cases"]})))
+
+
 def latest(records):
     # Keep distinct workloads, controls and machines separate.
     groups = {}
     for rec in records:
         if rec["profile"]:
             continue
-        key = (rec["version"], rec["set"], rec["reference"], rec["baseline"],
-               tuple(sorted({case["environment_id"] for case in rec["cases"]})))
+        key = study_key(rec)
         # The archive records dates only. Show every study tied for the latest day.
         if key not in groups or rec["date"] > groups[key][0]["date"]:
             groups[key] = [rec]
@@ -78,19 +82,59 @@ def mesh(grid):
     return "×".join(map(str, grid)) or "—"
 
 
-def report_table(record, contexts):
+def model(context):
+    hw = context["hardware"]
+    if hw["gpu_count"]:
+        return "GPU · "+", ".join(sorted({device["model"] for device in hw["gpus"]}) or [UNKNOWN])
+    return hw["cpu"] if hw["cpu"] != UNKNOWN else "CPU model unknown"
+
+
+def configuration(context, identity):
+    hw, build = context["hardware"], context["build"]
+    ram = hw["memory_kib"]
+    memory = f"{ram/2**20:.1f} GiB" if ram != UNKNOWN else "memory unknown"
+    fields = [f'{hw["sockets"]} sockets, {hw["physical_cores"]} physical cores, {memory}']
+    if hw["gpu_count"]:
+        fields.append(f'{hw["gpu_count"]} GPUs, host {hw["cpu"]}')
+    cc, fc = build["c"], build["fortran"]
+
+    def compiler(c):
+        return c["family"]+" "+c["version"]
+
+    if compiler(cc) == compiler(fc):
+        fields.append("C and Fortran "+compiler(cc))
+    else:
+        fields.extend(["C "+compiler(cc), "Fortran "+compiler(fc)])
+    libs = build["libraries"]
+    for key, entry in libs.items():
+        provider = entry["provider"]
+        if provider == UNKNOWN and key != "mpi":
+            continue
+        prefix = {"openmp": "OpenMP", "scalapack": "ScaLAPACK"}.get(key, key.upper())
+        label = provider if prefix.lower() in provider.lower() else prefix+" "+provider
+        fields.append(label+" "+entry["version"])
+    fields.append(f"[Environment](benchmarks/environments/{identity}.json)")
+    return " · ".join(fields)
+
+
+def report_table(record, contexts, *, previous=False):
     label = "Pre-suite study" if record["version"] == "pilot" else record["set"]+" "+record["version"]
-    lines = [f'**{label}** · {REFERENCES[record["reference"]]} '
-             f'{commit(record["baseline"])} → {commit(record["candidate"])} · {record["date"]}']
-    for identity in sorted({r["environment_id"] for r in record["cases"]}):
+    title = (f'**{label}** · {REFERENCES[record["reference"]]} '
+             f'{commit(record["baseline"])} → Development {commit(record["candidate"])} · {record["date"]}'
+             f' · [Record](benchmarks/history/{record_name(record)})')
+    lines = []
+    for identity in study_key(record)[-1]:
         context = contexts[identity]
-        cpu, cc = context["hardware"]["cpu"], context["build"]["c"]
-        lines[0] += (f' · [{cpu}, {cc["family"]} {cc["version"]}]'
-                     f'(benchmarks/environments/{identity}.json)')
-    lines[0] += f' · [Record](benchmarks/history/{record_name(record)})'
-    lines.extend(["", "| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | "
-                      "ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |",
-                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"])
+        if not upstream_standard(record):
+            lines.extend([f'**{model(context)}**', ""])
+        lines.extend([configuration(context, identity), ""])
+    if previous:
+        lines.extend(["**Earlier development revision.** Current CPU sources unmeasured in this environment.", ""])
+    reference = "Upstream" if record["reference"] == "upstream" else "Reference"
+    lines.extend([title, "",
+                  f"| System | {reference} (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | "
+                  "Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
+                  "| --- |"+" ---: |"*13+" --- |"])
     for row in observations(record):
         case = row["case"]
         diff = case["maximum_difference"]
@@ -104,15 +148,16 @@ def report_table(record, contexts):
                 checks += ", mixed timing"
             if case["regressions"]:
                 checks += ", cost alert"
-        columns = [row["name"], *timing, display(diff["energy_hartree"], ".3g"),
-                   display(diff["force_ha_bohr"], ".3g"), mesh(case["kgrid"]), mesh(case["grid"]),
-                   row["layout"], checks]
+        columns = [row["name"], *timing, str(case["atoms"]), str(case["orbitals"]),
+                   str(case["layout"]["ranks"]), str(case["layout"]["threads"]),
+                   mesh(case["kgrid"]), mesh(case["grid"]), display(diff["energy_hartree"], ".3g"),
+                   display(diff["force_ha_bohr"], ".3g"), checks]
         lines.append("| "+" | ".join(columns)+" |")
     return lines
 
 
-def comparison(record, contexts):
-    lines = report_table(record, contexts)
+def comparison(record, contexts, *, previous=False):
+    lines = report_table(record, contexts, previous=previous)
     lines.extend(["", f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
                   "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
                   "Max ΔM (μB) | Max site ΔM (μB) | Timing |",
@@ -126,11 +171,6 @@ def comparison(record, contexts):
                   ("stress_ha_bohr3", "spin_moment_muB", "atomic_moment_muB")]
         rss = f'{r["rss_percent"]:+.2f}%' if r["ratio"] is not None else "—"
         lines.append("| "+" | ".join([r["name"], r["layout"], samples or "—", rss, *values, r["status"]])+" |")
-    for identity in sorted({r["environment_id"] for r in record["cases"]}):
-        context = contexts[identity]
-        system, hw = context["platform"], context["hardware"]
-        lines.extend(["", f'{hw["sockets"]} sockets, {hw["physical_cores"]} physical cores, '
-                      f'{system["os"]} {system["architecture"]}.'])
     if record["version"] == "pilot":
         lines.extend(["", "This study used a 15³ diamond grid and no discarded warm-up. "
                       "See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, "
@@ -174,7 +214,40 @@ def current_comparisons(records, sources, identity):
 UNMEASURED = "No direct standard measurement is available for the current CPU sources."
 
 
-def index(records, environments, current):
+def standard_groups(records, environments, current):
+    """Retain the last direct comparison on machines without a current measurement."""
+    measured = {study_key(row) for row in current}
+    studies = [(r, False) for r in current]
+    studies.extend((r, True) for r in latest(records) if upstream_standard(r) and study_key(r) not in measured)
+    groups = {}
+    for record, previous in studies:
+        identities = study_key(record)[-1]
+        require(len(identities) == 1, "a standard table requires one environment")
+        heading = model(environments[identities[0]])
+        groups.setdefault(heading, []).append((record, previous))
+    return groups
+
+
+def standard_tables(groups, environments, *, page):
+    for heading, studies in groups.items():
+        yield "### "+heading
+        yield ""
+        for record, previous in studies:
+            if page:
+                lines = report_table(record, environments, previous=previous)
+                table = next(i for i, line in enumerate(lines) if line.startswith("|"))
+                yield from lines[:table]
+                yield '<div tabindex="0" markdown="1">'
+                yield ""
+                yield from lines[table:]
+                yield ""
+                yield "</div>"
+            else:
+                yield comparison(record, environments, previous=previous)
+            yield ""
+
+
+def index(records, environments, groups):
     featured = latest(records)
     require(featured, "a benchmark index needs an unprofiled study")
     lines = ["# Latest Benchmark Results", "",
@@ -182,15 +255,16 @@ def index(records, environments, current):
              "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
              "A positive RSS change means more memory. A dash marks missing or inapplicable data.", ""]
-    if not current:
-        lines.extend(["**Upstream 4.0.1.** " + UNMEASURED, ""])
+    lines.extend(["## Standard · Upstream 4.0.1", ""])
+    if not groups:
+        lines.extend([UNMEASURED, ""])
+    lines.extend(standard_tables(groups, environments, page=False))
     supplementary = [r for r in featured if not upstream_standard(r)]
-    for record in current + supplementary:
-        if supplementary and record is supplementary[0]:
-            lines.extend(["## Supplementary comparisons", ""])
+    if supplementary:
+        lines.extend(["## Supplementary comparisons", ""])
+    for record in supplementary:
         reference = REFERENCES[record["reference"]]
-        level = "##" if upstream_standard(record) else "###"
-        heading = f'{level} {record["set"].capitalize()} · {reference} · {record["candidate"][:7]}'
+        heading = f'### {record["set"].capitalize()} · {reference} · {record["candidate"][:7]}'
         lines.extend([heading, "", comparison(record, environments), ""])
     for kind, label in REFERENCES.items():
         if kind != "upstream" and not any(r["reference"] == kind and r["set"] == "standard" for r in featured):
@@ -232,9 +306,11 @@ permalink: /index.html
 <style>
 body { max-width: 82rem; margin: 1rem auto; padding: 0 1rem; background: white; color: black; font: 1rem/1.5 system-ui, sans-serif; }
 h2 { font-size: 1.125rem; margin: 1em 0 0.5em; }
+h3 { font-size: 1rem; margin: 1em 0 0; }
+p { margin: 0.5em 0; }
 div { overflow-x: auto; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { border: 1px solid #aaa; padding: 0.3em 0.5em; text-align: left; }
+th, td { border: 1px solid #aaa; padding: 0.3em 0.4em; text-align: left; }
 td { white-space: nowrap; }
 </style></head><body>
 {:/nomarkdown}
@@ -243,18 +319,16 @@ td { white-space: nowrap; }
 """
 
 
-def site(studies, contexts):
+def site(groups, contexts):
     highlights = (ROOT/"HIGHLIGHTS.md").read_bytes()
     require(digest(highlights) == HIGHLIGHTS, "review the updated highlights before publishing")
     bullets = [line for line in highlights.decode().splitlines() if line.startswith("- ")]
     lines = [PAGE]
-    if not studies:
+    if not groups:
         lines.extend(["| Reference | Status |", "| --- | --- |",
                       f'| {REFERENCES["upstream"]} | Not measured |', "", UNMEASURED, ""])
-    for record in studies:
-        title, _, *table = report_table(record, contexts)
-        lines.extend([title, "", '<div tabindex="0" markdown="1">', "", *table, "", "</div>", ""])
-    if studies:
+    lines.extend(standard_tables(groups, contexts, page=True))
+    if groups:
         lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences.", ""])
     lines.extend(["[Methods](docs/benchmarks.md) · [Full results and history](BENCHMARKS.md)",
                   "", "## Key changes from upstream", "", *bullets, "",
@@ -270,7 +344,8 @@ def generate(check_only=False, rendered=None, require_upstream=False):
         require(current and all(case["status"] != "invalid" for row in current for case in row["cases"]),
                 "a complete direct comparison against upstream is required")
     page = ROOT/"docs"/"index.md"
-    files = {ROOT/"BENCHMARKS.md": index(records, environments, current), page: site(current, environments)}
+    groups = standard_groups(records, environments, current)
+    files = {ROOT/"BENCHMARKS.md": index(records, environments, groups), page: site(groups, environments)}
     if rendered:
         check_page(rendered.read_text(encoding="utf-8"), files[page])
     for path, text in files.items():

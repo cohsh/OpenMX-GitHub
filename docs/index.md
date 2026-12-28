@@ -11,25 +11,31 @@ permalink: /index.html
 <style>
 body { max-width: 82rem; margin: 1rem auto; padding: 0 1rem; background: white; color: black; font: 1rem/1.5 system-ui, sans-serif; }
 h2 { font-size: 1.125rem; margin: 1em 0 0.5em; }
+h3 { font-size: 1rem; margin: 1em 0 0; }
+p { margin: 0.5em 0; }
 div { overflow-x: auto; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { border: 1px solid #aaa; padding: 0.3em 0.5em; text-align: left; }
+th, td { border: 1px solid #aaa; padding: 0.3em 0.4em; text-align: left; }
 td { white-space: nowrap; }
 </style></head><body>
 {:/nomarkdown}
 
 ## Benchmark results
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [AMD EPYC 7763 64-Core Processor, Intel LLVM 2022.2.1](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json) · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-7624db2485dc.json)
+### AMD EPYC 7763 64-Core Processor
+
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 
 <div tabindex="0" markdown="1">
 
-| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 3.261 | 3.369 | 0.968× | 499.72 | 499.66 | 1.6e-11 | 2e-12 | 1×1×1 | 64×64×64 | 1 × 4 | Pass, mixed timing |
-| Cdia | 11.464 | 10.765 | 1.065× | 625.64 | 625.46 | 1.1e-11 | 9.7e-11 | 1×1×2 | 16×16×16 | 1 × 4 | Pass |
-| GaAs · SOC | 14.683 | 12.954 | 1.133× | 955.40 | 955.62 | 1.3e-11 | 5e-12 | 3×3×3 | 24×24×24 | 1 × 4 | Pass |
-| BCC Fe | 20.056 | 21.358 | 0.939× | 904.70 | 905.34 | 2e-12 | 1e-12 | 5×5×5 | 27×27×27 | 1 × 4 | Pass |
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 3.261 | 3.369 | 0.968× | 499.72 | 499.66 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 1.6e-11 | 2e-12 | Pass, mixed timing |
+| Cdia | 11.464 | 10.765 | 1.065× | 625.64 | 625.46 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 1.1e-11 | 9.7e-11 | Pass |
+| GaAs · SOC | 14.683 | 12.954 | 1.133× | 955.40 | 955.62 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.3e-11 | 5e-12 | Pass |
+| BCC Fe | 20.056 | 21.358 | 0.939× | 904.70 | 905.34 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 2e-12 | 1e-12 | Pass |
 
 </div>
 

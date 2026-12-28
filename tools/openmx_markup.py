@@ -17,7 +17,7 @@ def check_page(rendered, source):
         tree = ET.fromstring("<body>"+body+"</body>")
     except ET.ParseError as exc:
         raise ValueError("invalid benchmark page structure") from exc
-    tags = "body h2 p strong code ul li div table thead tbody th td tr".split()
+    tags = "body h2 h3 p strong code ul li div table thead tbody th td tr".split()
     links = re.findall(r"\]\((https://[^)]+)\)", source)
     require([a.get("href") for a in tree.iter("a")] == links, "unexpected page links")
     for node in tree.iter():
@@ -29,9 +29,11 @@ def check_page(rendered, source):
             require(node.attrib == {"tabindex": "0"}, "unexpected table container")
         else:
             require(node.tag in tags and not node.attrib, "unexpected page element")
-    require([h.text for h in tree.iter("h2")] == re.findall("^## (.+)$", source, re.M), "unexpected headings")
+    for level in (2, 3):
+        expected = re.findall("^"+"#"*level+" (.+)$", source, re.M)
+        require([h.text for h in tree.iter("h"+str(level))] == expected, "unexpected headings")
     expected = source.split("{:/nomarkdown}", 1)[1].split("{::nomarkdown}", 1)[0]
-    expected = re.sub(r"^\| -+[^\n]*|^## |^- |^</?div[^>]*>", "", expected, flags=re.M)
+    expected = re.sub(r"^\| -+[^\n]*|^#{2,3} |^- |^</?div[^>]*>", "", expected, flags=re.M)
     expected = re.sub(r"\[([^]]+)\]\(https://[^)]+\)", r"\1", expected)
     expected = expected.replace("**", "").replace("`", "").replace("|", "")
     require(tree.find(".//tbody/tr") is not None, "empty table")

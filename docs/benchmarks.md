@@ -204,9 +204,16 @@ regressions and unavailable comparisons from the checked records.
 The report command writes the index and the single-page summary.
 The page leads with the latest direct, unprofiled standard comparison
 against unmodified 4.0.1 for each measured environment matching the
-current CPU sources. Ties on the latest date are shown together.
-Without a matching record it states that the
-current sources are unmeasured. The index retains earlier results and
+current CPU sources. Tables are grouped by processor model and separated
+by environment ID. Each ratio uses the two executables within a single
+study. Atom counts and orbital counts describe the input basis before
+spin multiplicity. The memory capacity is the operating system's
+reported total. Only identified library providers are listed alongside
+the table. The linked environment record includes unknown fields.
+
+Ties on the latest date are shown together. If a processor has no direct
+measurement for the current CPU sources, its last measured revision
+remains visible with an explicit notice. The index retains earlier results and
 supplementary comparisons. An invalid case has no timing ratio.
 
 Regenerate both files after changing the solver, build rules or records.
