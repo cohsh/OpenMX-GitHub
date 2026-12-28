@@ -292,7 +292,7 @@ def index(records, environments, groups):
 
 
 # Limit the site to reviewed prose, the standard tables and repository links.
-HIGHLIGHTS = "cacbe4970d28e98d9028723f7dec57d69079a93acce6d4c4f922f541796a0762"
+HIGHLIGHTS = "acabffabe7f627ff0eba666c50c205ec2db81bf5ede321567be6836c1d378ecb"
 PAGE = """---
 layout: null
 permalink: /index.html
