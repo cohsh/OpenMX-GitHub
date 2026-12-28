@@ -10,6 +10,10 @@ description: Run or replay fixed OpenMX CPU benchmarks, compare timings and peak
 - **Code change.** Start with `python3 tools/openmx_suite.py plan standard`.
   For cumulative speedup, [record both builds](../../docs/benchmarks.md#record-the-builds)
   and [measure directly against upstream](../../docs/benchmarks.md#measure-and-replay).
+  [Retain the upstream build and study](../../docs/benchmarks.md#reuse-an-upstream-measurement).
+  Use `--reuse-upstream` for routine checks under identical conditions.
+  Repeat the direct measurement after environment changes and before
+  publishing gains. Run the [publication check](../../docs/benchmarks.md#update-the-public-table).
   Check the reference and candidate IDs before quoting a ratio. Use a
   separate pre-change study to attribute an improvement to one edit.
   Compare profiles separately when both builds support counters.

@@ -1,7 +1,7 @@
 # Reproduce a CPU benchmark
 
 Use this fork's [suite runner](../tools/openmx_suite.py) from the repository
-root. It can measure an unmodified OpenMX 4.0.1 executable as a reference.
+root. The default reference is unmodified OpenMX 4.0.1.
 Only use detailed counters when both builds provide them. The
 [results index](../BENCHMARKS.md) links to the individual measurements.
 
@@ -54,7 +54,7 @@ rebuilt. Verify both before recording the build.
 For the cumulative comparison, build `REF` at the exact
 `references.upstream` commit in the [catalog](../benchmarks/v1.json).
 Measure that unmodified OpenMX 4.0.1 executable directly against `NEW`
-with `--reference upstream`. Use ordinary timing for both executables.
+using the default `--reference upstream`. Use ordinary timing for both executables.
 The upstream release lacks this fork's profiling counters.
 
 Use `--reference stable` for a release comparison or `--reference before`
@@ -69,7 +69,7 @@ binding, math-library threads and the surrounding software stack fixed.
 The default data directory is `openmx4.0/DFT_DATA19`.
 
 ```sh
-python3 tools/openmx_suite.py run standard study --reference upstream \
+python3 tools/openmx_suite.py run standard study \
   --baseline "$REF/openmx4.0/source/openmx" \
   --candidate "$NEW/openmx4.0/source/openmx"
 python3 tools/openmx_suite.py report study
@@ -97,6 +97,52 @@ within the configured limits, 1 denotes a regression or incomplete
 comparison and 2 denotes an invalid request or record. Read the per-case
 status. A failed numerical check suppresses timing ratios for that case.
 A cost regression retains the scientifically comparable measurements.
+
+## Reuse an upstream measurement
+
+Keep direct studies on persistent, owner-only storage outside the checkout.
+Set `STORE` to a private directory. The [reference tool](../tools/openmx_reference.py)
+checks the original CPU source tree against the registered revision and
+the executable against the direct study. It retains CPU sources and
+build rules, the binary and its build record, and the selected inputs,
+numerical outputs and measurements for replay. Keep the matching PAO
+and VPS database available separately.
+
+```sh
+python3 tools/openmx_reference.py study --destination "$STORE" \
+  --source "$REF/openmx4.0/source" --baseline "$REF/openmx4.0/source/openmx"
+```
+
+The JSON result identifies `sources/<source_id>`,
+`builds/<binary_sha256>/openmx` and
+`studies/<conditions_sha256>/<manifest_sha256>` under `STORE`.
+The condition key includes the baseline build, catalog and inputs,
+case selection, layouts and environment IDs. Repeated measurements
+share the binary and source tree. An incomplete comparison returns
+exit 1 when retained and is ineligible for reuse.
+
+For daily checks, set `SAVED` to the retained study directory and
+record the new candidate build. Only the candidate runs.
+
+```sh
+python3 tools/openmx_suite.py run standard daily --reuse-upstream "$SAVED" \
+  --candidate "$NEW/openmx4.0/source/openmx"
+python3 tools/openmx_suite.py report daily --reuse-upstream "$SAVED"
+```
+
+Replay verifies the original files and repeats the scientific checks.
+The report records `candidate-only`, the upstream date and the original
+manifest digest. Separate sessions cannot control for transient system
+load. Treat these ratios as diagnostics. Only direct studies are eligible
+for the public archive. Reuse requires the same recorded platform, build
+conditions, runtime configuration, case selection, inputs and data.
+The CPU, compiler versions, flags and versions of detected linked
+libraries must be known. Check any unobserved runtime settings separately.
+
+After an environment change or before publishing a performance result,
+measure both executables again in one allocation. Use the retained
+executable with `--baseline` if its build and dependencies still match.
+Otherwise rebuild the reference and retain the new study separately.
 
 ## Interpret the checks
 
@@ -142,19 +188,33 @@ python3 tools/openmx_report.py --check
 
 The [exporter](../tools/openmx_archive.py) replays the complete set and
 selects typed fields. Register new public revisions in
-[published.json](../benchmarks/published.json) before export. The catalog
-references are already recognized. Review the compact record and any new
+[published.json](../benchmarks/published.json) before export. Each key
+is a full public commit ID. Its value is the `source_sha256` from
+`python3 tools/openmx_suite.py source-id --source "$NEW/openmx4.0/source"`
+on that revision's clean CPU tree. Inspect the build inputs first.
+The digest covers source names and contents, headers and make rules.
+A documentation change alone leaves it unchanged. The catalog references
+are already recognized as baselines. Review the compact record and any new
 environment document. Keep local run directories, raw logs, command lines
 and machine identifiers outside the published archive. The tables include
 regressions and unavailable comparisons from the checked records.
 
 ## Update the public table
 
-The same report command writes the repository index and, after a complete
-standard comparison, a one-page summary. The summary
-uses the latest unprofiled standard study for each reference. An invalid
-case retains its reason and has no timing ratio. The index links to
-previous studies and diagnostic runs.
+The report command writes the index and the single-page summary.
+The page leads with the latest direct, unprofiled standard comparison
+against unmodified 4.0.1 for each measured environment matching the
+current CPU sources. Ties on the latest date are shown together.
+Without a matching record it states that the
+current sources are unmeasured. The index retains earlier results and
+supplementary comparisons. An invalid case has no timing ratio.
+
+Regenerate both files after changing the solver, build rules or records.
+Run `python3 tools/openmx_report.py --check` before publishing.
+For a performance claim, repeat both builds' measurements in the same
+allocation and run `python3 tools/openmx_report.py --require-upstream`.
+This check requires current tables and a complete direct standard study.
+Slower cases and cost alerts remain visible.
 
 After editing [the change summary](../HIGHLIGHTS.md), review the text and
 links and update the approved file digest in the [generator](../tools/openmx_report.py).
