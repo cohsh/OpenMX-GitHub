@@ -20,6 +20,8 @@ typedef struct {
   double *serial_stress;
   int forces;
   double (*partial)[3];
+  int full;
+  double (*centers)[3];
 } ProjectorTask;
 
 typedef struct {
@@ -420,15 +422,14 @@ static void accumulate(ProjectorTask task, ProjectorWork *w, int center,
   double factor = Pair_Multiplicity(h, q, full);
   for (int i=0; i<rows; i++){
     for (int j=0; j<cols; j++){
-      double up = dm[0][a][pair][i][j];
-      double down = SpinP_switch ? dm[1][a][pair][i][j] : 0.0;
+      ProjectorPopulation pop = Projector_Population(dm,a,pair,i,j,factor);
       if (task.kind==NEUTRAL_PROJECTOR){
-        double weight = factor*(up+down);
+        double weight = pop.weight;
         for (int d=0; d<3; d++) force[d] += weight*w->neutral.axis[d][i][j];
         if (tensor){
           for (int k=0; k<9; k++){
             double value = w->neutral.stress[k][i][j];
-            tensor[k] += SpinP_switch ? factor*(up*value+down*value) : weight*value;
+            tensor[k] += SpinP_switch ? factor*(pop.up*value+pop.down*value) : weight*value;
           }
         }
         continue;
@@ -441,7 +442,7 @@ static void accumulate(ProjectorTask task, ProjectorWork *w, int center,
           for (int t=1; t<=3; t++){
             double u = w->stress[0][d+1][t][i][j].r;
             double v = w->stress[1][d+1][t][i][j].r;
-            tensor[3*d+t-1] += SpinP_switch ? factor*(up*u+down*v) : factor*up*u;
+            tensor[3*d+t-1] += SpinP_switch ? factor*(pop.up*u+pop.down*v) : factor*pop.up*u;
           }
         }
       }
@@ -470,6 +471,10 @@ static void endpoints(void *context, int remote)
     double *tensor = task.stress ? (serial ? task.serial_stress : task.stress[range.id]) : NULL;
     if (first<=last){
       ProjectorWork w = workspace(task);
+      if (task.centers && !remote){
+        w.neutral.density = task.density.real;
+        w.neutral.centers = task.centers+range.id*((size_t)Matomnum+1);
+      }
       for (int a=first; a<=last; a++){
         double begin, force[3] = {0.0};
         dtime(&begin);
@@ -648,7 +653,7 @@ void Finish_Spin_Projector(ProjectorMatrix matrix, int rank, int size,
    thread sums. Publish each partial force once, outside the pair loop. */
 static void center_terms(ProjectorTask task, int a, double (*sums)[3])
 {
-  int g = M2G[a], full = task.spinor || Solver==5 || Solver==8 || Solver==11;
+  int g = M2G[a], full = task.full;
   size_t n = (size_t)FNAN[g]+1;
   if (n>SIZE_MAX/(n+1)) abort();
   size_t limit = full ? n*n : n*(n+1)/2;
@@ -657,6 +662,7 @@ static void center_terms(ProjectorTask task, int a, double (*sums)[3])
   for (int h=0; h<=FNAN[g]; h++){
     for (int q=full ? 0 : h; q<=FNAN[g]; q++){
       if (RMI1[a][h][q]>=0){
+        if (task.centers && VNA_Reusable(a,h,q)) continue;
         pairs[count][0] = h;
         pairs[count++][1] = q;
       }
@@ -705,25 +711,34 @@ static void derivatives(ProjectorKind kind, ForceDensity density, int forces, do
   if (kind==CORE_PROJECTOR && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]) spinor = 0;
   double local[9] = {0.0};
   double (*sums)[3] = forces ? Force_Buffer(capacity, sizeof(*sums), 0) : NULL;
+  int full = spinor || Solver==5 || Solver==8 || Solver==11;
+  int neutral_force = kind==NEUTRAL_PROJECTOR && forces;
+  /* Only triangular sums can use the same density for both derivatives. */
+  size_t stride = (size_t)Matomnum+1;
+  double (*centers)[3] = neutral_force && !full ? Force_Zeros(capacity*stride, sizeof(*centers)) : NULL;
   ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL,
-                        spinor, local, forces, sums};
-  int profile = kind==NEUTRAL_PROJECTOR && forces;
+                        spinor, local, forces, sums, full, centers};
   double start = OpenMX_StartTimer(0);
   /* Only the force calculation weights the neutral-atom overlaps. */
-  if (kind==NEUTRAL_PROJECTOR && forces) VNA_Prepare();
+  if (neutral_force) VNA_Prepare();
   if (kind==NONLOCAL_PROJECTOR && Cnt_switch){
     for (int s=0; s<=SO_switch; s++)
       for (int d=0; d<4; d++) Cont_Matrix1(DS_NL[s][d], CntDS_NL[s][d]);
   }
-  if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_PREPARE, start, 0);
+  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_PREPARE, start, 0);
 
   MPI_Barrier(mpi_comm_level1);
   start = OpenMX_StartTimer(0);
   exchange_endpoints((ProjectorSource){kind,DS_VNA,DS_NL,0}, rank, size, endpoints, &task);
-  if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_REMOTE, start, 0);
+  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_REMOTE, start, 0);
   start = OpenMX_StartTimer(0);
   endpoints(&task, 0);
-  if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_LOCAL, start, 0);
+  if (centers){
+    for (int t=0; t<capacity; t++)
+      for (int a=1; a<=Matomnum; a++)
+        for (int d=0; d<3; d++) Gxyz[M2G[a]][41+d] += centers[t*stride+a][d];
+  }
+  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_LOCAL, start, 0);
 
   if (tensor){
     Sum_Thread_Stress(task.stress, capacity, 1.0, local);
@@ -741,15 +756,16 @@ static void derivatives(ProjectorKind kind, ForceDensity density, int forces, do
     int g = a<=Matomnum ? M2G[a] : 0;
     start = OpenMX_StartTimer(0);
     exchange_center(kind, g, rank, size, first);
-    if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_EXCHANGE, start, 0);
+    if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_EXCHANGE, start, 0);
     if (!g) continue;
     start = OpenMX_StartTimer(0);
     center_terms(task, a, sums);
-    if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_CENTER, start, 0);
+    if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_CENTER, start, 0);
     dtime(&end);
     time_per_atom[g] += end-begin;
   }
   free(sums);
+  free(centers);
   free(first);
 
   for (int a=1; a<=Matomnum; a++){

@@ -90,12 +90,58 @@ static inline void add_term(VNAGradient work, int i, int j, int axis, double ter
   }
 }
 
+/* Both endpoint visits must recover the same periodic images of the
+   triangle. Leave incomplete and cross-rank pairs in the center loop. */
+static int endpoint_matches(int c, int h, int q)
+{
+  int a = F_G2M[natn[M2G[c]][h]];
+  int k = RMI1[c][h][0], p = RMI1[c][h][q];
+  return a>0 && a<=Matomnum && k>0 && p>0 &&
+         RMI1[a][k][0]==h && RMI1[a][k][p]==q && RMI1[a][p][k]==RMI1[c][q][0];
+}
+
+int VNA_Reusable(int center, int h, int q)
+{
+  return h>0 && q>0 && h!=q && endpoint_matches(center,h,q) && endpoint_matches(center,q,h);
+}
+
+typedef struct {
+  double *force;
+  int atom, pair, transpose;
+  double damping, factor;
+} CenterTerm;
+
+/* The center loop uses the density block in neighbor order, even for
+   the derivative evaluated from the opposite end of the bond. */
+static CenterTerm center_term(VNAGradient work, int a, int q, int k, double cutoff)
+{
+  CenterTerm term = {0};
+  int c = F_G2M[natn[M2G[a]][k]];
+  if (c<1 || c>Matomnum) return term;
+  int h = RMI1[a][k][0], j = RMI1[a][k][q];
+  if (!VNA_Reusable(c,h,j)) return term;
+  term.transpose = h>j;
+  if (term.transpose){
+    int tmp = h;
+    h = j;
+    j = tmp;
+  }
+  int left = natn[M2G[c]][h];
+  term.force = work.centers[c];
+  term.atom = F_G2M[left];
+  term.pair = RMI1[c][h][j];
+  term.damping = dampingF(cutoff, Dis[left][term.pair]);
+  term.factor = Pair_Multiplicity(h,j,0);
+  return term;
+}
+
 OPENMX_AVX2
 static void project(VNAGradient work, int a, int ah, int b, int bh,
                     int rows, int cols, int center, int transpose,
-                    double ***stress, const double *distance)
+                    double ***stress, const double *distance, CenterTerm term)
 {
   Type_DS_VNA **values = DS_VNA[0][b][bh];
+  double reaction[3] = {0.0};
   for (int first=0; first<cols; first+=VNA_PANEL){
     int width = VNA_Pack(work.panel, values+first, cols-first, work.count);
 
@@ -120,9 +166,17 @@ static void project(VNAGradient work, int a, int ah, int b, int bh,
         int n = transpose ? i : first+j;
         for (int d=0; d<3; d++)
           add_term(work, m, n, d, center ? -sum[d][j] : sum[d][j], stress, distance);
+        if (term.force){
+          double weight = Projector_Population(work.density, term.atom, term.pair,
+                                               term.transpose ? n : m, term.transpose ? m : n,
+                                               term.factor).weight;
+          for (int d=0; d<3; d++) reaction[d] -= weight*(term.damping*sum[d][j]);
+        }
       }
     }
   }
+  if (term.force)
+    for (int d=0; d<3; d++) term.force[d] += reaction[d];
 }
 
 void VNA_Gradient(VNAGradient work, int center, int atom, int h, int q, double ***stress)
@@ -155,7 +209,10 @@ void VNA_Gradient(VNAGradient work, int center, int atom, int h, int q, double *
       }
       else {
         int overlap = RMI1[atom][q][k];
-        if (overlap>=0) project(work, atom, k, b, overlap, rows, cols, 0, 0, stress, distance);
+        if (overlap<0) continue;
+        CenterTerm term = {0};
+        if (work.centers && k && k!=q) term = center_term(work,atom,q,k,cutoff);
+        project(work, atom, k, b, overlap, rows, cols, 0, 0, stress, distance, term);
       }
     }
   }
@@ -172,13 +229,13 @@ void VNA_Gradient(VNAGradient work, int center, int atom, int h, int q, double *
     int b = F_G2M[right];
     int overlap = b<=Matomnum ? RMI1[atom][q][0] : RMI1[atom][0][q];
     project(work, b<=Matomnum ? b : Matomnum+1, overlap, atom, 0,
-            cols, rows, 1, 1, NULL, NULL);
+            cols, rows, 1, 1, NULL, NULL, (CenterTerm){0});
   }
   else {
     int slot = Matomnum+1;
     int u = RMI1[atom][0][h], v = RMI1[atom][0][q];
-    project(work, slot, u, slot, v, rows, cols, 1, 0, NULL, NULL);
-    if (q) project(work, slot, v, slot, u, cols, rows, 1, 1, NULL, NULL);
+    project(work, slot, u, slot, v, rows, cols, 1, 0, NULL, NULL, (CenterTerm){0});
+    if (q) project(work, slot, v, slot, u, cols, rows, 1, 1, NULL, NULL, (CenterTerm){0});
   }
 
   /* Retain the original two factors of radial damping for the tensor. */

@@ -11,8 +11,23 @@ typedef struct {
   double ***axis, ***stress;
   int count;
   VNAPanel *panel;
+  double *****density;
+  double (*centers)[3];
 } VNAGradient;
 
+typedef struct {
+  double up, down, weight;
+} ProjectorPopulation;
+
+static inline ProjectorPopulation Projector_Population(double *****density, int a, int pair,
+                                                       int i, int j, double factor)
+{
+  double up = density[0][a][pair][i][j];
+  double down = SpinP_switch ? density[1][a][pair][i][j] : 0.0;
+  return (ProjectorPopulation){up,down,factor*(up+down)};
+}
+
+int VNA_Reusable(int center, int h, int q);
 int VNA_Projectors(void);
 VNAGradient VNA_Workspace(int tensor);
 void VNA_Release(VNAGradient work);
