@@ -37,64 +37,71 @@ td { white-space: nowrap; }
 <line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
 <text x="66.00" y="293.00" text-anchor="middle">1</text>
 <text x="57.00" y="277.00" text-anchor="end">1</text>
-<line x1="104.53" y1="272.00" x2="104.53" y2="276.00" stroke="black" />
-<line x1="62.00" y1="233.47" x2="66.00" y2="233.47" stroke="black" />
-<text x="104.53" y="293.00" text-anchor="middle">2</text>
-<text x="57.00" y="238.47" text-anchor="end">2</text>
-<line x1="155.47" y1="272.00" x2="155.47" y2="276.00" stroke="black" />
-<line x1="62.00" y1="182.53" x2="66.00" y2="182.53" stroke="black" />
-<text x="155.47" y="293.00" text-anchor="middle">5</text>
-<text x="57.00" y="187.53" text-anchor="end">5</text>
-<line x1="194.00" y1="272.00" x2="194.00" y2="276.00" stroke="black" />
-<line x1="62.00" y1="144.00" x2="66.00" y2="144.00" stroke="black" />
-<text x="194.00" y="293.00" text-anchor="middle">10</text>
-<text x="57.00" y="149.00" text-anchor="end">10</text>
-<line x1="232.53" y1="272.00" x2="232.53" y2="276.00" stroke="black" />
-<line x1="62.00" y1="105.47" x2="66.00" y2="105.47" stroke="black" />
-<text x="232.53" y="293.00" text-anchor="middle">20</text>
-<text x="57.00" y="110.47" text-anchor="end">20</text>
-<line x1="283.47" y1="272.00" x2="283.47" y2="276.00" stroke="black" />
-<line x1="62.00" y1="54.53" x2="66.00" y2="54.53" stroke="black" />
-<text x="283.47" y="293.00" text-anchor="middle">50</text>
-<text x="57.00" y="59.53" text-anchor="end">50</text>
-<line x1="322.00" y1="272.00" x2="322.00" y2="276.00" stroke="black" />
-<line x1="62.00" y1="16.00" x2="66.00" y2="16.00" stroke="black" />
-<text x="322.00" y="293.00" text-anchor="middle">100</text>
-<text x="57.00" y="21.00" text-anchor="end">100</text>
+<line x1="96.83" y1="272.00" x2="96.83" y2="276.00" stroke="black" />
+<line x1="62.00" y1="241.17" x2="66.00" y2="241.17" stroke="black" />
+<text x="96.83" y="293.00" text-anchor="middle">2</text>
+<text x="57.00" y="246.17" text-anchor="end">2</text>
+<line x1="137.57" y1="272.00" x2="137.57" y2="276.00" stroke="black" />
+<line x1="62.00" y1="200.43" x2="66.00" y2="200.43" stroke="black" />
+<text x="137.57" y="293.00" text-anchor="middle">5</text>
+<text x="57.00" y="205.43" text-anchor="end">5</text>
+<line x1="168.40" y1="272.00" x2="168.40" y2="276.00" stroke="black" />
+<line x1="62.00" y1="169.60" x2="66.00" y2="169.60" stroke="black" />
+<text x="168.40" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="174.60" text-anchor="end">10</text>
+<line x1="199.23" y1="272.00" x2="199.23" y2="276.00" stroke="black" />
+<line x1="62.00" y1="138.77" x2="66.00" y2="138.77" stroke="black" />
+<text x="199.23" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="143.77" text-anchor="end">20</text>
+<line x1="239.97" y1="272.00" x2="239.97" y2="276.00" stroke="black" />
+<line x1="62.00" y1="98.03" x2="66.00" y2="98.03" stroke="black" />
+<text x="239.97" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="103.03" text-anchor="end">50</text>
+<line x1="270.80" y1="272.00" x2="270.80" y2="276.00" stroke="black" />
+<line x1="62.00" y1="67.20" x2="66.00" y2="67.20" stroke="black" />
+<text x="270.80" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="72.20" text-anchor="end">100</text>
+<line x1="301.63" y1="272.00" x2="301.63" y2="276.00" stroke="black" />
+<line x1="62.00" y1="36.37" x2="66.00" y2="36.37" stroke="black" />
+<text x="301.63" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="41.37" text-anchor="end">200</text>
 <line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
-<line x1="104.53" y1="272.00" x2="322.00" y2="54.53" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="155.47" y1="272.00" x2="322.00" y2="105.47" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="194.00" y1="272.00" x2="322.00" y2="144.00" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="96.83" y1="272.00" x2="322.00" y2="46.83" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="137.57" y1="272.00" x2="322.00" y2="87.57" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="168.40" y1="272.00" x2="322.00" y2="118.40" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="292.82" y1="80.70" x2="366.00" y2="32.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="292.82" cy="80.70" r="3.5" />
-<text x="373.00" y="37.00" text-anchor="start">C, diamond, 2×2×2 · N=64 · 1 × 8 · 1.895×</text>
-<line x1="243.17" y1="125.03" x2="366.00" y2="64.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="243.17" cy="125.03" r="3.5" />
-<text x="373.00" y="69.00" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 1.722×</text>
-<line x1="245.75" y1="142.97" x2="366.00" y2="96.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="245.75" cy="142.97" r="3.5" />
-<text x="373.00" y="101.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 2.490×</text>
-<line x1="239.85" y1="143.45" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="239.85" cy="143.45" r="3.5" />
-<text x="373.00" y="133.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.259×</text>
-<line x1="241.15" y1="148.06" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="241.15" cy="148.06" r="3.5" />
-<text x="373.00" y="165.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.512×</text>
-<line x1="204.74" y1="159.61" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="204.74" cy="159.61" r="3.5" />
-<text x="373.00" y="197.00" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 1.606×</text>
-<line x1="174.85" y1="186.84" x2="366.00" y2="224.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="174.85" cy="186.84" r="3.5" />
-<text x="373.00" y="229.00" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.531×</text>
-<line x1="151.13" y1="203.19" x2="366.00" y2="256.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="151.13" cy="203.19" r="3.5" />
-<text x="373.00" y="261.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.341×</text>
+<line x1="311.13" y1="77.46" x2="366.00" y2="30.22" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="311.13" cy="77.46" r="3.5" />
+<text x="373.00" y="35.22" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 3.119×</text>
+<line x1="247.46" y1="118.96" x2="366.00" y2="58.67" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="247.46" cy="118.96" r="3.5" />
+<text x="373.00" y="63.67" text-anchor="start">C, diamond, 2×2×2 · N=64 · 1 × 8 · 1.895×</text>
+<line x1="207.74" y1="154.42" x2="366.00" y2="87.11" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="207.74" cy="154.42" r="3.5" />
+<text x="373.00" y="92.11" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 1.722×</text>
+<line x1="209.80" y1="168.78" x2="366.00" y2="115.56" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="209.80" cy="168.78" r="3.5" />
+<text x="373.00" y="120.56" text-anchor="start">C, diamond · N=2 · 1 × 4 · 2.490×</text>
+<line x1="205.08" y1="169.16" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="205.08" cy="169.16" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.259×</text>
+<line x1="206.12" y1="172.85" x2="366.00" y2="172.44" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="206.12" cy="172.85" r="3.5" />
+<text x="373.00" y="177.44" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.512×</text>
+<line x1="176.99" y1="182.08" x2="366.00" y2="200.89" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="176.99" cy="182.08" r="3.5" />
+<text x="373.00" y="205.89" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 1.606×</text>
+<line x1="153.08" y1="203.87" x2="366.00" y2="229.33" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="153.08" cy="203.87" r="3.5" />
+<text x="373.00" y="234.33" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.531×</text>
+<line x1="134.10" y1="216.96" x2="366.00" y2="257.78" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="134.10" cy="216.96" r="3.5" />
+<text x="373.00" y="262.78" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.341×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
-<text x="327.00" y="59.53" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
-<text x="327.00" y="110.47" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
-<text x="327.00" y="149.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+<text x="327.00" y="51.83" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="92.57" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="123.40" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
 </svg>
 {:/nomarkdown}
 
@@ -110,6 +117,18 @@ td { white-space: nowrap; }
 | Cdia | 25.367 | 10.186 | 2.490× | 622.98 | 616.49 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
 | GaAs · SOC | 22.815 | 10.099 | 2.259× | 944.71 | 943.17 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.1e-11 | 3e-12 | Pass |
 | BCC Fe | 23.354 | 9.296 | 2.512× | 895.17 | 895.65 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 2e-12 | 1e-12 | Pass |
+
+</div>
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [16b2bba](https://github.com/cohsh/OpenMX-GitHub/commit/16b2bbaae5e0aa9bd59b9c0db9e0fee6365c076a) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-8368e2218170.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 247.645 | 79.398 | 3.119× | 1342.59 | 1351.14 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 3.79e-08 | 3.21e-09 | Pass |
 
 </div>
 
