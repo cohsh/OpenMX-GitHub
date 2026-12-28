@@ -1,6 +1,7 @@
 #ifndef OPENMX_BAND_SOLVER_H
 #define OPENMX_BAND_SOLVER_H
 
+#include <math.h>
 #include <stddef.h>
 
 /* Include after openmx_common.h. The caller owns the parent communicator. */
@@ -63,6 +64,33 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
 int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
                     int *owners, int *first, int *local);
 double band_window(double energy);
+
+/* Packed density matrices follow global atom order on every rank.
+   Start with a zero-initialized block and include each on-site pair. */
+typedef struct {
+  int atom, h, other, rows, cols;
+  size_t start;
+} BandDensityBlock;
+
+static inline int band_next_density_block(BandDensityBlock *block)
+{
+  block->start += (size_t)block->rows*block->cols;
+  if (!block->atom || ++block->h>FNAN[block->atom]){
+    if (++block->atom>atomnum) return 0;
+    block->h = 0;
+    block->rows = Spe_Total_CNO[WhatSpecies[block->atom]];
+  }
+  block->other = natn[block->atom][block->h];
+  block->cols = Spe_Total_CNO[WhatSpecies[block->other]];
+  return 1;
+}
+
+static inline dcomplex band_density_phase(int atom, int h, double k1, double k2, double k3)
+{
+  int cell = ncn[atom][h];
+  double angle = 2.0*PI*(k1*atv_ijk[cell][1]+k2*atv_ijk[cell][2]+k3*atv_ijk[cell][3]);
+  return (dcomplex){cos(angle), sin(angle)};
+}
 
 int band_mesh(enum BandSpin spin, int ni, int nj, int nk, int ***map,
               int *weights, double **axis, double *sum);

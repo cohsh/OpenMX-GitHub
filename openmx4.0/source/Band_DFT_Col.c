@@ -24,26 +24,103 @@
 
 #define  measure_time  0
 
-void Calculate_ParDM_AK1( int myworld1, int myworld2, int numprocs0,
-			  int myid0, int myid1, int myid2, int size_H1,
-			  int spin, int kloop, double ChemP, 
-			  int *T_k_op, 
-			  double *T_KGrids1, double *T_KGrids2, double *T_KGrids3, 
-			  double *H1, int *is2, int *ie2, int *MP,
-			  double ***EIGEN, dcomplex **EVec1, double *CDM1,
-			  double **ReEVec0, double **ImEVec0, 
-			  double **ReEVec1, double **ImEVec1,
-			  MPI_Comm *MPI_CommWD1, int *Comm_World_StartID1 );
+/* CWF molecular orbitals use the unweighted eigenvectors and the same
+   inversion weights as the occupation search. A distributed state block
+   is packed by column, whereas a complete local matrix has stride n. */
+typedef struct {
+  int count;
+  double *values, *window;
+  const int *offset;
+} PartialDensity;
 
-void Calculate_ParDM_NonAK1(int spin, int kloop, int MaxN, int *MP,
-			    int *T_k_op, 
-			    double *T_KGrids1, double *T_KGrids2, double *T_KGrids3, 
-		  	    double ***EIGEN, dcomplex **EVec1, double *ParDM1,
-			    double **ReEVec0, double **ImEVec0, 
-			    double **ReEVec1, double **ImEVec1);
+static void add_partial_density(PartialDensity partial, int slot, int first, int last,
+                                int stride, double k1, double k2, double k3, double weight,
+                                const double *energy, const dcomplex *vectors)
+{
+  /* A single rank processes both spins consecutively. Each spin starts
+     a new sum at its first local k point, including on empty state ranks. */
+  if (slot==0) memset(partial.values, 0, (size_t)partial.count*sizeof(double));
+  if (last<first) return;
+  for (int k=first; k<=last; k++) partial.window[k] = band_window(energy[k]);
 
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    dcomplex phase = band_density_phase(pair.atom, pair.h, k1, k2, k3);
+    size_t p = pair.start;
+    for (int i=0; i<pair.rows; i++){
+      const dcomplex *left = vectors+(size_t)(partial.offset[pair.atom]+i-1)*stride;
+      for (int j=0; j<pair.cols; j++, p++){
+        const dcomplex *right = vectors+(size_t)(partial.offset[pair.other]+j-1)*stride;
+        double re = 0.0, im = 0.0;
+        for (int k=first; k<=last; k++){
+          dcomplex x = left[k-first], y = right[k-first];
+          re += (x.r*y.r+x.i*y.i)*partial.window[k];
+          im += (x.r*y.i-x.i*y.r)*partial.window[k];
+        }
+        partial.values[p] += weight*(phase.r*re-phase.i*im);
+      }
+    }
+  }
+}
 
+typedef struct {
+  int rank, size;
+  MPI_Comm group;
+  const int *roots;
+} DensityGroup;
 
+typedef struct {
+  double *****matrix;
+  double *values, *scratch;
+} DensityChannel;
+
+static void store_density(int spin, int rank, const DensityChannel *channels, int count,
+                          int remote)
+{
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    if (G2ID[pair.atom]!=rank) continue;
+    int local = F_G2M[pair.atom];
+    for (int c=0; c<count; c++){
+      double **block = channels[c].matrix[spin][local][pair.h];
+      const double *values = remote ? channels[c].scratch : channels[c].values;
+      for (int i=0; i<pair.rows; i++)
+        memcpy(block[i], values+pair.start+(size_t)i*pair.cols, (size_t)pair.cols*sizeof(double));
+    }
+  }
+}
+
+/* Reduce each packed channel in place. Only split spin groups exchange
+   matrices, using the same global atom order on both roots. */
+static void finish_density(DensityGroup group, int spin, const DensityChannel *channels,
+                           int count, double *timing)
+{
+  double start, reduced, stored, end;
+  if (measure_time && timing) dtime(&start);
+  for (int c=0; c<count; c++)
+    MPI_Allreduce(MPI_IN_PLACE, channels[c].values, group.size, MPI_DOUBLE, MPI_SUM, group.group);
+  if (measure_time && timing) dtime(&reduced);
+  store_density(spin, group.rank, channels, count, 0);
+  if (measure_time && timing) dtime(&stored);
+
+  if (group.roots){
+    int peer = group.roots[1-spin];
+    for (int c=0; c<count; c++){
+      if (group.rank==group.roots[spin])
+        MPI_Sendrecv(channels[c].values, group.size, MPI_DOUBLE, peer, 999,
+                     channels[c].scratch, group.size, MPI_DOUBLE, peer, 999,
+                     mpi_comm_level1, MPI_STATUS_IGNORE);
+      MPI_Bcast(channels[c].scratch, group.size, MPI_DOUBLE, 0, group.group);
+    }
+    store_density(1-spin, group.rank, channels, count, 1);
+  }
+  if (measure_time && timing){
+    dtime(&end);
+    timing[0] += reduced-start;
+    timing[1] += stored-reduced;
+    timing[2] += end-stored;
+  }
+}
 
 /* Matrix values and their sparse traversal order for one spin channel. */
 typedef struct {
@@ -194,23 +271,17 @@ double Band_DFT_Col(struct BandCache *cache,
   int Rn,size_H1;
   int numprocs0,myid0;
   int ID;
-  int myid1;
   int numprocs2,myid2;
-
-  int tag=999,IDS,IDR;
-  MPI_Status stat;
-  MPI_Request request;
 
   double time1,time2,time3;
   double time4,time5,time6;
   double time7,time8,time9;
   double time10,time11,time12;
-  double time81,time82,time83;
-  double time84,time85;
+  double time81,time82;
+  double density_time[3] = {0};
   double time51,time11A,time11B;
 
   double *TmpEIGEN,**ReEVec0,**ImEVec0,**ReEVec1,**ImEVec1;
-  double *ParDM1;
 
   /* for time */
   dtime(&TStime);
@@ -229,9 +300,6 @@ double Band_DFT_Col(struct BandCache *cache,
   time12 = 0.0;
   time81 = 0.0;
   time82 = 0.0;
-  time83 = 0.0;
-  time84 = 0.0;
-  time85 = 0.0;
   time51 = time11A = time11B = 0.0;
 
   /* MPI */
@@ -244,7 +312,6 @@ double Band_DFT_Col(struct BandCache *cache,
        for pallalel calculations in myworld1
   ***********************************************/
 
-  MPI_Comm_rank(MPI_CommWD1[myworld1],&myid1);
   MPI_Comm group = MPI_CommWD2[myworld2];
   MPI_Comm_size(group, &numprocs2);
   MPI_Comm_rank(group, &myid2);
@@ -298,12 +365,6 @@ double Band_DFT_Col(struct BandCache *cache,
   ImEVec1 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
   for (i=0; i<List_YOUSO[7]; i++){
     ImEVec1[i] = (double*)malloc(sizeof(double)*(MaxN+1));
-  }
-
-  if (ParDM_flag==1){
-    size_H1 = Get_OneD_HS_Col(0, CntOLP, S1, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
-    ParDM1 = (double*)malloc(sizeof(double)*size_H1);
-    for (i=0; i<size_H1; i++){ ParDM1[i] = 0.0; }
   }
 
   double *axes[] = {T_KGrids1, T_KGrids2, T_KGrids3};
@@ -680,32 +741,26 @@ diagonalize1:
 
   if (measure_time) dtime(&Stime);
 
+  /* Reuse the energy scratch for the window and, when the rank owns
+     a single point, the density buffer before occupation weighting. */
+  PartialDensity partial = {size_H1, CDM1, TmpEIGEN, MP};
+  if (ParDM_flag==1 && all_knum!=1){
+    partial.values = malloc((size_t)size_H1*sizeof(double));
+    if (!partial.values){
+      fprintf(stderr, "Cannot allocate the CWF partial density matrix.\n");
+      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+      exit(EXIT_FAILURE);
+    }
+  }
+
+  const DensityGroup density = {myid0, size_H1, MPI_CommWD1[myworld1],
+                                gather_both ? Comm_World_StartID1 : NULL};
+  const DensityChannel matrices[] = {{CDM, CDM1, H1}, {EDM, EDM1, S1}};
+  const DensityChannel cwf = {ParDM, partial.values, H1};
+
   if (all_knum==1){
 
     if (measure_time) dtime(&Stime0);
-
-    /* calculation of ParDM used for CWF */
-
-    if (ParDM_flag==1){
-
-      spin = myworld1;    
-      kloop = S_knum;
-      Calculate_ParDM_AK1( myworld1, myworld2, numprocs0, 
-			   myid0, myid1, myid2, size_H1, spin, kloop, 
-			   ChemP, T_k_op, T_KGrids1, T_KGrids2, T_KGrids3, 
-			   H1, is2, ie2, MP, EIGEN, EVec1, CDM1, 
-			   ReEVec0, ImEVec0, ReEVec1, ImEVec1, MPI_CommWD1, 
-			   Comm_World_StartID1 );
-    }
-
-    /* initialize CDM1 and EDM1 */
-
-    for (i=0; i<size_H1; i++){
-      CDM1[i] = 0.0;
-      EDM1[i] = 0.0;
-    }
-
-    /* calculate CDM and EDM */
 
     spin = myworld1;
     kloop = S_knum;
@@ -723,6 +778,17 @@ diagonalize1:
     po = 0;
     kmin = is2[myid2];
     kmax = ie2[myid2];
+
+    if (ParDM_flag==1){
+      add_partial_density(partial, 0, kmin, kmax, kmax-kmin+1, k1, k2, k3, kw,
+                          EIGEN[spin][kloop], EVec1[spin]);
+      finish_density(density, spin, &cwf, 1, NULL);
+    }
+
+    for (i=0; i<size_H1; i++){
+      CDM1[i] = 0.0;
+      EDM1[i] = 0.0;
+    }
 
     for (k=is2[myid2]; k<=ie2[myid2]; k++){
 
@@ -854,155 +920,9 @@ diagonalize1:
     if (measure_time){
       dtime(&Etime0);
       time82 += Etime0 - Stime0;
-      dtime(&Stime0);
-     }
-
-    /* sum of CDM1 and EDM1 by Allreduce in MPI */
-
-    MPI_Allreduce(CDM1, H1, size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-    for (i=0; i<size_H1; i++) CDM1[i] = H1[i];
-
-    MPI_Allreduce(EDM1, H1, size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-    for (i=0; i<size_H1; i++) EDM1[i] = H1[i];
-
-    if (measure_time){
-      dtime(&Etime0);
-      time83 += Etime0 - Stime0;
-      dtime(&Stime0);
     }
 
-    /* store DM1 to a proper place in CDM and EDM */
-
-    p = 0;
-    for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-      MA_AN = F_G2M[GA_AN];
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      Anum = MP[GA_AN];
-      ID = G2ID[GA_AN];
-
-      for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-	GB_AN = natn[GA_AN][LB_AN];
-	wanB = WhatSpecies[GB_AN];
-	tnoB = Spe_Total_CNO[wanB];
-	Bnum = MP[GB_AN];
-
-	if (myid0==ID){
-         
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-              CDM[spin][MA_AN][LB_AN][i][j] = CDM1[p];
-              EDM[spin][MA_AN][LB_AN][i][j] = EDM1[p];
-
-	      /* increment of p */
-	      p++;  
-	    }
-	  }
-	}
-	else{
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      /* increment of p */
-	      p++;  
-	    }
-	  }
-	}
-
-      } /* LB_AN */
-    } /* GA_AN */
-
-    if (measure_time){
-      dtime(&Etime0);
-      time84 += Etime0 - Stime0;
-      dtime(&Stime0);
-    }
-
-    /* if necessary, MPI communication of CDM and EDM */
-
-    if (1<numprocs0 && SpinP_switch==1){
-
-      /* set spin */
-
-      if (myworld1==0){
-	spin = 1;
-      }
-      else{
-	spin = 0;
-      } 
-
-      /* communicate CDM1 and EDM1 */
-
-      for (i=0; i<=1; i++){
-    
-	IDS = Comm_World_StartID1[i%2];
-	IDR = Comm_World_StartID1[(i+1)%2];
-
-	if (myid0==IDS){
-	  MPI_Isend(&CDM1[0], size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-	}
-
-	if (myid0==IDR){
-	  MPI_Recv(&H1[0], size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Wait(&request,&stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Isend(&EDM1[0], size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-	}
-
-	if (myid0==IDR){
-	  MPI_Recv(&S1[0], size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Wait(&request,&stat);
-	}
-      }
-
-      MPI_Bcast(&H1[0], size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-      MPI_Bcast(&S1[0], size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-
-      /* put CDM1 and EDM1 into CDM and EDM */
-
-      k = 0;
-      for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-	MA_AN = F_G2M[GA_AN]; 
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-
-	for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	  GB_AN = natn[GA_AN][LB_AN];
-	  wanB = WhatSpecies[GB_AN];
-	  tnoB = Spe_Total_CNO[wanB];
-
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-	      if (1<=MA_AN && MA_AN<=Matomnum){   
-		CDM[spin][MA_AN][LB_AN][i][j] = H1[k];
-                EDM[spin][MA_AN][LB_AN][i][j] = S1[k];
-	      }
-
-	      k++;
-
-	    }
-	  }
-	}
-      }
-    }
-
-    if (measure_time){
-      dtime(&Etime0);
-      time85 += Etime0 - Stime0;
-    }
-
+    finish_density(density, spin, matrices, 2, density_time);
   } /* if (all_knum==1) */
 
 
@@ -1093,13 +1013,6 @@ diagonalize1:
 
       if (measure_time) dtime(&Stime);
 
-      /* calculation of ParDM used for CWF */
-
-      if (ParDM_flag==1){
-	Calculate_ParDM_NonAK1(spin,kloop,MaxN,MP,T_k_op,T_KGrids1,T_KGrids2,T_KGrids3,
-                               EIGEN,EVec1,ParDM1,ReEVec0,ImEVec0,ReEVec1,ImEVec1);
-      }
-
       /* weight of k-point */ 
 
       kw = (double)T_k_op[kloop];
@@ -1107,6 +1020,9 @@ diagonalize1:
       po = 0;
       kmin = 1;
       kmax = MaxN;
+      if (ParDM_flag==1)
+        add_partial_density(partial, kloop0, kmin, kmax, n, k1, k2, k3, kw,
+                            EIGEN[spin][kloop], EVec1[spin]);
 
       if (measure_time) dtime(&Stime1);
 
@@ -1253,50 +1169,9 @@ diagonalize1:
 
     if (measure_time) dtime(&Stime);
 
-    MPI_Allreduce(&CDM1[0], &H1[0], size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-    MPI_Allreduce(&EDM1[0], &S1[0], size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-    if (ParDM_flag==1){
-      MPI_Allreduce(MPI_IN_PLACE, ParDM1, size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-    }
-
-    /* CDM and EDM */
-
-    k = 0;
-    for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-      MA_AN = F_G2M[GA_AN]; 
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      ID = G2ID[GA_AN];
-
-      for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	GB_AN = natn[GA_AN][LB_AN];
-	wanB = WhatSpecies[GB_AN];
-	tnoB = Spe_Total_CNO[wanB];
-
-	if (myid0==ID){
-
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      CDM[spin][MA_AN][LB_AN][i][j] = H1[k];
-              EDM[spin][MA_AN][LB_AN][i][j] = S1[k];
-              if (ParDM_flag==1) ParDM[spin][MA_AN][LB_AN][i][j] = ParDM1[k];
-
-	      k++;
-	    }
-	  }
-	}
-
-	else{
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      k++;
-	    }
-	  }
-	}
-      }
-    }
+    if (ParDM_flag==1)
+      finish_density(density, spin, &cwf, 1, NULL);
+    finish_density(density, spin, matrices, 2, NULL);
 
     if (measure_time){
       dtime(&Etime);
@@ -1306,150 +1181,6 @@ diagonalize1:
     if (SpinP_switch==1 && numprocs0==1 && spin==0){
       spin++;  
       goto diagonalize2; 
-    }
-
-    /* if necessary, MPI communication of CDM and EDM */
-
-    if (1<numprocs0 && SpinP_switch==1){
-
-      /* set spin */
-
-      if (myworld1==0){
-	spin = 1;
-      }
-      else{
-	spin = 0;
-      } 
-
-      /* communicate CDM1 and EDM1 */
-
-      for (i=0; i<=1; i++){
-    
-	IDS = Comm_World_StartID1[i%2];
-	IDR = Comm_World_StartID1[(i+1)%2];
-
-	if (myid0==IDS){
-	  MPI_Isend(&H1[0], size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-	}
-
-	if (myid0==IDR){
-	  MPI_Recv(&CDM1[0], size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Wait(&request,&stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Isend(&S1[0], size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-	}
-
-	if (myid0==IDR){
-	  MPI_Recv(&EDM1[0], size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Wait(&request,&stat);
-	}
-      }
-
-      MPI_Bcast(&CDM1[0], size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-      MPI_Bcast(&EDM1[0], size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-
-      /* put CDM1 and EDM1 into CDM and EDM */
-
-      k = 0;
-      for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-	MA_AN = F_G2M[GA_AN]; 
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-
-	for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	  GB_AN = natn[GA_AN][LB_AN];
-	  wanB = WhatSpecies[GB_AN];
-	  tnoB = Spe_Total_CNO[wanB];
-
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-	      if (1<=MA_AN && MA_AN<=Matomnum){   
-		CDM[spin][MA_AN][LB_AN][i][j] = CDM1[k];
-                EDM[spin][MA_AN][LB_AN][i][j] = EDM1[k];
-	      }
-
-	      k++;
-
-	    }
-	  }
-	}
-      }
-    }
-
-    /* In case of ParDM */
-
-    if (1<numprocs0 && SpinP_switch==1 && ParDM_flag==1){
-
-      /* set spin */
-
-      if (myworld1==0){
-	spin = 1;
-      }
-      else{
-	spin = 0;
-      } 
-
-      /* communicate CDM1 and EDM1 */
-
-      for (i=0; i<=1; i++){
-    
-	IDS = Comm_World_StartID1[i%2];
-	IDR = Comm_World_StartID1[(i+1)%2];
-
-	if (myid0==IDS){
-	  MPI_Isend(ParDM1, size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-	}
-
-	if (myid0==IDR){
-	  MPI_Recv(H1, size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-	}
-
-	if (myid0==IDS){
-	  MPI_Wait(&request,&stat);
-	}
-      }
-
-      MPI_Bcast(H1, size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-
-      /* put H1 into ParDM */
-
-      k = 0;
-      for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-	MA_AN = F_G2M[GA_AN]; 
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-
-	for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	  GB_AN = natn[GA_AN][LB_AN];
-	  wanB = WhatSpecies[GB_AN];
-	  tnoB = Spe_Total_CNO[wanB];
-
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-	      if (1<=MA_AN && MA_AN<=Matomnum){   
-		ParDM[spin][MA_AN][LB_AN][i][j] = H1[k];
-	      }
-
-	      k++;
-
-	    }
-	  }
-	}
-      }
     }
 
   } /* if (all_knum!=1) */
@@ -1492,49 +1223,6 @@ diagonalize1:
       }
     }
   }
-
-  /*
-  if (ParDM_flag==1){
-
-    if (myid0==0){
-   
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (MA_AN=1; MA_AN<=Matomnum; MA_AN++){
-	GA_AN = M2G[MA_AN];    
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	Anum = MP[GA_AN];
-	for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-	  GB_AN = natn[GA_AN][LB_AN];
-	  wanB = WhatSpecies[GB_AN];
-	  tnoB = Spe_Total_CNO[wanB];
-	  Bnum = MP[GB_AN];
-
-          printf("\nCDM spin=%2d GA_AN=%2d LB_AN=%2d\n",spin,GA_AN,LB_AN);
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      printf("%6.3f ",CDM[spin][MA_AN][LB_AN][i][j]);
-	    }
-            printf("\n");
-	  }
-
-          printf("ParDM spin=%2d GA_AN=%2d LB_AN=%2d\n",spin,GA_AN,LB_AN);
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-	      printf("%6.3f ",ParDM[spin][MA_AN][LB_AN][i][j]);
-	    }
-            printf("\n");
-	  }
-
-	}
-      }
-    }
-    }
-
-    MPI_Finalize();
-    exit(0);
-  }
-  */
 
   /****************************************************
                        bond-energies
@@ -1669,9 +1357,7 @@ diagonalize1:
   }
   free(ImEVec1);
 
-  if (ParDM_flag==1){
-    free(ParDM1);
-  }
+  if (partial.values!=CDM1) free(partial.values);
 
   /* for PrintMemory and allocation */
   firsttime=0;
@@ -1689,9 +1375,9 @@ diagonalize1:
     printf("myid0=%2d time8 =%9.4f\n",myid0,time8);fflush(stdout);
     printf("myid0=%2d time81=%9.4f\n",myid0,time81);fflush(stdout);
     printf("myid0=%2d time82=%9.4f\n",myid0,time82);fflush(stdout);
-    printf("myid0=%2d time83=%9.4f\n",myid0,time83);fflush(stdout);
-    printf("myid0=%2d time84=%9.4f\n",myid0,time84);fflush(stdout);
-    printf("myid0=%2d time85=%9.4f\n",myid0,time85);fflush(stdout);
+    printf("myid0=%2d time83=%9.4f\n",myid0,density_time[0]);fflush(stdout);
+    printf("myid0=%2d time84=%9.4f\n",myid0,density_time[1]);fflush(stdout);
+    printf("myid0=%2d time85=%9.4f\n",myid0,density_time[2]);fflush(stdout);
     printf("myid0=%2d time9 =%9.4f\n",myid0,time9);fflush(stdout);
     printf("myid0=%2d time10=%9.4f\n",myid0,time10);fflush(stdout);
     printf("myid0=%2d time11=%9.4f\n",myid0,time11);fflush(stdout);
@@ -1705,381 +1391,4 @@ diagonalize1:
   dtime(&TEtime);
   time0 = TEtime - TStime;
   return time0;
-}
-
-
-
-
-
-void Calculate_ParDM_AK1( int myworld1, int myworld2, int numprocs0,
-			  int myid0, int myid1, int myid2, int size_H1,
-			  int spin, int kloop, double ChemP, 
-			  int *T_k_op, 
-			  double *T_KGrids1, double *T_KGrids2, double *T_KGrids3, 
-			  double *H1, int *is2, int *ie2, int *MP,
-			  double ***EIGEN, dcomplex **EVec1, double *CDM1,
-			  double **ReEVec0, double **ImEVec0, 
-			  double **ReEVec1, double **ImEVec1,
-			  MPI_Comm *MPI_CommWD1, int *Comm_World_StartID1 ) 
-{
-  int n,p,i,j,i1,j1,k,GA_AN,wanA,tnoA,Anum;
-  int LB_AN,GB_AN,Rn,wanB,tnoB,Bnum;  
-  int kmin,kmax,l1,l2,l3,MA_AN,ID;
-  double kw,k1,k2,k3,d1,d2,si,co,x,kRn;
-  double e,b0,b1,e0,e1,ReA,ImA,*windowF;
-  int tag=999,IDS,IDR;
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* find n */
-
-  n = 0;
-  for (i=1; i<=atomnum; i++){
-    wanA  = WhatSpecies[i];
-    n += Spe_Total_CNO[wanA];
-  }
-
-  /* allocation of windowF */
-
-  windowF = (double*)malloc(sizeof(double)*(n+1));
-
-  /* set kmin and kmax */
-
-  kmin = is2[myid2];
-  kmax = ie2[myid2];
-
-  /* initialize CDM1 */
-
-  for (i=0; i<size_H1; i++){ CDM1[i] = 0.0; }
-
-  /* weight of k-point */ 
-
-  kw = (double)T_k_op[kloop];
-
-  for (k=kmin; k<=kmax; k++) windowF[k] = band_window(EIGEN[spin][kloop][k]);
-
-  /* get k1, k2, k3 */
-  
-  k1 = T_KGrids1[kloop];
-  k2 = T_KGrids2[kloop];
-  k3 = T_KGrids3[kloop];
-
-  /* calculation of ParDM */ 
-
-  p = 0;
-  for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    Anum = MP[GA_AN];
-
-    /* store EVec1 to temporary arrays */
-
-    for (i=0; i<tnoA; i++){
-      i1 = (Anum + i - 1)*(ie2[myid2]-is2[myid2]+1) - is2[myid2];
-      for (k=kmin; k<=kmax; k++){
-	ReEVec0[i][k] = EVec1[spin][i1+k].r;
-	ImEVec0[i][k] = EVec1[spin][i1+k].i;
-      }
-    }
-
-    for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-      GB_AN = natn[GA_AN][LB_AN];
-      Rn = ncn[GA_AN][LB_AN];
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-      Bnum = MP[GB_AN];
-
-      l1 = atv_ijk[Rn][1];
-      l2 = atv_ijk[Rn][2];
-      l3 = atv_ijk[Rn][3];
-      kRn = k1*(double)l1 + k2*(double)l2 + k3*(double)l3;
-      si = sin(2.0*PI*kRn);
-      co = cos(2.0*PI*kRn);
-
-      /* store EVec1 to temporary arrays */
-
-      for (j=0; j<tnoB; j++){
-	j1 = (Bnum + j - 1)*(ie2[myid2]-is2[myid2]+1) - is2[myid2];
-	for (k=kmin; k<=kmax; k++){
-	  ReEVec1[j][k] = EVec1[spin][j1+k].r;
-	  ImEVec1[j][k] = EVec1[spin][j1+k].i;
-	}
-      }
-
-      for (i=0; i<tnoA; i++){
-	for (j=0; j<tnoB; j++){
-
-	  /***************************************************************
-           Note that the imagiary part is zero, 
-           since
-
-           at k 
-           A = (co + i si)(Re + i Im) = (co*Re - si*Im) + i (co*Im + si*Re) 
-           at -k
-           B = (co - i si)(Re - i Im) = (co*Re - si*Im) - i (co*Im + si*Re) 
-           Thus, Re(A+B) = 2*(co*Re - si*Im)
-                 Im(A+B) = 0
-	  ***************************************************************/
-
-	  d1 = 0.0;
-	  d2 = 0.0;
-
-	  for (k=kmin; k<=kmax; k++){
-
-	    ReA = ReEVec0[i][k]*ReEVec1[j][k] + ImEVec0[i][k]*ImEVec1[j][k];
-	    ImA = ReEVec0[i][k]*ImEVec1[j][k] - ImEVec0[i][k]*ReEVec1[j][k];
-
-	    d1 += ReA*windowF[k];
-	    d2 += ImA*windowF[k];
-	  }
-
-	  CDM1[p] += kw*(co*d1 - si*d2);
-
-	  /* increment of p */
-	  p++;  
-
-	}
-      }
-    }
-  } /* GA_AN */
-
-  /* sum of CDM1 and EDM1 by Allreduce in MPI */
-
-  MPI_Allreduce(MPI_IN_PLACE, CDM1, size_H1, MPI_DOUBLE, MPI_SUM, MPI_CommWD1[myworld1]);
-
-  /* store DM1 to a proper place in ParDM and EDM */
-
-  p = 0;
-  for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-    MA_AN = F_G2M[GA_AN];
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    Anum = MP[GA_AN];
-    ID = G2ID[GA_AN];
-
-    for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-      GB_AN = natn[GA_AN][LB_AN];
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-      Bnum = MP[GB_AN];
-
-      if (myid0==ID){
-         
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-
-	    ParDM[spin][MA_AN][LB_AN][i][j] = CDM1[p];
-
-	    /* increment of p */
-	    p++;  
-	  }
-	}
-      }
-      else{
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-	    /* increment of p */
-	    p++;  
-	  }
-	}
-      }
-
-    } /* LB_AN */
-  } /* GA_AN */
-
-  /* if necessary, MPI communication of CDM and EDM */
-
-  if (1<numprocs0 && SpinP_switch==1){
-
-    /* set spin */
-
-    if (myworld1==0){
-      spin = 1;
-    }
-    else{
-      spin = 0;
-    } 
-
-    /* communicate CDM1 and EDM1 */
-
-    for (i=0; i<=1; i++){
-    
-      IDS = Comm_World_StartID1[i%2];
-      IDR = Comm_World_StartID1[(i+1)%2];
-
-      if (myid0==IDS){
-	MPI_Isend(&CDM1[0], size_H1, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request);
-      }
-
-      if (myid0==IDR){
-	MPI_Recv(&H1[0], size_H1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &stat);
-      }
-
-      if (myid0==IDS){
-	MPI_Wait(&request,&stat);
-      }
-    }
-
-    MPI_Bcast(&H1[0], size_H1, MPI_DOUBLE, 0, MPI_CommWD1[myworld1]);
-
-    /* put H1 into CDM */
-
-    k = 0;
-    for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-      MA_AN = F_G2M[GA_AN]; 
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-
-      for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	GB_AN = natn[GA_AN][LB_AN];
-	wanB = WhatSpecies[GB_AN];
-	tnoB = Spe_Total_CNO[wanB];
-
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-
-	    if (1<=MA_AN && MA_AN<=Matomnum){   
-	      ParDM[spin][MA_AN][LB_AN][i][j] = H1[k];
-	    }
-
-	    k++;
-
-	  }
-	}
-      }
-    }
-  }
-
-  /* freeing of windowF */
-
-  free(windowF);
-
-}
-
-
-void Calculate_ParDM_NonAK1(int spin, int kloop, int MaxN, int *MP,
-			    int *T_k_op, 
-			    double *T_KGrids1, double *T_KGrids2, double *T_KGrids3, 
-		  	    double ***EIGEN, dcomplex **EVec1, double *ParDM1,
-			    double **ReEVec0, double **ImEVec0, 
-			    double **ReEVec1, double **ImEVec1)
-{
-  int p,i,j,k,GA_AN,wanA,tnoA,wanB,tnoB,Anum,Bnum,GB_AN;
-  int kmin,kmax,l1,l2,l3,Rn,i1,j1,n,LB_AN;
-  double e0,e1,e,b0,b1;
-  double kw,co,si,kRn,d1,d2,*windowF;
-  double ReA,ImA,k1,k2,k3,eig,x;
-
-  /* find n */
-
-  n = 0;
-  for (i=1; i<=atomnum; i++){
-    wanA  = WhatSpecies[i];
-    n += Spe_Total_CNO[wanA];
-  }
-
-  /* allocation of windowF */
-
-  windowF = (double*)malloc(sizeof(double)*(n+1));
-
-  /* set parameters */
- 
-  kw = (double)T_k_op[kloop];
-  kmin = 1;
-  kmax = MaxN;
-  k1 = T_KGrids1[kloop];
-  k2 = T_KGrids2[kloop];
-  k3 = T_KGrids3[kloop];
-
-  for (k=kmin; k<=kmax; k++) windowF[k] = band_window(EIGEN[spin][kloop][k]);
-
-  /* calculation of ParDM */ 
-
-  p = 0;
-  for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-    Anum = MP[GA_AN];
-
-    /* store EVec1 to temporary arrays */
-
-    for (i=0; i<tnoA; i++){
-      i1 = (Anum + i - 1)*n - 1;
-      for (k=1; k<=MaxN; k++){
-	ReEVec0[i][k] = EVec1[spin][i1+k].r;
-	ImEVec0[i][k] = EVec1[spin][i1+k].i;
-      }
-    }
-
-    for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-      GB_AN = natn[GA_AN][LB_AN];
-      Rn = ncn[GA_AN][LB_AN];
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-      Bnum = MP[GB_AN];
-
-      l1 = atv_ijk[Rn][1];
-      l2 = atv_ijk[Rn][2];
-      l3 = atv_ijk[Rn][3];
-      kRn = k1*(double)l1 + k2*(double)l2 + k3*(double)l3;
-      si = sin(2.0*PI*kRn);
-      co = cos(2.0*PI*kRn);
-
-      /* store EVec1 to temporary arrays */
-
-      for (j=0; j<tnoB; j++){
-	j1 = (Bnum + j - 1)*n - 1;
-	for (k=1; k<=MaxN; k++){
-	  ReEVec1[j][k] = EVec1[spin][j1+k].r;
-	  ImEVec1[j][k] = EVec1[spin][j1+k].i;
-	}
-      }
-
-      for (i=0; i<tnoA; i++){
-	for (j=0; j<tnoB; j++){
-
-	  /***************************************************************
-           Note that the imaginary part is zero, 
-           since
-
-           at k 
-           A = (co + i si)(Re + i Im) = (co*Re - si*Im) + i (co*Im + si*Re) 
-           at -k
-           B = (co - i si)(Re - i Im) = (co*Re - si*Im) - i (co*Im + si*Re) 
-           Thus, Re(A+B) = 2*(co*Re - si*Im)
-                 Im(A+B) = 0
-	  ***************************************************************/
-
-	  d1 = 0.0;
-	  d2 = 0.0;
-
-	  for (k=1; k<=MaxN; k++){
-
-	    ReA = ReEVec0[i][k]*ReEVec1[j][k] + ImEVec0[i][k]*ImEVec1[j][k];
-	    ImA = ReEVec0[i][k]*ImEVec1[j][k] - ImEVec0[i][k]*ReEVec1[j][k];
-
-	    d1 += ReA*windowF[k];
-	    d2 += ImA*windowF[k];
-	  }
-
-	  ParDM1[p] += kw*(co*d1 - si*d2);
-
-	  /* increment of p */
-	  p++;  
-
-	}
-      }
-    }
-  } /* GA_AN */
-
-  /* freeing of FermiF */
-  free(windowF);
-
 }

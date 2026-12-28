@@ -98,43 +98,39 @@ static void accumulate_density(int n, const int *offset, int first, int last,
     }
   }
 
-  size_t p = 0;
-  for (int a=1; a<=atomnum; a++){
-    const dcomplex *a_vectors = vectors + (size_t)(offset[a]-1)*stride;
-    for (int h=0; h<=FNAN[a]; h++){
-      int b = natn[a][h];
-      int rows = Spe_Total_CNO[WhatSpecies[a]], cols = Spe_Total_CNO[WhatSpecies[b]];
-      int cell = ncn[a][h];
-      double angle = 2.0*PI*(k1*atv_ijk[cell][1]+k2*atv_ijk[cell][2]+k3*atv_ijk[cell][3]);
-      double co = cos(angle), si = sin(angle);
-      for (int i=0; i<rows; i++){
-        const dcomplex *left = a_vectors+(size_t)i*stride;
-        for (int j=0; j<cols; j++, p++){
-          const dcomplex *right = vectors + (size_t)(offset[b]+j-1)*stride;
-          double re[5] = {0}, im[5] = {0};
-          for (int k=0; k<occupied; k++){
-            const size_t down = (size_t)n*stride+k;
-            double weight = window ? window[k] : 1.0;
-            for (int spin=0; spin<3; spin++){
-              dcomplex x = left[spin==1 ? down : (size_t)k];
-              dcomplex y = right[spin==0 ? (size_t)k : down];
-              double r = x.r*y.r+x.i*y.i, v = x.r*y.i-x.i*y.r;
-              re[spin] += weight*r;
-              im[spin] += weight*v;
-              if (!window && spin<2){
-                re[3+spin] += r*energy[first+k];
-                im[3+spin] += v*energy[first+k];
-              }
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    size_t p = pair.start;
+    const dcomplex *a_vectors = vectors+(size_t)(offset[pair.atom]-1)*stride;
+    const dcomplex *b_vectors = vectors+(size_t)(offset[pair.other]-1)*stride;
+    dcomplex phase = band_density_phase(pair.atom, pair.h, k1, k2, k3);
+    for (int i=0; i<pair.rows; i++){
+      const dcomplex *left = a_vectors+(size_t)i*stride;
+      for (int j=0; j<pair.cols; j++, p++){
+        const dcomplex *right = b_vectors+(size_t)j*stride;
+        double re[5] = {0}, im[5] = {0};
+        for (int k=0; k<occupied; k++){
+          const size_t down = (size_t)n*stride+k;
+          double weight = window ? window[k] : 1.0;
+          for (int spin=0; spin<3; spin++){
+            dcomplex x = left[spin==1 ? down : (size_t)k];
+            dcomplex y = right[spin==0 ? (size_t)k : down];
+            double r = x.r*y.r+x.i*y.i, v = x.r*y.i-x.i*y.r;
+            re[spin] += weight*r;
+            im[spin] += weight*v;
+            if (!window && spin<2){
+              re[3+spin] += r*energy[first+k];
+              im[3+spin] += v*energy[first+k];
             }
           }
-          for (int spin=0; spin<3; spin++){
-            out[spin][p] += co*re[spin]-si*im[spin];
-            out[spin==2 ? 3 : 4+spin][p] += co*im[spin]+si*re[spin];
-          }
-          if (!window){
-            for (int spin=0; spin<2; spin++)
-              out[6+spin][p] += co*re[3+spin]-si*im[3+spin];
-          }
+        }
+        for (int spin=0; spin<3; spin++){
+          out[spin][p] += phase.r*re[spin]-phase.i*im[spin];
+          out[spin==2 ? 3 : 4+spin][p] += phase.r*im[spin]+phase.i*re[spin];
+        }
+        if (!window){
+          for (int spin=0; spin<2; spin++)
+            out[6+spin][p] += phase.r*re[3+spin]-phase.i*im[3+spin];
         }
       }
     }
@@ -150,26 +146,20 @@ static void store_density(double **out, int size, int rank, double normalization
   for (int c=0; c<count; c++)
     MPI_Allreduce(MPI_IN_PLACE, out[c], size, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
 
-  size_t p = 0;
-  for (int a=1; a<=atomnum; a++){
-    int rows = Spe_Total_CNO[WhatSpecies[a]];
-    for (int h=0; h<=FNAN[a]; h++){
-      int cols = Spe_Total_CNO[WhatSpecies[natn[a][h]]];
-      if (rank==G2ID[a]){
-        int local = F_G2M[a];
-        for (int i=0; i<rows; i++){
-          for (int c=0; c<count; c++){
-            double *dst = blocks[c][local][h][i];
-            const double *src = out[c]+p+(size_t)i*cols;
-            for (int j=0; j<cols; j++) dst[j] = src[j]*normalization;
-          }
-          if (edm){
-            memset(edm[2][local][h][i], 0, cols*sizeof(double));
-            memset(edm[3][local][h][i], 0, cols*sizeof(double));
-          }
-        }
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    if (rank!=G2ID[pair.atom]) continue;
+    int local = F_G2M[pair.atom];
+    for (int i=0; i<pair.rows; i++){
+      for (int c=0; c<count; c++){
+        double *dst = blocks[c][local][pair.h][i];
+        const double *src = out[c]+pair.start+(size_t)i*pair.cols;
+        for (int j=0; j<pair.cols; j++) dst[j] = src[j]*normalization;
       }
-      p += (size_t)rows*cols;
+      if (edm){
+        memset(edm[2][local][pair.h][i], 0, pair.cols*sizeof(double));
+        memset(edm[3][local][pair.h][i], 0, pair.cols*sizeof(double));
+      }
     }
   }
 }
