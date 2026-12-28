@@ -145,7 +145,7 @@ def strict_json(text):
 OBSERVABLES = ("energy_hartree", "force_ha_bohr", "stress_ha_bohr3", "spin_moment_muB",
                "atomic_moment_muB", "position_angstrom")
 CLOCKS = ("wall_seconds", "elapsed_seconds", "peak_rss_kib")
-STAGES = ("DFT", "Force", "Stress", "Diagonalization", "Set_Hamiltonian", "OutData",
+STAGES = ("DFT", "Force", "Stress", "Diagonalization", "Set_Hamiltonian", "OutData", "Poisson", "FFT(2D)_Density", "Mixing_DM",
           "Force_VNA", "Force_Nonlocal", "Force_Kinetic", "Band_OverlapSolve",
           "Band_HamiltonianSolve", "Band_BackTransform", "Band_Redistribute")
 MEASUREMENT = dict(wall_seconds=[nonnegative], elapsed_seconds=[nonnegative],
