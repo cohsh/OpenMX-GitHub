@@ -1,0 +1,98 @@
+# CPU force measurements
+
+These tests compare two revisions of this unofficial fork. The reference
+is [f7f259b](https://github.com/cohsh/OpenMX-GitHub/commit/f7f259bf074c698583fe8c181007013fdcc5bd6f).
+The candidate is [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248).
+Both include the earlier grid and band changes. A comparison with the
+official 4.0.1 source needs a separate pair of runs.
+
+## Single-rank study
+
+The runs on 27 December 2026 used Linux, two AMD EPYC 7702 processors per
+node and Intel oneAPI 2025.2. Follow the [compiler and library settings](cpu-comparison.md#reproduction-conditions)
+and use the same DFT_DATA19 files. Use the three inputs below, in order,
+from `openmx4.0/work`. Use `tools/openmx_input.py derive` for overrides.
+
+| Input | Changes | FFT grid | SCF samples, reference → candidate |
+| --- | --- | --- | --- |
+| Methane.dat | None | 64³ | 13, 13, 13 → 14, 14, 13 |
+| Cdia.dat | `scf.Kgrid 1 1 2`, `scf.stress.tensor on` | 15³ | 11 in all runs |
+| GaAs.dat | `scf.Kgrid 3 3 3` | 24³ | 15 in all runs |
+
+Run two alternating [diagnostic pairs](profiling.md#compare-two-executables)
+with `--profile`, then three alternating pairs with profiling off.
+Use four threads per process, one MKL thread and no discarded warm-up.
+Start each series with the reference. Use absolute limits of 1e-9 Ha,
+1e-9 Ha/Bohr and, for Cdia, 1e-8 Ha/Bohr³. Recheck every run with
+`openmx_benchmark.py report`. The wall times below cover the complete
+process. The reported ranges span the three unprofiled measurements.
+
+| System | Reference wall time (s) | Candidate wall time (s) | Force median (s) | Peak RSS median (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Methane | 4.096 (3.922–4.147) | 4.088 (3.879–4.409) | 0.021 → 0.020 | 526428 → 526456 |
+| Cdia | 12.760 (12.708–12.919) | 11.499 (11.461–11.717) | 2.865 → 2.111 | 652568 → 652516 |
+| GaAs | 15.126 (14.991–15.270) | 14.173 (14.167–14.640) | 3.086 → 2.294 | 993000 → 995044 |
+
+The measured wall-time reductions were 9.9% for Cdia and 6.3% for GaAs.
+The faster executable changed between methane pairs. Peak memory varied
+little and increased by 2044 KiB for GaAs. Removing a local copy of the
+density matrix need not change the process peak.
+
+The separate profiles show why whole-stage and kernel measurements both
+matter. The median neutral-atom contribution fell from 2.639 to 1.910 s
+for Cdia and from 1.374 to 0.986 s for GaAs. The nonlocal term fell from
+1.483 to 1.070 s for GaAs but rose from 0.145 to 0.181 s for Cdia.
+The methane neutral-atom term rose from 0.81 to 1.63 ms.
+
+Across the fifteen pairs, the largest energy and force component
+differences were below 9.1e-12 Ha and 7.1e-12 Ha/Bohr. Printed stresses
+agreed. Displacing the second carbon atom in Cdia from 0.890 to 0.910 Å
+along x retained agreement within the same limits. The methane
+[central difference](band-performance.md#one-mpi-rank) retained a
+2.69e-5 Ha/Bohr discrepancy with the analytic force in both builds.
+
+## Eight-rank force replay
+
+Use the [six-case sequence](profile-results.md#eight-rank-diagnosis)
+with eight MPI ranks and two threads per rank. Compare the force
+routines on the same converged electronic state, alternating the first
+routine in each case. These internal times are maxima over ranks.
+Each pair of columns contains the two independent SCF solutions.
+
+| Input and mesh | SCF samples | Reference Force (s) | Candidate Force (s) | Maximum difference (Ha/Bohr) |
+| --- | --- | --- | --- | ---: |
+| GaAs 3 × 3 × 3 | 15, 15 | 3.965, 3.951 | 2.894, 2.882 | 0 |
+| GaAs 1 × 1 × 2 | 28, 28 | 3.958, 3.981 | 2.877, 2.927 | 0 |
+| Cdia 1 × 1 × 2 | 11, 11 | 3.574, 3.557 | 2.706, 2.690 | 0 |
+
+The comparison used the in-memory components before output rounding.
+The input meshes, rank counts and process lifetimes differ from the
+single-rank timing study. Dividing the two tables would not measure
+parallel efficiency.
+
+An earlier independent comparison with `211f9e0` exceeded the
+1e-9 Ha/Bohr force limit on one coarse GaAs run. The largest difference
+was 1.378e-9 Ha/Bohr. The two electronic histories differed from the
+second SCF sample and reached convergence after 24 and 20 samples.
+Force replay at fixed density gave zero differences on six cases,
+including both coarse GaAs runs. In a separate test with the electronic
+criterion tightened from 1e-10 to 1e-12 Ha, one coarse GaAs run reached
+the limit of 100 iterations without convergence. No speed ratio is
+reported for either failed comparison.
+
+## Additional checks
+
+- The [H₂ diagnostic tests](../openmx4.0/tests/README.md#force-and-stress-checks)
+  agreed in the printed analytic components. The largest differences
+  between analytic and numerical derivatives in the candidate were
+  4.65e-5 Ha/Bohr for the force and 2.13e-4 Ha for the strain derivative.
+- One single-thread pair each covered `force_example/CH_LDA+U.dat` at
+  fixed geometry with dual and full projectors, and the full case with
+  noncollinear spin and initial angles set to zero. For the latter,
+  replace the last field of each atom row with `0 0 0 0 1 off`.
+  Additional pairs used `C2H2-CH.dat` with `MD.maxIter 1` and the Cdia
+  case above with either the grid potential or collinear LSDA-CA.
+  The printed energies and force components agreed in all six cases.
+- The [four two-step silicon trajectories](../openmx4.0/tests/README.md)
+  had identical printed trajectory files, including forces at five
+  decimal places. This is a short integration check.
