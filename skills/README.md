@@ -22,10 +22,11 @@ The Python tools use the standard library and work without an AI client.
 | Adapt an example and check the database | [Input](openmx-input/SKILL.md), [basis](openmx-basis/SKILL.md) | [Input](../tools/openmx_input.py) with `check` or `derive` |
 | Investigate electronic convergence | [SCF](openmx-scf/SKILL.md), [magnetism](openmx-magnetism/SKILL.md) | [SCF](../tools/openmx_scf.py) with `--diagnose` or `--history` |
 | Converge a numerical parameter | [Convergence](openmx-convergence/SKILL.md) | [Sweep](../tools/openmx_convergence.py) with `plan` or `compare` |
-| Check forces, stress or dynamics | [Geometry](openmx-geometry/SKILL.md), [MD](openmx-md/SKILL.md) | [Results](../tools/openmx_results.py) with `show` |
+| Check forces, stress or dynamics | [Geometry](openmx-geometry/SKILL.md), [MD](openmx-md/SKILL.md) | [Results](../tools/openmx_results.py) with `show` or `consistency` |
 | Analyze electronic states | [Analysis](openmx-analysis/SKILL.md), [Wannier](openmx-wannier/SKILL.md), [transport](openmx-transport/SKILL.md) | [Spectra](../tools/openmx_spectra.py) for converted band, DOS and PDOS tables |
 | Investigate a regression | [Development](openmx-development/SKILL.md), [validation](openmx-validation/SKILL.md) | [Results](../tools/openmx_results.py) with `compare` |
-| Locate and measure CPU bottlenecks | [Performance](openmx-performance/SKILL.md) | [Profiling](../tools/openmx_performance.py) and [automated benchmarking](../tools/openmx_benchmark.py) |
+| Measure a code change or replay a fixed study | [Performance](openmx-performance/SKILL.md), [validation](openmx-validation/SKILL.md#review-a-fixed-benchmark) | [Suites](../tools/openmx_suite.py) with `plan standard`, `run` or `report` |
+| Diagnose a bottleneck or test one structure | [Profiling](openmx-performance/SKILL.md#diagnose-a-slow-run) | [Performance](../tools/openmx_performance.py) or [paired benchmark](../tools/openmx_benchmark.py) |
 
 A normal process exit, a converged electronic state and a converged
 observable are separate checks. Even a reproducible energy can correspond

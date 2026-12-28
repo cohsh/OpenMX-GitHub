@@ -1,6 +1,6 @@
 ---
 name: openmx-validation
-description: Design and interpret OpenMX regression, accuracy, memory and MPI or OpenMP scaling comparisons for a CPU code change.
+description: Test OpenMX CPU changes against independent references and regression cases. Diagnose failed numerical checks, mismatched physical states and incomplete benchmark reports.
 ---
 
 # Validate an OpenMX CPU change
@@ -17,18 +17,19 @@ values only for the specified cases.
 
 ## Review a fixed benchmark
 
-Use the [suite protocol](../../docs/benchmarks.md#interpret-the-checks)
-and replay the study with `python3 tools/openmx_suite.py report study`.
-Inspect the first rejected run, including warm-ups. Compare the requested
-and observed grid, ordered species, total and local spin, convergence of
-each step and any residual forces after relaxation. Diagnose mismatches
-with the [SCF guide](../openmx-scf/SKILL.md). Retain an invalid result if
-the builds reach different states. Revisit the underlying physics before
-considering any change to a versioned tolerance.
+Replay with `python3 tools/openmx_suite.py report study`. Inspect both
+`invalid` and `regressions` even if the overall status is `incomplete`.
 
-Review the [measurement record](../../BENCHMARKS.md) separately for cost
-regressions. A slower but numerically consistent case remains comparable.
-Inspect `unknown` environment fields before comparing independent studies.
+- For an invalid case, locate the first rejection, including warm-ups.
+  Check the [suite requirements](../../docs/benchmarks.md#interpret-the-checks)
+  against the observed layout, grid, species and physical state. Trace a
+  failed electronic step with the [SCF guide](../openmx-scf/SKILL.md).
+  Preserve the failed comparison without quoting a speedup.
+- A cost regression can have valid physics. Review timing and memory
+  [in the performance guide](../openmx-performance/SKILL.md#diagnose-a-slow-run).
+  Inspect missing environment data before attributing a change to code.
+- A pass establishes agreement for the tested cases. Test
+  [parameter convergence](../openmx-convergence/SKILL.md) separately.
 
 ## Separate the sources of a difference
 
@@ -89,24 +90,9 @@ available data with status `unknown` and exit 1. Recover the original
 stdout before using it as a regression reference.
 
 Check cell vectors and coordinates in the original inputs independently.
-Printed positions have limited precision. Compare the final Mulliken
-spin moment together with local orientations, especially for compensated
-states. Verify the electronic state, basis, reciprocal sampling and data
-files separately. A final snapshot cannot validate a trajectory.
-
-## Measure cost
-
-Use the same executable inputs, placement, thread settings and numerical
-libraries. Separate warm-up from measurement and alternate execution order.
-Report sample count, median wall time and spread. Include the SCF iteration
-count and time per iteration when available. Keep startup and I/O in the
-end-to-end figure.
-
-State whether memory is a per-process high-water mark, a scheduler's
-node-level measurement or an estimate from buffer sizes. Per-process
-peaks need not occur simultaneously. For fixed-size scaling, divide
-the baseline time by the parallel time and normalize by the ratio of
-allocated processing elements to report efficiency.
-
-Keep the raw measurements with the exact command and revision. Report
-failures, noise and untested conditions alongside any improvement.
+Printed positions have limited precision. Verify the basis, reciprocal
+sampling and data files independently. For magnetic cases, check
+[site moments](../openmx-magnetism/SKILL.md#identify-the-converged-state)
+even when the total passes. For relaxations, inspect
+[the optimization outcome](../openmx-geometry/SKILL.md#decide-whether-the-relaxation-succeeded).
+A final snapshot cannot validate a trajectory.
