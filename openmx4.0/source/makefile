@@ -109,7 +109,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           KumoF.o Dr_KumoF.o Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
           EulerAngle_Spin.o Smoothing_Func.o Orbital_Moment.o Pot_NeutralAtom.o mixing_weight.o Simple_Mixing_DM.o \
           mixing_grid.o pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
-          Total_Energy.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o Cont_Matrix2.o \
+          Total_Energy.o eh0.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o Cont_Matrix2.o \
           Cont_Matrix3.o Cont_Matrix4.o Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
           Set_XC_Grid.o \
           Get_Orbitals.o Get_dOrbitals.o Get_Cnt_Orbitals.o \
@@ -242,7 +242,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o VNAF.o Dr_VNAF.o VH_AtomF.o \
     Dr_VH_AtomF.o RF_BesselF.o Nonlocal_RadialF.o Set_Orbitals_Grid.o Set_Density_Grid.o \
     Set_Aden_Grid.o KumoF.o Dr_KumoF.o Pot_NeutralAtom.o Simple_Mixing_DM.o DIIS_Mixing_DM.o \
-    ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o Total_Energy.o \
+    ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o Total_Energy.o eh0.o \
     Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o Cont_Matrix2.o \
     Cont_Matrix3.o Cont_Matrix4.o Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
     Set_XC_Grid.o Get_Orbitals.o Get_dOrbitals.o Get_Cnt_Orbitals.o Get_Cnt_dOrbitals.o Gaunt.o \
@@ -306,9 +306,9 @@ force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force
 force_vna.o force_projector.o: force_vna.h
 force_vna.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
-DFT.o: force_density.h
+DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
 DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
-Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h
+Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o eh0.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h
 radial_transform.o FT_PAO.o FT_NLP.o FT_VNA.o FT_ProExpn_VNA.o FT_ProductPAO.o: radial_transform.h radial_bessel.h force_density.h
 force_projector.o: force_spin.h
 Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h

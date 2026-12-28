@@ -16,6 +16,7 @@
 #include "openmx_common.h"
 #include "force_density.h"
 #include "force_projector.h"
+#include "eh0.h"
 #include "fft_grid.h"
 #include "mpi.h"
 #include <omp.h>
@@ -27,7 +28,6 @@
 static void Stress3();
 static void Stress4();
 static void Stress_core(int myid, StressPart *My_Stress_threads, int Nthrds0);
-static void Stress_H0(StressPart *My_Stress_threads, int Nthrds0);
 static void Stress_H1();
 static void Stress_plus_U_dual(double *****CDM0, StressPart *My_Stress_threads, int Nthrds0);
 
@@ -73,6 +73,12 @@ OPENMX_STANDALONE_DERIVATIVE(Stress)
 
 double Stress_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
                        double *****CDM, double *****EDM, const double *vna)
+{
+  return Stress_With_EH0(H0, DS_NL, OLP, CDM, EDM, vna, NULL);
+}
+
+double Stress_With_EH0(double *****H0, double ******DS_NL, double *****OLP,
+                       double *****CDM, double *****EDM, const double *vna, EH0Atom *atoms)
 {
   /*** variables **/
   int Nc,GNc,GRc,Cwan,s1,s2;
@@ -820,7 +826,8 @@ double Stress_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
   }
   dtime(&stime);
   
-  Stress_H0(My_Stress_threads, Nthrds0);
+  Evaluate_EH0(1, atoms, My_Stress_threads);
+  reduce_thread_stress(myid, " Components of stress (H0) : ", My_Stress_threads, Nthrds0, 1.0, 1);
 
   dtime(&etime);
   if(myid==0 && measure_time){
@@ -1305,307 +1312,6 @@ void Stress_core(int myid, StressPart *My_Stress_threads, int Nthrds0)
   /* begin(yshiihara) */
   /* free(My_Ecore_threads); */
   /* end(yshiihara) */
-}
-
-
-
-
-void Stress_H0(StressPart *My_Stress_threads, int Nthrds0)
-{
-  /****************************************************
-              EH0 = -1/2\int n^a(r) V^a_H dr
-  ****************************************************/
-
-  int Mc_AN,Gc_AN,h_AN,Gh_AN,num,gnum,i;
-  int wan,wan1,wan2,Nd,n1,n2,n3,spin,spinmax;
-  double bc,dx,x,y,z,r1,r2,rho0,xx;
-  double Scale_Grid_Ecut,TmpEH0;
-  double EH0ij[4],My_EH0,EH0,tmp0;
-  double *g0;
-  double dEx,dEy,dEz,Dx,Sx;
-  double Z1,Z2,factor;
-  double My_dEx,My_dEy,My_dEz;
-  int numprocs,myid,ID;
-  double stime,etime;
-  double Stime_atom, Etime_atom;
-  /* for OpenMP */
-  int Nloop;
-  /* begin(yshiihara) */
-  /*double *My_EH0_threads;*/
-  /* Stress */
-  int j;
-  double      sumt[9];
-  int    Rn;
-  double lx,ly,lz;
-
-  int MD_iter;
-
-  /* end(yshiihara) */
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-             Set of atomic density on grids
-  ****************************************************/
-
-  /*(yshiihara) Following part can be neglected because it must be already performed in Total_Energy.c. */
-  MD_iter = 1;
-  if (MD_iter==1){
-
-    dtime(&stime);
-
-    Scale_Grid_Ecut = 16.0*600.0;
-
-    /* estimate the size of an array g0 */
-
-    Max_Nd = 0;
-    for (wan=0; wan<SpeciesNum; wan++){
-      Spe_Spe2Ban[wan] = wan;
-      bc = Spe_Atom_Cut1[wan];
-      dx = PI/sqrt(Scale_Grid_Ecut);
-      Nd = 2*(int)(bc/dx) + 1;
-      if (Max_Nd<Nd) Max_Nd = Nd;
-    }
-
-    /* estimate sizes of arrays GridX,Y,Z_EH0, Arho_EH0, and Wt_EH0 */
-
-    Max_TGN_EH0 = 0;
-    for (wan=0; wan<SpeciesNum; wan++){
-
-      Spe_Spe2Ban[wan] = wan;
-      bc = Spe_Atom_Cut1[wan];
-      dx = PI/sqrt(Scale_Grid_Ecut);
-
-      Nd = 2*(int)(bc/dx) + 1;
-      dx = 2.0*bc/(double)(Nd-1);
-      gnum = Nd*CoarseGL_Mesh;
-
-      if (Max_TGN_EH0<gnum) Max_TGN_EH0 = gnum;
-
-      if (2<=level_stdout){
-        printf("<Calc_EH0> A spe=%2d 1D-grids=%2d 3D-grids=%2d\n",wan,Nd,gnum);fflush(stdout);
-      }
-    }
-
-    /* estimate sizes of arrays GridX,Y,Z_EH0, Arho_EH0, and Wt_EH0 */
-
-    Max_TGN_EH0 = 0;
-    for (wan=0; wan<SpeciesNum; wan++){
-
-      Spe_Spe2Ban[wan] = wan;
-      bc = Spe_Atom_Cut1[wan];
-      dx = PI/sqrt(Scale_Grid_Ecut);
-
-      Nd = 2*(int)(bc/dx) + 1;
-      dx = 2.0*bc/(double)(Nd-1);
-      gnum = Nd*CoarseGL_Mesh;
-
-      if (Max_TGN_EH0<gnum) Max_TGN_EH0 = gnum;
-
-      if (2<=level_stdout){
-        printf("<Calc_EH0> A spe=%2d 1D-grids=%2d 3D-grids=%2d\n",wan,Nd,gnum);fflush(stdout);
-      }
-    }
-    /* allocation of arrays GridX,Y,Z_EH0, Arho_EH0, and Wt_EH0 */
-
-    Max_TGN_EH0 += 10;
-    Allocate_Arrays(4);
-
-    /* calculate GridX,Y,Z_EH0 and Wt_EH0 */
-
-#pragma omp parallel shared(Spe_Num_Mesh_PAO,Spe_PAO_XV,Spe_Atomic_Den,Max_Nd,level_stdout,TGN_EH0,Wt_EH0,Arho_EH0,GridZ_EH0,GridY_EH0,GridX_EH0,Scale_Grid_Ecut,Spe_Atom_Cut1,dv_EH0,Spe_Spe2Ban,SpeciesNum,CoarseGL_Abscissae,CoarseGL_Weight) private(wan,bc,dx,Nd,gnum,n1,n2,n3,x,y,z,tmp0,r1,rho0,g0,Sx,Dx,xx)
-    {
-
-      /* allocation of arrays g0 */
-
-      g0 = (double*)malloc(sizeof(double)*Max_Nd);
-
-
-      ForceRange range = Force_Range(SpeciesNum);
-
-      for (wan=(int)range.begin; wan<(int)range.end; wan++){
-
-        Spe_Spe2Ban[wan] = wan;
-        bc = Spe_Atom_Cut1[wan];
-        dx = PI/sqrt(Scale_Grid_Ecut);
-        Nd = 2*(int)(bc/dx) + 1;
-        dx = 2.0*bc/(double)(Nd-1);
-        dv_EH0[wan] = dx;
-
-        for (n1=0; n1<Nd; n1++){
-          g0[n1] = dx*(double)n1 - bc;
-        }
-
-        gnum = 0;
-        y = 0.0;
-
-        Sx = Spe_Atom_Cut1[wan] + 0.0;
-        Dx = Spe_Atom_Cut1[wan] - 0.0;
-
-        for (n3=0; n3<Nd; n3++){
-
-          z = g0[n3];
-          tmp0 = z*z;
-	  for (n1=0; n1<CoarseGL_Mesh; n1++){
-
-            x = 0.50*(Dx*CoarseGL_Abscissae[n1] + Sx);
-            xx = 0.5*log(x*x + tmp0);
-
-            GridX_EH0[wan][gnum] = x;
-            GridY_EH0[wan][gnum] = y;
-            GridZ_EH0[wan][gnum] = z;
-
-            rho0 = KumoF( Spe_Num_Mesh_PAO[wan], xx,
-                          Spe_PAO_XV[wan], Spe_PAO_RV[wan], Spe_Atomic_Den[wan]);
-
-            Arho_EH0[wan][gnum] = rho0;
-            Wt_EH0[wan][gnum] = PI*x*CoarseGL_Weight[n1]*Dx;
-
-            gnum++;
-          }
-
-        } /* n3 */
-
-        TGN_EH0[wan] = gnum;
-
-        if (2<=level_stdout){
-          printf("<Calc_EH0> B spe=%2d 1D-grids=%2d 3D-grids=%2d\n",wan,Nd,gnum);fflush(stdout);
-        }
-
-      } /* wan */
-
-      /* free */
-      free(g0);
-
-    } /* #pragma omp parallel */
-
-    dtime(&etime);
-    if(myid==0 && measure_time){
-      printf("Time for part1 of EH0=%18.5f\n",etime-stime);fflush(stdout);
-    }
-
-  } /* if (MD_iter==1) */
-
-  /****************************************************
-    calculation of scaling factors:
-  ****************************************************/
-
-  if (MD_iter==1){
-
-    for (wan1=0; wan1<SpeciesNum; wan1++){
-
-      r1 = Spe_Atom_Cut1[wan1];
-      Z1 = Spe_Core_Charge[wan1];
-
-      for (wan2=0; wan2<SpeciesNum; wan2++){
-
-        /* EH0_TwoCenter_at_Cutoff is parallelized by OpenMP */
-        EH0_TwoCenter_at_Cutoff(wan1, wan2, EH0ij);
-
-        r2 = Spe_Atom_Cut1[wan2];
-        Z2 = Spe_Core_Charge[wan2];
-        tmp0 = Z1*Z2/(r1+r2);
-
-
-        if (1.0e-20<fabs(EH0ij[0])){
-          EH0_scaling[wan1][wan2] = tmp0/EH0ij[0];
-        }
-        else{
-          EH0_scaling[wan1][wan2] = 0.0;
-        }
-
-      }
-    }
-  }
-  /*(yshiihara) above part can be neglected because it must be performed in force part */
-
-  /****************************************************
-                -1/2\int n^a(r) V^a_H dr
-  ****************************************************/
-
-  dtime(&stime);
-
-
-  /* allocation of array */
-  /* begin(yshiihara) */
-  /* end(yshiihara) */
-
-    /* begin(yshiihara) */
-#pragma omp parallel shared(Gxyz,atv,time_per_atom,RMI1,EH0_scaling,natn,ncn,FNAN,WhatSpecies,M2G,Matomnum,My_Stress_threads) private(Mc_AN,Stime_atom,Gc_AN,wan1,h_AN,Gh_AN,wan2,factor,Etime_atom,TmpEH0,lx,ly,lz,Rn)
-  {
-    /* end(yshiihara) */
-
-    double EH0ij[4];
-
-
-    ForceRange range = Force_Range(Matomnum);
-
-    while (Next_Force_Atom(&range, &Mc_AN, &Gc_AN, &wan1, &Stime_atom)){
-
-      for (h_AN=0; Force_Neighbor(Gc_AN, h_AN, &Gh_AN, &wan2); h_AN++){
-
-	/* begin(yshiihara) */
-	Rn = ncn[Gc_AN][h_AN];
-	lx = Gxyz[Gc_AN][1] - Gxyz[Gh_AN][1] - atv[Rn][1];
-	ly = Gxyz[Gc_AN][2] - Gxyz[Gh_AN][2] - atv[Rn][2];
-	lz = Gxyz[Gc_AN][3] - Gxyz[Gh_AN][3] - atv[Rn][3];
-	/* end(yshiihara) */
-
-	if (h_AN==0) factor = 1.0;
-	else         factor = EH0_scaling[wan1][wan2];
-
-	EH0_TwoCenter(Gc_AN, h_AN, EH0ij);
-
-
-	/* begin(yshiihara) */
-
-	Add_Stress_Product(My_Stress_threads[range.id], -0.25*factor, lx, ly, lz,
-                           EH0ij[1], EH0ij[2], EH0ij[3]);
-
-
-	/* end(yshiihara) */
-
-	if (h_AN==0) factor = 1.0;
-	else         factor = EH0_scaling[wan2][wan1];
-
-	EH0_TwoCenter(Gh_AN, RMI1[Mc_AN][h_AN][0], EH0ij);
-
-	/* begin(yshiihara) */
-
-	Add_Stress_Product(My_Stress_threads[range.id], 0.25*factor, lx, ly, lz,
-                           EH0ij[1], EH0ij[2], EH0ij[3]);
-
-
-	/* end(yshiihara) */
-
-      } /* h_AN */
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-  } /* #pragma omp parallel */
-
-  /* begin(yshiihara) */
-
-  reduce_thread_stress(myid, " Components of stress (H0) : ", My_Stress_threads, Nthrds0, 1.0, 1);
-  /* end(yshiihara) */
-
-  /* begin(yshiihara) */
-
-  /* freeing of array */
-  /* begin(yshiihara) */
-
-
-  /* measuring elapsed time */
-
-  dtime(&etime);
-  if(myid==0 && measure_time){
-    printf("Time for part2 of EH0=%18.5f\n",etime-stime);fflush(stdout);
-  }
-
 }
 
 void Stress_H1()

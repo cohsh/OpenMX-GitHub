@@ -1,8 +1,9 @@
 /* A ring of atoms with unequal orbital counts and separate spin channels. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "../source/openmx_common.h"
-#include "../source/force_density.h"
+#include "../source/eh0.h"
 
 typedef struct {
   double data[4][2][2][2];
@@ -67,6 +68,73 @@ static int check_stress(void)
   return 0;
 }
 
+/* One quadrature point a unit distance from the bond axis. All samples
+   are in the Coulomb tail, so the integral is known without interpolation.
+   The two periodic images cancel in the gradient but add in the virial. */
+static int check_eh0(void)
+{
+  int map[] = {0,1}, species[] = {0,0,1}, last[] = {0,3,1};
+  int first[] = {1,2,1,1}, second[] = {2,1}, *neighbors[] = {NULL,first,second};
+  int cells[] = {0,0,1,2}, *images[] = {NULL,cells,cells};
+  int reverse[] = {0,1,3,2};
+  int *indices[] = {reverse,reverse+1,reverse+2,reverse+3}, **lookup[] = {NULL,indices};
+  double origin[4] = {0}, other[4] = {0}, *positions[] = {NULL,origin,other};
+  double plus[] = {0,0,3,0}, minus[] = {0,0,-3,0}, *shifts[] = {origin,plus,minus};
+  double distances[] = {0,3,3,3}, *lengths[] = {NULL,distances,distances};
+  double elapsed[3] = {0}, unit = 1.0, zero = 0.0;
+  double *ones[] = {&unit,&unit}, *zeros[] = {&zero,&zero};
+  double charge[] = {2,3}, volume[] = {1,2}, ab[] = {1,2}, ba[] = {3,1};
+  double *scaling[] = {ab,ba};
+  int grids[] = {0,1}, count[] = {1,1};
+
+  Matomnum = 1;
+  M2G = map;
+  WhatSpecies = species;
+  FNAN = last;
+  natn = neighbors;
+  ncn = images;
+  RMI1 = lookup;
+  Dis = lengths;
+  atv = shifts;
+  Gxyz = positions;
+  time_per_atom = elapsed;
+  Spe_Core_Charge = charge;
+  Spe_Num_Mesh_VPS = TGN_EH0 = count;
+  Spe_Spe2Ban = grids;
+  Spe_VPS_XV = Spe_VPS_RV = Spe_VH_Atom = zeros;
+  GridX_EH0 = Arho_EH0 = Wt_EH0 = ones;
+  GridY_EH0 = GridZ_EH0 = zeros;
+  dv_EH0 = volume;
+  EH0_scaling = scaling;
+  alloc_first[32] = 0;
+
+  int capacity = omp_get_max_threads(), failed = 0;
+  StressPart *parts = Thread_Stress(capacity);
+  for (int step=0; step<2; step++){
+    double d = 3.0+step, r = sqrt(1.0+d*d), image = sqrt(10.0);
+    distances[1] = d;
+    other[1] = -d;
+    EH0Atom atoms[2];
+    StressPart stress = {0};
+    Evaluate_EH0(0, atoms, parts);
+    Sum_Thread_Stress(parts, capacity, 1.0, stress);
+    /* The ordered cross terms have weights 2*3 and 3*2*2. */
+    double energy = -1.0-4.5/r-2.0/image, gradient = 9.0*d/(r*r*r);
+    if (!(fabs(atoms[1].energy-energy)<1e-13 &&
+          fabs(atoms[1].gradient[0]-gradient)<1e-13 &&
+          atoms[1].gradient[1]==0.0 && atoms[1].gradient[2]==0.0)) failed = 1;
+    for (int k=0; k<9; k++){
+      double expected = k==0 ? 0.5*gradient*d : k==4 ? 18.0/(image*image*image) : 0.0;
+      if (!(fabs(stress[k]-expected)<1e-13)) failed = 1;
+    }
+  }
+  Matomnum = 0;
+  Evaluate_EH0(0, NULL, parts);
+  free(parts);
+  if (failed) fprintf(stderr, "Atomic Hartree quadrature check failed.\n");
+  return failed;
+}
+
 int main(int argc, char **argv)
 {
   int rank, ranks;
@@ -122,6 +190,7 @@ int main(int argc, char **argv)
     failed |= SO_switch ? verify(view.imag, &imag, 2, 4) : view.imag!=NULL;
     Free_Force_Density(view);
   }
+  failed |= check_eh0();
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (!rank && !failed) printf("Force density checks passed on %d ranks\n", ranks);
   MPI_Finalize();

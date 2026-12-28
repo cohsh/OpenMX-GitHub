@@ -7,9 +7,7 @@
 #include <stdlib.h>
 #include "radial_bessel.h"
 
-/* List local atoms in order, with the on-site block first for each atom.
-   The caller owns both arrays. Neighbor indices refer to periodic images. */
-static inline int Neighbor_Pairs(int **atoms, int **neighbors)
+static inline int Neighbor_Pair_Count(void)
 {
   int count = 0;
   for (int a=0; a<Matomnum; a++){
@@ -20,7 +18,14 @@ static inline int Neighbor_Pairs(int **atoms, int **neighbors)
     }
     count += last+1;
   }
+  return count;
+}
 
+/* List local atoms in order, with the on-site block first for each atom.
+   The caller owns both arrays. Neighbor indices refer to periodic images. */
+static inline int Neighbor_Pairs(int **atoms, int **neighbors)
+{
+  int count = Neighbor_Pair_Count();
   *atoms = Force_Buffer((size_t)count+1, sizeof(**atoms), 0);
   *neighbors = Force_Buffer((size_t)count+1, sizeof(**neighbors), 0);
   int pair = 0;

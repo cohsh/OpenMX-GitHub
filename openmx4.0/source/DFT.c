@@ -19,6 +19,7 @@
 #include "openmx_common.h"
 #include "openmx_profile.h"
 #include "force_projector.h"
+#include "eh0.h"
 #include "mixing_grid.h"
 #include "band_solver.h"
 #include "Inputtools.h"
@@ -2088,7 +2089,9 @@ double DFT(int MD_iter, int Cnt_Now)
   if (!orbitalOpt_Force_Skip) time7 += Force_With_VNA(H0,DS_NL,OLP,DM[0],EDM,vna);
 
   double stress_time = 0.0;
-  if (scf_stress_flag) stress_time = Stress_With_VNA(H0,DS_NL,OLP,DM[0],EDM,vna);
+  EH0Atom *eh0 = scf_stress_flag && !orbitalOpt_Force_Skip
+               ? Force_Buffer((size_t)Matomnum+1, sizeof(*eh0), 0) : NULL;
+  if (scf_stress_flag) stress_time = Stress_With_EH0(H0,DS_NL,OLP,DM[0],EDM,vna,eh0);
 
   /****************************************************
      set Pulay_SCF = Pulay_SCF_original in anycase
@@ -2113,7 +2116,8 @@ double DFT(int MD_iter, int Cnt_Now)
     printf("<MD=%2d>  Total Energy\n",MD_iter);fflush(stdout);
   }
 
-  if (!orbitalOpt_Force_Skip) time8 += Total_Energy(MD_iter,ECE);
+  if (!orbitalOpt_Force_Skip) time8 += Total_Energy_With_EH0(MD_iter,ECE,eh0);
+  free(eh0);
 
   Uatom  = 0.0;
   Ucore  = ECE[0];
