@@ -3,7 +3,6 @@
 import argparse
 import re
 from pathlib import Path
-from pathlib import Path
 import sys
 
 from openmx_archive import history, measure_series, record_name, scaling_series
@@ -21,7 +20,7 @@ REPO = "https://github.com/cohsh/OpenMX-GitHub"
 
 
 def commit(sha):
-    return f"[`{sha[:7]}`]({REPO}/commit/{sha})"
+    return f"[{sha[:7]}]({REPO}/commit/{sha})"
 
 
 def display(value, fmt=".3f"):
