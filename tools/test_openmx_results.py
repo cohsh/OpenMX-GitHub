@@ -137,6 +137,30 @@ class ResultTests(unittest.TestCase):
         self.assertIsNone(row["wall_seconds"])
         self.assertEqual(row["elapsed_seconds"], 1.2)
 
+    def test_site_spin_and_geometry(self):
+        key = "Populations evaluated by CWF"
+        table = "Up Down Sum Diff theta phi\n1 C 3 2 5 1 90 0\n\n"
+        self.output.write_text(OUTPUT.replace(key, table+key))
+        self.stdout.write_text(STDOUT.replace(FINISH, "The geometry optimization was achieved.\n"+FINISH))
+        base = read_run(self.folder)
+        self.assertTrue(base["geometry_converged"])
+        self.assertEqual(base["moment_species"], ["C"])
+        self.assertAlmostEqual(base["atomic_moments_muB"][0][0], 1)
+        self.output.write_text(OUTPUT.replace(key, table.replace("90 0", "90 180")+key))
+        other = read_run(self.folder)
+        report = compare(base, other, {"spin_moment_muB": 0, "atomic_moment_muB": 1e-5})
+        self.assertTrue(report["checks"]["spin_moment_muB"])
+        self.assertFalse(report["checks"]["atomic_moment_muB"])
+        self.output.write_text(OUTPUT.replace(key, "Up spin Down spin Sum Diff\n1 C 2 3 5 -1\n\n"+key))
+        self.assertEqual(read_run(self.folder)["atomic_moments_muB"], [[0, 0, -1]])
+        moved = dict(base, positions_angstrom=[[0.00001, 0, 0]])
+        self.assertFalse(same_structure(base, moved))
+        self.assertTrue(same_structure(base, moved, 1e-4))
+        self.assertFalse(same_structure(base, dict(moved, positions_angstrom=[[0, 0]]), 1))
+        self.output.write_text(OUTPUT.replace(key, table.replace("1 C", "2 C")+key))
+        with self.assertRaises(ValueError):
+            read_run(self.folder)
+
     def test_merged_file_alone(self):
         record = read_run(self.output)
         self.assertEqual(record["status"], "unknown")

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -40,6 +41,28 @@ def timing(row):
     require(low <= high, "inverted rank timing range")
     return name.strip(), dict(min_rank=int(fields[0]), min_seconds=low,
                               max_rank=int(fields[2]), max_seconds=high)
+
+
+def atomic_moments(lines, noncollinear):
+    """Return ordered Mulliken spin vectors in Bohr magnetons."""
+    labels, vectors = [], []
+    for line in lines:
+        row = line.split()
+        if not row or line.lstrip().startswith("Sum of MulP:"):
+            break
+        require(len(row) == (8 if noncollinear else 6) and int(row[0]) == len(labels)+1,
+                "invalid Mulliken atom order")
+        spin = number(row[5])
+        if noncollinear:
+            theta, phi = (math.radians(number(x)) for x in row[6:])
+            radial = spin*math.sin(theta)
+            vector = [radial*math.cos(phi), radial*math.sin(phi), spin*math.cos(theta)]
+        else:
+            vector = [0.0, 0.0, spin]
+        labels.append(row[1])
+        vectors.append(vector)
+    require(vectors, "empty Mulliken atom table")
+    return labels, vectors
 
 
 def read_output(path, expected_input=None):
@@ -96,11 +119,18 @@ def read_output(path, expected_input=None):
                 report["energy_hartree"] = number(row[5:].strip())
             elif row == "Mulliken populations":
                 mulliken = True
-            elif mulliken and row.startswith("Total spin moment (muB)"):
-                mulliken = False
+            elif mulliken is True and row.startswith("Total spin moment (muB)"):
+                mulliken = "atoms"
                 tokens = row.split()
                 require(len(tokens) >= 5, "missing spin moment")
                 report["spin_moment_muB"] = number(tokens[4])
+                report.pop("atomic_moments_muB", None)
+                report.pop("moment_species", None)
+            elif mulliken == "atoms" and row.split() in (["Up", "spin", "Down", "spin", "Sum", "Diff"],
+                                                        ["Up", "Down", "Sum", "Diff", "theta", "phi"]):
+                labels, moments = atomic_moments(lines, "theta" in row)
+                report.update(moment_species=labels, atomic_moments_muB=moments)
+                mulliken = False
             elif row.startswith("Chemical potential (Hartree)"):
                 report["chemical_potential_hartree"] = number(row.split()[-1])
             elif row == "<coordinates.forces":
@@ -128,7 +158,9 @@ def read_output(path, expected_input=None):
 
 def with_stress(lines, report):
     for line in lines:
-        if line.strip() == "Stress tensor (Hartree/bohr^3)":
+        if line.strip() == "The geometry optimization was achieved.":
+            report["geometry_converged"] = True
+        elif line.strip() == "Stress tensor (Hartree/bohr^3)":
             require(next(lines, "").strip().startswith("***"), "missing stress header")
             require(not next(lines, "").strip(), "unexpected stress format")
             report["stress_ha_bohr3"] = [vector(next(lines, "")) for _ in range(3)]
@@ -193,14 +225,16 @@ def has_energy(record):
 
 
 def max_delta(left, right):
-    if not left or not right or len(left) != len(right):
+    if (not left or not right or len(left) != len(right)
+            or any(not a or len(a) != len(b) for a, b in zip(left, right))):
         return None
     return max(finite(abs(a - b)) for row, other in zip(left, right) for a, b in zip(row, other))
 
 
-def same_structure(a, b):
+def same_structure(a, b, position_tol=0.0):
     """Compare the ordered final atoms and cell to their printed precision."""
-    if not all(a.get(k) and a[k] == b.get(k) for k in ("positions_angstrom", "species")):
+    distance = max_delta(a.get("positions_angstrom"), b.get("positions_angstrom"))
+    if not a.get("species") or a["species"] != b.get("species") or distance is None or distance > position_tol:
         return False
     if not a.get("cell_bohr") and not b.get("cell_bohr"):
         return True
@@ -218,6 +252,8 @@ def differences(a, b):
                        if a.get(key) is not None and b.get(key) is not None else None)
     result["force_ha_bohr"] = max_delta(a["forces_ha_bohr"], b["forces_ha_bohr"])
     result["stress_ha_bohr3"] = max_delta(a["stress_ha_bohr3"], b["stress_ha_bohr3"])
+    result["position_angstrom"] = max_delta(a.get("positions_angstrom"), b.get("positions_angstrom"))
+    result["atomic_moment_muB"] = max_delta(a.get("atomic_moments_muB"), b.get("atomic_moments_muB"))
     return result
 
 
@@ -225,14 +261,14 @@ def validate_tolerances(limits):
     require(any(value is not None for value in limits.values()), "specify an absolute tolerance")
     for value in limits.values():
         if value is not None:
-            require(finite(value) >= 0, "negative tolerance")
+            require(type(value) in (int, float) and finite(value) >= 0, "invalid tolerance")
     return limits
 
 
 def compare(a, b, tolerances):
     validate_tolerances(tolerances)
     require(has_energy(a) and has_energy(b), "both runs need converged SCF histories and energies")
-    require(same_structure(a, b), "structures differ or are missing")
+    require(same_structure(a, b, tolerances.get("position_angstrom") or 0), "structures differ or are missing")
     require(a["grid"] and a["grid"] == b["grid"], "different or missing grids")
     delta = differences(a, b)
     checks = {}
