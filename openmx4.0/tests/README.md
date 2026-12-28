@@ -223,6 +223,22 @@ agree within 10⁻⁷ and the table must contain nonzero weights. This
 symmetry check detects carryover between
 successive spin sums. It does not test a magnetic ground state.
 
+### Parallel checks at [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0)
+
+With GCC and GNU Fortran 8.5.0, Intel MPI 2021.9 and oneMKL 2023.1,
+repeat the collinear band input `guides/cwf/input.dat` in separate
+directories at two and four MPI ranks with two OpenMP threads per
+rank. Keep one library thread. Compare each result to the single-rank
+run using the same population and electronic checks. All three runs
+converged in 14 SCF samples. The largest absolute population differences
+were 1.06 × 10⁻⁹ and 7.67 × 10⁻¹⁰, respectively.
+
+The [six force replays](../../docs/force-performance.md#eight-rank-force-replay)
+against the routines at `f7f259b` gave zero component differences at
+eight ranks and two threads per rank. The two coarse GaAs solutions
+took 25 and 27 SCF samples. Agreement at fixed density leaves the
+earlier discrepancy between independent solutions unresolved.
+
 ## NPT regression
 
 Start from `work/Si_NPT_VS_PR.dat` and `work/Si_NPT_VS_WV.dat`. The
