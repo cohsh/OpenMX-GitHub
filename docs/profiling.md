@@ -247,6 +247,28 @@ before interpreting a timing difference. If independent SCF histories
 differ, [replay both force routines](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
 on the same electronic state. Keep the original comparison in the report.
 
+### Atomic Hartree quadrature
+
+For the atomic Hartree term (`UH0`), compare the same geometry and
+stress setting. With stress enabled, [the quadrature](../openmx4.0/source/eh0.c)
+runs during `Stress`. The energy stage then applies the saved local
+contributions after the core term. Without stress, `Total_Energy` includes
+the quadrature. Compare wall time and the sum of `Force`, `Stress` and
+`Total_Energy` on each rank. Summing separate rank maxima can overstate
+the cost.
+
+Each rank integrates once per ordered species pair, on-site flag and
+exact distance. Equal distances can be common in a crystal and rare
+after a displacement. Each periodic image retains its direction and
+the reverse neighbor uses its own distance. The sorted keys and integrals
+are released after the evaluation. Check peak RSS as the neighbor count
+grows. The per-atom timers cover projection and accumulation, excluding
+the shared quadrature.
+
+Compare the fixed diamond size series with a displaced system or
+`methane-ef`. Use the [Hartree checks](../openmx4.0/tests/README.md#atomic-hartree-checks)
+to distinguish a timing shift from a change in the energy or its derivatives.
+
 ## Measure scaling
 
 For a strong-scaling experiment use the same build, database and input.

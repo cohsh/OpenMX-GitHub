@@ -73,8 +73,9 @@ species-dependent setup from work that grows with the neighbor list.
 3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)
    on individual ranks. Compare `Force_VNA` before its nested counters.
    A different MPI partition can move center work into the local
-   endpoint loop. When stress is requested, compare the combined force and
-   stress time on each rank because the two stages can share work.
+   endpoint loop. For [atomic Hartree integrals](../../docs/profiling.md#atomic-hartree-quadrature),
+   compare the combined force, stress and total energy time per rank.
+   Include a displaced system to test sensitivity to repeated distances.
    Count nested timers once and check for waiting on idle ranks.
 4. If elapsed time varies with unchanged solver work, compare grid
    output, startup, placement and storage behavior. A reversal of the

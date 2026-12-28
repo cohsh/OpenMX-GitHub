@@ -28,9 +28,15 @@ class StudyTests(unittest.TestCase):
         expected = [("v1", "standard", None), ("v1", "scaling", "gaas-soc"),
                     ("v2", "size", "d64-k2")]
         files = ["FT_ProductPAO.c", "Spherical_Bessel.c", "source/radial_transform.h",
-                 "Set_Nonlocal.c", "neighbor_pairs.h"]
+                 "Set_Nonlocal.c", "neighbor_pairs.h", "radial_interpolation.h",
+                 "Dr_KumoF.c", "VH_AtomF.c", "Dr_VNAF.c", "PhiF.c"]
         for paths in [[name] for name in files] + [files]:
             self.assertEqual([(r["version"], r["set"], r["case"]) for r in study.focus(paths)], expected)
+
+    def test_hartree_focus(self):
+        files = ["eh0.c", "eh0.h", "Total_Energy.c"]
+        for paths in [[name] for name in files] + [files]:
+            self.assertEqual([r["case"] for r in study.focus(paths)], [None, "methane-ef", "d64-k2"])
 
     @staticmethod
     def series():

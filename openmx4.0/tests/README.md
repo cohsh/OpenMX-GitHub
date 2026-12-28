@@ -32,6 +32,9 @@ This target requires the numerical libraries but no PAO or VPS data.
   polynomials by Gauss–Legendre quadrature. It checks both sides of the
   series and recurrence boundaries and the limiting values at the origin.
   The extra order used by the last derivative must also be initialized.
+- `test-radial` checks polynomial values and slopes, the Coulomb tail,
+  the inner quadratic continuation and the last interpolation interval.
+  Include both the last node and its nearest floating-point predecessor.
 - `test-spin` checks the antisymmetry, cyclic commutators and squared
   norms of the angular generators for s, p, d and f projectors. It also
   tests cancellation between the two angular channels.
@@ -61,6 +64,23 @@ the standard tolerances. It also checks zero padding, recovery of a short
 nonlocal table and preservation of existing files with `scf.restart alloff`.
 These binary tables do not identify their basis, pseudopotentials or grid.
 Reuse them only for matching inputs and compatible binary representations.
+
+## Atomic Hartree checks
+
+The `test-force-density` executable also checks a one-point Coulomb
+quadrature with unequal species weights. Opposite periodic images cancel
+in the gradient and add in the stress tensor. The test changes the bond
+length between evaluations and includes a rank with zero local atoms.
+
+For a calculation with nonzero forces, compare the same input with
+`scf.stress.tensor` on and off. Check SCF histories, total energy and
+forces. At `level.of.stdout 2`, isolate `UH0` and the `force(7)` lines
+from `<Total_Ene>`. These lines give the energy gradient in Ha/Bohr.
+Negate it to obtain the physical force contribution.
+For `work/Methane_ED.dat`, compare the atomic
+`Ucore+UH0` column in the `.DecE` files at the printed precision.
+Use the [derivative tests](#force-and-stress-checks) to check signs and
+magnitudes independently of agreement between builds.
 
 ## Force and stress checks
 

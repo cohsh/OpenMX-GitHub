@@ -70,7 +70,9 @@ occupations and spin-orbit coupling consistent across runs.
 
 For force or stress changes, run the [matrix and derivative checks](../../openmx4.0/tests/README.md#force-and-stress-checks).
 Include a displaced atom or a skew cell with nonzero components.
-For neutral projectors, compare forces with stress enabled and disabled.
+For neutral projectors and [atomic Hartree terms](../../openmx4.0/tests/README.md#atomic-hartree-checks),
+compare forces with stress enabled and disabled. Force replay omits
+the Hartree contribution applied during total energy evaluation.
 Exercise unequal thread groups (two local atoms and three threads),
 then distribute the atoms across ranks. Check spinor cases separately.
 Report the difference between builds separately from the error against
