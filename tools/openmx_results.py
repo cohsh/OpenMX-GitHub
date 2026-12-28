@@ -202,8 +202,16 @@ def read_run(path):
     if metrics.exists():
         meta = json.loads(metrics.read_text(encoding="utf-8"))
         require(isinstance(meta, dict) and meta.get("returncode") == 0, "unsuccessful measurement")
-        require(meta.get("rss_scope", "direct_process") == "direct_process",
-                "incompatible peak RSS measurement scope")
+        scope = meta.get("rss_scope", "direct_process")
+        if scope == "max_rank_process":
+            from openmx_performance import rank_peaks
+            require(result["mpi_ranks"] and result["mpi_ranks"] > 1, "expected multiple MPI ranks")
+            peaks = rank_peaks(folder, result["mpi_ranks"])
+            require(meta.get("rank_peak_rss_kib") == peaks and max(peaks) == meta.get("peak_rss_kib"),
+                    "inconsistent rank memory records")
+        else:
+            require(scope == "direct_process", "incompatible peak RSS measurement scope")
+        result["rss_scope"] = scope
         wall, rss = meta.get("wall_seconds"), meta.get("peak_rss_kib")
         require(type(wall) in (float, int) and finite(wall) > 0
                 and type(rss) is int and rss > 0, "invalid wall time or peak RSS")

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from openmx_performance import compare, main, measure, peak_kib
+from openmx_performance import compare, launcher_args, main, measure, peak_kib, rank_peaks
 from test_openmx_convergence import run_record
 from test_openmx_input import SAMPLE
 from test_openmx_profile import PROFILE
@@ -108,6 +108,29 @@ class PerformanceTests(unittest.TestCase):
             (path / "run.std").touch()
             with self.assertRaisesRegex(ValueError, "distinct"):
                 compare([(path, path / "run.std")])
+
+    def test_rank_memory_and_launcher(self):
+        self.assertEqual(launcher_args("mpiexec -n {ranks}", 3), ["mpiexec", "-n", "3"])
+        with self.assertRaises(ValueError):
+            launcher_args("mpiexec -n 2", 3)
+        with tempfile.TemporaryDirectory(dir=".") as tmp:
+            root = Path(tmp)
+            for rank, rss in enumerate([100, 80, 120]):
+                path = root / f"worker-{rank}.json"
+                path.write_text(json.dumps(dict(rank=rank, returncode=0, peak_rss_kib=rss)))
+            self.assertEqual(rank_peaks(root, 3), [100, 80, 120])
+            path.write_text(json.dumps(dict(rank=0, returncode=0, peak_rss_kib=120)))
+            with self.assertRaises(ValueError):
+                rank_peaks(root, 3)
+
+    def test_dft_rate_and_variability(self):
+        runs = [dict(observation(t, 100), scf_samples=[2, 3]) for t in (12, 7, 22, 12)]
+        with patch("openmx_results.read_run", side_effect=runs):
+            report = compare([(Path("a"), Path("b")), (Path("c"), Path("d"))])
+        rate = report["dft_seconds_per_scf_sample"]
+        self.assertEqual(rate["baseline"]["median"], 3)
+        self.assertEqual(rate["candidate"]["median"], 1.5)
+        self.assertEqual(report["wall_seconds"]["mad"], {"baseline": 5, "candidate": 2.5})
 
     def test_rss_units(self):
         self.assertEqual(peak_kib(8192, "darwin"), 8)

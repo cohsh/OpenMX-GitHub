@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -22,8 +23,59 @@ def peak_kib(rss, platform):
     raise ValueError("peak RSS units are supported on Linux and macOS")
 
 
-def measure(directory, exe, source, threads=1, data=None, profile=False):
-    """Measure one process. The executable must support a direct single-rank launch."""
+def timed_process(argv, directory, environment, log, inherit=False):
+    """Measure one child, excluding resource peaks of earlier children."""
+    start = time.monotonic()
+    with subprocess.Popen(argv, cwd=str(directory), env=environment, close_fds=not inherit,
+                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT) as child:
+        _, status, usage = os.wait4(child.pid, 0)
+        wall = time.monotonic() - start
+        child.returncode = (-os.WTERMSIG(status) if os.WIFSIGNALED(status)
+                            else os.WEXITSTATUS(status))
+    return child.returncode, wall, peak_kib(usage.ru_maxrss, sys.platform)
+
+
+def rank_worker(ranks, executable, threads):
+    """Keep launcher descriptors open for MPI and record only the solver's RSS."""
+    rank = next((int(os.environ[key]) for key in
+                 ("OMPI_COMM_WORLD_RANK", "PMI_RANK", "PMIX_RANK", "SLURM_PROCID")
+                 if key in os.environ), None)
+    require(rank is not None and 0 <= rank < ranks, "missing or invalid MPI rank")
+    log = Path("run.std" if not rank else f"worker-{rank}.log")
+    with log.open("xb") as stream:
+        code, _, rss = timed_process([executable, "input.dat", "-nt", threads],
+                                     Path("."), os.environ, stream, inherit=True)
+    with Path(f"worker-{rank}.json").open("x") as stream:
+        json.dump(dict(rank=rank, returncode=code, peak_rss_kib=rss), stream)
+    return int(code != 0)
+
+
+def rank_peaks(directory, ranks):
+    peaks = []
+    for index in range(ranks):
+        row = json.loads((directory / f"worker-{index}.json").read_text())
+        require(isinstance(row, dict) and row.get("rank") == index and row.get("returncode") == 0,
+                "missing or unsuccessful MPI process")
+        rss = row.get("peak_rss_kib")
+        require(type(rss) is int and rss > 0, "invalid rank peak RSS")
+        peaks.append(rss)
+    return peaks
+
+
+def launcher_args(launcher, ranks):
+    require(type(ranks) is int and ranks > 0, "expected a positive MPI process count")
+    if ranks == 1:
+        return []
+    require(launcher, "provide a launcher containing {ranks}")
+    argv = shlex.split(launcher)
+    require(sum(arg.count("{ranks}") for arg in argv) == 1, "expected one {ranks} placeholder")
+    return [arg.replace("{ranks}", str(ranks)) for arg in argv]
+
+
+def measure(directory, exe, source, threads=1, data=None, profile=False, *,
+            ranks=1, launcher=None, environment=None):
+    """Launch the solver once, directly or through a specified MPI launcher."""
+    prefix = launcher_args(launcher, ranks)
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
             "direct measurement requires Linux or macOS")
     require(threads > 0, "threads must be positive")
@@ -33,7 +85,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False):
         require(not name.startswith(("mpiexec", "mpirun", "srun", "orterun")),
                 "use the OpenMX binary directly, without a launcher")
     for key in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "MV2_COMM_WORLD_SIZE"):
-        require(int(os.environ.get(key, "1")) == 1, "measure supports a single MPI rank")
+        require(int(os.environ.get(key, "1")) == 1, "start measurement outside an MPI rank")
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
     case = prepare_case(doc, source, directory, data)
     directory.mkdir(mode=0o700)
@@ -42,23 +94,21 @@ def measure(directory, exe, source, threads=1, data=None, profile=False):
 
     identity = file_digest(executable)
     argv = [str(executable), "input.dat", "-nt", str(threads)]
-    environment = dict(os.environ, OMP_NUM_THREADS=str(threads),
+    environment = dict(os.environ if environment is None else environment, OMP_NUM_THREADS=str(threads),
                        OPENMX_PROFILE="1" if profile else "0")
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")
-    with (directory / "run.std").open("xb") as log:
-        start = time.monotonic()
-        with subprocess.Popen(argv, cwd=str(directory), env=environment,
-                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT) as child:
-            # Wait for this PID so that earlier child processes cannot bias peak RSS.
-            _, status, usage = os.wait4(child.pid, 0)
-            wall = time.monotonic() - start
-            child.returncode = (-os.WTERMSIG(status) if os.WIFSIGNALED(status)
-                                else os.WEXITSTATUS(status))
-
-    metrics = dict(wall_seconds=wall, peak_rss_kib=peak_kib(usage.ru_maxrss, sys.platform),
-                   rss_scope="direct_process", returncode=child.returncode,
-                   mpi_ranks=1, omp_threads=threads, profile=profile, executable_sha256=identity)
+    if prefix:
+        argv = prefix + [sys.executable, str(Path(__file__).resolve()), "_rank",
+                         str(ranks), str(executable), str(threads)]
+    with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
+        code, wall, rss = timed_process(argv, directory, environment, log)
+    metrics = dict(wall_seconds=wall, peak_rss_kib=rss, rss_scope="direct_process", returncode=code,
+                   mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
+    if prefix:
+        peaks = rank_peaks(directory, ranks) if code == 0 else []
+        metrics.update(peak_rss_kib=max(peaks) if peaks else None,
+                       rank_peak_rss_kib=peaks, rss_scope="max_rank_process")
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")
@@ -132,7 +182,7 @@ def profile_summary(pairs, top):
                 max_rank_band_cache_bytes=cache)
 
 
-def compare(paths, top=None, *, reader=None, scaling=False):
+def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     """Require fixed sampling and a stable rank/thread layout on each side."""
     from openmx_results import differences, has_energy, read_run, same_structure
 
@@ -156,7 +206,7 @@ def compare(paths, top=None, *, reader=None, scaling=False):
         for side, run in zip(("baseline", "candidate"), pair):
             require(has_energy(run), "a calculation lacks confirmed convergence or a final energy")
             require(run["grid"] and run["grid"] == reference["grid"], "missing or different FFT grid")
-            require(same_structure(reference, run), "different or missing structures")
+            require(same_structure(reference, run, position_tol), "different or missing structures")
             require(reference.get("input_sha256") == run.get("input_sha256"),
                     "input.dat files differ or are missing on one side")
             binary = run.get("executable_sha256")
@@ -180,6 +230,18 @@ def compare(paths, top=None, *, reader=None, scaling=False):
                  if costs[key]["paired_ratios"] and
                  costs[key]["paired_ratios"]["min"] < 1 < costs[key]["paired_ratios"]["max"]]
     samples = [[row.get("scf_samples") for row in pair] for pair in pairs]
+    def per_sample(row):
+        time = row["stages"].get("DFT", {}).get("max_seconds")
+        count = sum(row.get("scf_samples") or [])
+        return finite(time/count) if count and time is not None else None
+
+    costs["dft_seconds_per_scf_sample"] = metric(pairs, per_sample)
+    for name in ("wall_seconds", "peak_rss_kib", "elapsed_seconds"):
+        series = list(zip(*[[run[name] for run in pair] for pair in pairs]))
+        costs[name]["samples"] = {side: list(values) for side, values in zip(("baseline", "candidate"), series)}
+        costs[name]["mad"] = {
+            side: (median(abs(x-costs[name][side]["median"]) for x in values) if costs[name][side] else None)
+            for side, values in costs[name]["samples"].items()}
     if scaling:
         require(reference.get("input_sha256"), "scaling requires input.dat in every run")
         require(builds["baseline"] == builds["candidate"], "different builds in scaling comparison")
@@ -239,4 +301,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "_rank":
+        sys.exit(rank_worker(int(sys.argv[2]), sys.argv[3], sys.argv[4]))
     sys.exit(json_main(main, error_exit=2))
