@@ -12,8 +12,9 @@ from openmx_schema import UNKNOWN
 
 
 # The fixed standard suite remains the control. Add only affected pathways.
-RADIAL = ("bessel", "radial_transform", "setpara_dft", "set_nonlocal", "set_olp_kin",
-          "set_proexpn_vna", "neighbor_pairs", "ft_nlp", "ft_pao", "ft_productpao",
+TWO_CENTER = ("set_nonlocal", "set_olp_kin", "set_proexpn_vna", "neighbor_pairs", "rf_besself")
+RADIAL = ("bessel", "radial_transform", "setpara_dft", *TWO_CENTER,
+          "ft_nlp", "ft_pao", "ft_productpao",
           "ft_proexpn_vna", "ft_vna", "radial_interpolation", "kumof", "vh_atomf",
           "vnaf", "phif")
 HARTREE = ("eh0", "total_energy")
@@ -22,11 +23,11 @@ FOCUS = (
     (("divide_conquer.",), "v1", "large", "diamond-dc"),
     (("krylov",), "v1", "large", "diamond-krylov"),
     (("mixing", "pulay", "spin", "hubbard"), "v1", "large", "fe-bcc-16"),
-    (("force", "stress", "projector", "md_", "geoopt", *HARTREE), "v1", "large", "methane-ef"),
+    (("force", "stress", "projector", "md_", "geoopt", *TWO_CENTER, *HARTREE), "v1", "large", "methane-ef"),
     (("noncol", "spin", "force", "projector", *RADIAL), "v1", "scaling", "gaas-soc"),
     (("band_", "mpi", "openmp", "fft"), "v1", "scaling", "diamond-64"),
     (("band_", "eigen", "elpa", "kpoint"), "v2", "kmesh", "d8-k8"),
-    (("alloc", "memory", "grid", "fft", "hamiltonian", "force", *RADIAL, *HARTREE),
+    (("alloc", "memory", "grid", "fft", "band_solver", "hamiltonian", "force", *RADIAL, *HARTREE),
      "v2", "size", "d64-k2"),
     (("mpi", "openmp", "redist"), "v2", "scaling", "d64-k2"),
 )

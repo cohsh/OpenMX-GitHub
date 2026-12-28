@@ -28,10 +28,18 @@ class StudyTests(unittest.TestCase):
         expected = [("v1", "standard", None), ("v1", "scaling", "gaas-soc"),
                     ("v2", "size", "d64-k2")]
         files = ["FT_ProductPAO.c", "Spherical_Bessel.c", "source/radial_transform.h",
-                 "Set_Nonlocal.c", "neighbor_pairs.h", "radial_interpolation.h",
+                 "radial_interpolation.h",
                  "Dr_KumoF.c", "VH_AtomF.c", "Dr_VNAF.c", "PhiF.c"]
         for paths in [[name] for name in files] + [files]:
             self.assertEqual([(r["version"], r["set"], r["case"]) for r in study.focus(paths)], expected)
+
+    def test_repeated_two_center_and_band_work(self):
+        for path in ("Set_Nonlocal.c", "Set_ProExpn_VNA.c", "Set_OLP_Kin.c",
+                     "neighbor_pairs.h", "RF_BesselF.c"):
+            cases = [row["case"] for row in study.focus([path, path])]
+            self.assertEqual(cases, [None, "methane-ef", "gaas-soc", "d64-k2"])
+        for path in ("band_solver.c", "band_solver.h"):
+            self.assertIn("d64-k2", [row["case"] for row in study.focus([path])])
 
     def test_hartree_focus(self):
         files = ["eh0.c", "eh0.h", "Total_Energy.c"]

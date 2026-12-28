@@ -38,8 +38,6 @@ This target requires the numerical libraries but no PAO or VPS data.
   On the first momentum interval a PAO uses the continuation of the
   second segment. A nonlocal projector uses a reflected neighbor. The
   test uses unequal cubic slopes to distinguish these conventions.
-  Check that `1DFFT.NumGridK 2`, `1DFFT.NumGridR 0` and
-  `1DFFT.EnergyCutoff -1` each stop a separate run before the transform.
 - `test-spin` checks the antisymmetry, cyclic commutators and squared
   norms of the angular generators for s, p, d and f projectors. It also
   tests cancellation between the two angular channels.
@@ -62,7 +60,9 @@ python3 openmx4.0/tests/check_radial.py radial-runs \
   --exe openmx4.0/source/openmx --baseline ./openmx-base --threads 4
 ```
 
-The test exchanges only the five radial tables between the two builds.
+The candidate must reject `1DFFT.NumGridK 2`, `1DFFT.NumGridR 0` and
+`1DFFT.EnergyCutoff -1` in separate runs with a diagnostic for each keyword.
+The test then exchanges only the five radial tables between the two builds.
 Each run starts without a saved charge density. A missing density restart
 is expected. The test checks the converged state and observables against
 the standard tolerances. It also checks zero padding, recovery of a short

@@ -24,7 +24,7 @@ def check(args):
     args.directory.mkdir(mode=0o700)
     suffixes = ("ftpao", "ftnlp", "ftPEvna", "ftCvna", "ftProPAO")
 
-    def run(label, exe, tables=None, mode="off"):
+    def run(label, exe, tables=None, mode="off", invalid=None):
         folder = args.directory / label
         folder.mkdir(mode=0o700)
         restart = folder / (name + "_rst")
@@ -36,8 +36,15 @@ def check(args):
             for s, path in paths.items():
                 path.write_bytes(tables[s])
         case_input = prepare_case(doc, template, folder, args.data)
-        (folder / "input.dat").write_text(case_input.derive({"scf.restart": mode}).text)
-        invoke(folder, exe, ["input.dat", "-nt", str(args.threads)])
+        settings = {"scf.restart": mode}
+        if invalid:
+            settings[invalid[0]] = invalid[1]
+        (folder / "input.dat").write_text(case_input.derive(settings).text)
+        invoke(folder, exe, ["input.dat", "-nt", str(args.threads)],
+               error=invalid[0] if invalid else None)
+        if invalid:
+            print(json.dumps(dict(test=label, status="passed")), flush=True)
+            return
         result = read_run(folder / "run.std")
         check_state(result, case["state"])
         require(result["mpi_ranks"] == 1 and result["omp_threads"] == args.threads,
@@ -45,6 +52,9 @@ def check(args):
         values = {s: path.read_bytes() for s, path in paths.items()}
         require(all(values.values()), "empty transform table")
         return result, values
+
+    for key, value in (("NumGridK", "2"), ("NumGridR", "0"), ("EnergyCutoff", "-1")):
+        run("invalid-" + key, current, invalid=("1DFFT." + key, value))
 
     reference, old = run("baseline", previous)
     fresh, new = run("candidate", current)
