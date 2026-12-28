@@ -68,12 +68,10 @@ static double Set_ProExpn(ProjectorMatrix matrix)
    in the KB or Blochl separable form in momentum space.
   ****************************************************/
   static int firsttime=1;
-  int L,i,j,L0,Mul0,spe;
+  int L,i,j;
   PairBasis basis = Pair_Basis();
   int numprocs,myid,Num_RVNA;
   int *VNA_List;
-  double kmin,kmax,Dk,Normk,tmp10;
-  double ****Bessel_Pro00, ****Bessel_Pro01;
   double TStime,TEtime;
   double time0,time1,time2,time3,time4,time5;
   int OneD_Nloop = matrix.count;
@@ -93,22 +91,6 @@ static double Set_ProExpn(ProjectorMatrix matrix)
 
   VNA_List = Force_Buffer(Num_RVNA,sizeof(*VNA_List),0);
 
-  double ****tables[2];
-  for (int t=0; t<2; t++){
-    double ****table = tables[t] = Force_Buffer(SpeciesNum,sizeof(*table),0);
-    for (spe=0; spe<SpeciesNum; spe++){
-      table[spe] = Force_Buffer(Spe_MaxL_Basis[spe]+1,sizeof(**table),0);
-      for (L0=0; L0<=Spe_MaxL_Basis[spe]; L0++){
-        int n = Spe_Num_Basis[spe][L0];
-        table[spe][L0] = Force_Buffer(n,sizeof(***table),0);
-        for (Mul0=0; Mul0<n; Mul0++)
-          table[spe][L0][Mul0] = Force_Buffer(GL_Mesh,sizeof(double),0);
-      }
-    }
-  }
-  Bessel_Pro00 = tables[0];
-  Bessel_Pro01 = tables[1];
-
   if (firsttime) {
     Report_Projector_Workspace("Set_ProExpn_VNA",basis,Num_RVNA,List_YOUSO[35]);
     firsttime=0;
@@ -122,192 +104,45 @@ static double Set_ProExpn(ProjectorMatrix matrix)
     time5 = 0.0;
   }
 
-  /************************************************************
-   Spe_Num_RVPS[Hwan]     ->  Num_RVNA = List_YOUSO[34]*(List_YOUSO[35]+1)
-   Spe_VPS_List[Hwan][L]  ->  VNA_List[L] = 0,0,0,.., 1,1,1,.., 2,2,2,..,
-   List_YOUSO[19]         ->  Num_RVNA
-   List_YOUSO[30]         ->  List_YOUSO[35]
-  *************************************************************/
-
+  PairOrbitals orbitals = Tabulate_Orbitals(basis,PAIR_NEUTRAL);
+  const double **rows = Force_Buffer((size_t)SpeciesNum*Num_RVNA,sizeof(*rows),0);
   L = 0;
-  for (i=0; i<=List_YOUSO[35]; i++){    /* max L */
-    for (j=0; j<List_YOUSO[34]; j++){   /* # of radial projectors */
-      VNA_List[L]  = i;
+  for (i=0; i<=List_YOUSO[35]; i++){
+    for (j=0; j<List_YOUSO[34]; j++){
+      VNA_List[L] = i;
+      for (int s=0; s<SpeciesNum; s++)
+        rows[(size_t)s*Num_RVNA+L] = Spe_VNA_Bessel[s][i][j];
       L++;
     }
   }
 
-  /************************************************************
-   pre-calculate the time consuming part in the 'time1' part
-  *************************************************************/
-
-  kmin = Radial_kmin;
-  kmax = PAO_Nkmax;
-  Dk = kmax - kmin;
-
-  for (spe=0; spe<SpeciesNum; spe++){
-
-    for (L0=0; L0<=Spe_MaxL_Basis[spe]; L0++){
-      for (Mul0=0; Mul0<Spe_Num_Basis[spe][L0]; Mul0++){
-
-#pragma omp parallel shared(Mul0,L0,spe,Bessel_Pro01,Bessel_Pro00,GL_Weight,Dk,GL_NormK) private(i,Normk,tmp10)
-	{
-
-	  int OMPID,Nthrds,Nprocs;
-
-	  /* get info. on OpenMP */
-
-	  OMPID = omp_get_thread_num();
-	  Nthrds = omp_get_num_threads();
-	  Nprocs = omp_get_num_procs();
-
-	  for (i=OMPID*GL_Mesh/Nthrds; i<(OMPID+1)*GL_Mesh/Nthrds; i++){
-
-	    Normk = GL_NormK[i];
-	    tmp10 = 0.50*Dk*GL_Weight[i]*Normk*Normk;
-
-	    Bessel_Pro00[spe][L0][Mul0][i] = RF_BesselF(spe,L0,Mul0,Normk)*tmp10;
-	    Bessel_Pro01[spe][L0][Mul0][i] = Bessel_Pro00[spe][L0][Mul0][i]*Normk;
-	  }
-
-#pragma omp flush(Bessel_Pro00,Bessel_Pro01)
-
-	} /* #pragma omp parallel */
-
-      }
-    }
-  }
-
-  /************************************************************
-    start the main calculation
-  *************************************************************/
-
-#pragma omp parallel shared(time_per_atom,DS_VNA,Comp2Real,Spe_VNA_Bessel,Bessel_Pro01,Bessel_Pro00,GL_NormK,List_YOUSO,VNA_List,Num_RVNA,Spe_Num_Basis,Spe_MaxL_Basis,PAO_Nkmax,atv,Gxyz,ncn,natn,Spe_Atom_Cut1,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop,time1,time2,time3)
-
+#pragma omp parallel
   {
-    int i,num0,num1;
-    int L0,Mul0,L,L1,M0,M1,LL,Mul1;
-    int Lmax,Lmax_Four_Int;
-    double kmin,kmax,Sk,Dk;
-    double tmp1,tmp2;
-    double ***SumNL0;
-    double ***SumNLr0;
-    double *Bes00;
-    double *Bes01;
+    int num0,num1,L0,Mul0,L,L1,M0,M1;
     BesselTable bessel = {0};
     double stime,etime;
-
-
-    /* allocation of arrays */
-
-    PairComponents components = Projector_Components(basis,Num_RVNA,List_YOUSO[35]);
-    SumNL0 = components.radial[0];
-    SumNLr0 = components.radial[1];
-    SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,2*List_YOUSO[35]+1);
-
-    Bes00 = (double*)malloc(sizeof(double)*GL_Mesh);
-    Bes01 = (double*)malloc(sizeof(double)*GL_Mesh);
-
+    PairComponents components = Projector_Components(&orbitals,Num_RVNA,List_YOUSO[35]);
     TwoCenterPair pair;
     ForceRange range = Force_Range(OneD_Nloop);
     while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,0,&pair)){
       const int Cwan = pair.left, Hwan = pair.right;
-
-      /****************************************************
-         evaluate ovelap integrals <chi0|P> between PAOs
-         and progectors of nonlocal VNA potentials.
-      ****************************************************/
-      /****************************************************
-              \int RL(k)*RL'(k)*jl(k*R) k^2 dk^3
-      ****************************************************/
-
-      kmin = Radial_kmin;
-      kmax = PAO_Nkmax;
-      Sk = kmax + kmin;
-      Dk = kmax - kmin;
-
-      FOR_BASIS_SHELL(Cwan,L0,Mul0){
-          for (L=0; L<Num_RVNA; L++){
-            L1 = VNA_List[L];
-            Clear_Pair_Shell(&components,L0,Mul0,L1,L);
-	  }
-      }
-
-      Lmax = -10;
-      for (L=0; L<Num_RVNA; L++){
-	if (Lmax<VNA_List[L]) Lmax = VNA_List[L];
-      }
-      if (Spe_MaxL_Basis[Cwan]<Lmax)
-	Lmax_Four_Int = 2*Lmax;
-      else
-        Lmax_Four_Int = 2*Spe_MaxL_Basis[Cwan];
-
-      Tabulate_Bessel(&bessel,Lmax_Four_Int,pair.r,GL_Mesh,GL_NormK,0,0,NULL);
-
-      /* LL loop */
-
-      for(LL=0; LL<=Lmax_Four_Int; LL++){
-
-	FOR_BASIS_SHELL(Cwan,L0,Mul0){
-	    for (L=0; L<Num_RVNA; L++){
-	      SumNL0[L0][Mul0][L] = 0.0;
-	      SumNLr0[L0][Mul0][L] = 0.0;
-	    }
-	}
-
-        /* Gauss-Legendre quadrature */
-
-        if (measure_time) dtime(&stime);
-
-        FOR_BASIS_SHELL(Cwan,L0,Mul0){
-
-            for (i=0; i<GL_Mesh; i++){
-              Bes00[i] = Bessel_Pro00[Cwan][L0][Mul0][i]*bessel.value[LL][i];
-              Bes01[i] = Bessel_Pro01[Cwan][L0][Mul0][i]*bessel.derivative[LL][i];
-            }
-
-            L = 0;
-            for (L1=0; L1<=List_YOUSO[35]; L1++){
-              for (Mul1=0; Mul1<List_YOUSO[34]; Mul1++){
-
-                tmp1 = 0.0;
-                tmp2 = 0.0;
-
-                for (i=0; i<GL_Mesh; i++){
-                  tmp1 += Bes00[i]*Spe_VNA_Bessel[Hwan][L1][Mul1][i];
-                  tmp2 += Bes01[i]*Spe_VNA_Bessel[Hwan][L1][Mul1][i];
-		}
-
-		SumNL0[L0][Mul0][L]  = tmp1;
-		SumNLr0[L0][Mul0][L] = tmp2;
-
-                L++;
-	      }
-	    }
-        }
-
-        if (measure_time && range.id==0){
-          dtime(&etime);
-          time1 += etime - stime;
-	}
-
-	/****************************************************
-         for "overlap",
-	    sum_m 8*(-i)^{-L0+L1+l}*
-	          C_{L0,-M0,L1,M1,l,m}*
-	          \int RL(k)*RL'(k)*jl(k*R) k^2 dk^3,
-	****************************************************/
-
+      Clear_Projectors(&pair,&components,VNA_List,0,Num_RVNA);
+      int limit = Pair_Bessel(&bessel,&pair,List_YOUSO[35],&orbitals);
+      for (int l=0; l<=limit; l++){
         if (measure_time && range.id==0) dtime(&stime);
-
-	Expand_Projectors(&pair,&components,LL,VNA_List,0,Num_RVNA);
-
+        Project_Radial(&pair,&components,&orbitals,&bessel,l,VNA_List,0,Num_RVNA,
+                       rows ? rows+(size_t)Hwan*Num_RVNA : NULL);
         if (measure_time && range.id==0){
           dtime(&etime);
-          time2 += etime - stime;
-	}
-
-      } /* LL */
+          time1 += etime-stime;
+          dtime(&stime);
+        }
+        Expand_Projectors(&pair,&components,l,VNA_List,0,Num_RVNA);
+        if (measure_time && range.id==0){
+          dtime(&etime);
+          time2 += etime-stime;
+        }
+      }
 
       /****************************************************
                         Complex to Real
@@ -323,12 +158,12 @@ static double Set_ProExpn(ProjectorMatrix matrix)
 	  for (L=0; L<Num_RVNA; L++){
 	    L1 = VNA_List[L];
 
-              Transform_Shell(transforms,&components,L0,Mul0,L1,L);
+              Transform_Shell(components.transforms,&components,L0,Mul0,L1,L);
 	    for (M0=-L0; M0<=L0; M0++){
 	      for (M1=-L1; M1<=L1; M1++){
 
                 double value[4];
-                Pair_Integral(&pair,transforms,L0+M0,L1,M1,value);
+                Pair_Integral(&pair,components.transforms,L0+M0,L1,M1,value);
                 for (int d=0; d<4; d++)
                   DS_VNA[d][pair.atom][pair.h][num0+L0+M0][num1+L1+M1] =
                     (d==0 ? 8.0 : -8.0)*(Type_DS_VNA)value[d];
@@ -355,10 +190,7 @@ static double Set_ProExpn(ProjectorMatrix matrix)
     /* freeing of arrays */
 
     Free_Bessel_Table(&bessel);
-    Free_Spin_Orbitals(transforms);
 
-    free(Bes00);
-    free(Bes01);
 
     Free_Pair_Components(&components);
 
@@ -379,19 +211,8 @@ static double Set_ProExpn(ProjectorMatrix matrix)
   ****************************************************/
 
   free(VNA_List);
-
-  for (int t=0; t<2; t++){
-    double ****table = tables[t];
-    for (spe=0; spe<SpeciesNum; spe++){
-      for (L0=0; L0<=Spe_MaxL_Basis[spe]; L0++){
-        for (Mul0=0; Mul0<Spe_Num_Basis[spe][L0]; Mul0++)
-          free(table[spe][L0][Mul0]);
-        free(table[spe][L0]);
-      }
-      free(table[spe]);
-    }
-    free(table);
-  }
+  free(rows);
+  free(orbitals.samples);
 
   /* for time */
   dtime(&TEtime);
@@ -482,7 +303,7 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
 
 		for(LL=0; LL<=Lmax_Four_Int; LL++){
 
-		  if (abs(L1-LL)<=L0 && L0<=(L1+LL) ){
+		  if (Pair_Couples(L0,L1,LL)){
 
 		    sum  = 0.0;
 		    sumr = 0.0;

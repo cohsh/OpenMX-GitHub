@@ -102,6 +102,8 @@ static inline int Next_Conjugate_Harmonic(const TwoCenterPair *p, int l, int *m,
 typedef struct {
   dcomplex ******projector;
   double ****radial;
+  double *quadrature;
+  SpinOrbitalBlock transforms;
   dcomplex ******orbitals[4];
 } PairComponents;
 
@@ -112,7 +114,6 @@ typedef struct {
 PairBasis Pair_Basis(void);
 size_t Pair_Orbital_Size(PairBasis basis);
 void Report_Projector_Workspace(const char *name, PairBasis basis, int count, int max_l);
-PairComponents Projector_Components(PairBasis basis, int count, int max_l);
 PairComponents Orbital_Components(PairBasis basis);
 void Free_Pair_Components(PairComponents *c);
 
@@ -156,12 +157,17 @@ typedef struct {
   double value, derivative;
 } PairExpansion;
 
+static inline int Pair_Couples(int l0, int l1, int l)
+{
+  return abs(l1-l)<=l0 && l0<=l1+l;
+}
+
 /* Overlap and kinetic energy share the same angular coefficients. */
 static inline void Expand_Pair(int l0, int radial, int l1, int column, int l, int m,
                                dcomplex y, dcomplex dt, dcomplex dp,
                                const PairExpansion *terms, int count)
 {
-  if (abs(l1-l)>l0 || l0>l1+l) return;
+  if (!Pair_Couples(l0,l1,l)) return;
   dcomplex phase = Im_pow(-1,-l0+l1+l);
   y = Cmul(phase,y);
   dt = Cmul(phase,dt);
@@ -209,14 +215,74 @@ static inline void Transform_Shell(SpinOrbitalBlock block, const PairComponents 
   }
 }
 
-static inline int Uniform_Bessel(BesselTable *b, const TwoCenterPair *pair,
-                                 int max_l, double *step)
+/* Samples are shared by all pairs in a single integral evaluation. */
+typedef enum { PAIR_OVERLAP, PAIR_NONLOCAL, PAIR_NEUTRAL } PairMesh;
+
+typedef struct {
+  PairBasis basis;
+  int points, stride;
+  double step, *samples;
+  const double *grid;
+} PairOrbitals;
+
+PairOrbitals Tabulate_Orbitals(PairBasis basis, PairMesh mesh);
+PairComponents Projector_Components(const PairOrbitals *t, int count, int max_l);
+
+static inline double *Orbital_Row(const PairOrbitals *t, int species, int l, int radial)
+{
+  size_t shell = ((size_t)species*t->basis.channels+l)*t->basis.radial+radial;
+  return t->samples + shell*t->stride;
+}
+
+static inline double Pair_Momentum(const PairOrbitals *t, int i)
+{
+  return t->grid ? t->grid[i] : Radial_kmin+i*t->step;
+}
+
+static inline int Pair_Bessel(BesselTable *b, const TwoCenterPair *pair,
+                              int max_l, const PairOrbitals *t)
 {
   int left = Spe_MaxL_Basis[pair->left];
   int limit = 2*(left>max_l ? left : max_l);
-  *step = (PAO_Nkmax-Radial_kmin)/(double)OneD_Grid;
-  Tabulate_Bessel(b,limit,pair->r,OneD_Grid+1,NULL,Radial_kmin,*step,NULL);
+  Tabulate_Bessel(b,limit,pair->r,t->points,t->grid,Radial_kmin,t->step,NULL);
   return limit;
+}
+
+/* Preserve ascending quadrature order for each projector and derivative. */
+static inline void Project_Radial(const TwoCenterPair *pair, const PairComponents *c,
+                                  const PairOrbitals *t, const BesselTable *b, int l,
+                                  const int *angular, int begin, int end,
+                                  const double *const *projectors)
+{
+  int l0, radial, n = t->points;
+  double *value = c->quadrature, *slope = value+n;
+  FOR_BASIS_SHELL(pair->left,l0,radial){
+    const double *row = Orbital_Row(t,pair->left,l0,radial);
+    for (int i=0; i<n; i++){
+      value[i] = row[i]*b->value[l][i];
+      slope[i] = row[n+i]*b->derivative[l][i];
+    }
+    for (int k=begin; k<end; k++){
+      double sum = 0.0, dr = 0.0;
+      if (Pair_Couples(l0,angular[k],l)){
+        const double *p = projectors[k];
+        for (int i=0; i<n; i++){
+          sum += value[i]*p[i];
+          dr += slope[i]*p[i];
+        }
+      }
+      c->radial[0][l0][radial][k] = sum;
+      c->radial[1][l0][radial][k] = dr;
+    }
+  }
+}
+
+static inline void Clear_Projectors(const TwoCenterPair *pair, const PairComponents *c,
+                                     const int *angular, int begin, int end)
+{
+  int l0, radial;
+  FOR_BASIS_SHELL(pair->left,l0,radial)
+    for (int k=begin; k<end; k++) Clear_Pair_Shell(c,l0,radial,angular[k],k);
 }
 
 /* Complete the transformation to real harmonics in increasing m order.

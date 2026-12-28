@@ -84,104 +84,48 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
   MPI_Barrier(mpi_comm_level1);
   if (measure_time) dtime(&stime);
 
-#pragma omp parallel shared(List_YOUSO,time_per_atom,DS_NL,Comp2Real,OneD_Grid,Spe_Num_RVPS,Spe_VPS_List,Spe_Num_Basis,Spe_MaxL_Basis,PAO_Nkmax,VPS_j_dependency,atv,Gxyz,WhatSpecies,ncn,natn,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop,Ngrid_NormK,NormK,Spe_NLRF_Bessel)
+  PairOrbitals orbitals = Tabulate_Orbitals(basis,PAIR_NONLOCAL);
+  /* Column zero is reserved. Keep spin-orbit channels separate even
+     though both use the same mesh and spherical Bessel functions. */
+  const double ***rows = Force_Buffer(SpeciesNum,sizeof(*rows),0);
+  double **samples = Force_Buffer(SpeciesNum,sizeof(*samples),0);
+#pragma omp parallel for schedule(static)
+  for (int s=0; s<SpeciesNum; s++){
+    int count = Spe_Num_RVPS[s]+1;
+    size_t total = (size_t)count*(VPS_j_dependency[s]+1);
+    rows[s] = Force_Buffer(total,sizeof(*rows[s]),0);
+    samples[s] = Force_Buffer(total,orbitals.points*sizeof(double),0);
+    for (int so=0; so<=VPS_j_dependency[s]; so++){
+      for (int p=1; p<count; p++){
+        size_t col = (size_t)so*count+p;
+        double *row = samples[s]+col*orbitals.points;
+        rows[s][col] = row;
+        for (int i=0; i<orbitals.points; i++)
+          row[i] = radial_momentum(Ngrid_NormK,Pair_Momentum(&orbitals,i),NormK,
+                                   Spe_NLRF_Bessel[so][s][p],1);
+      }
+    }
+  }
+
+#pragma omp parallel
   {
-
-    int so,i;
-    int LL,L0,L1,L,Mul0,num0,num1;
-    int Lmax,Lmax_Four_Int;
-
-    double Normk;
-    double Bessel_Pro0,Bessel_Pro1;
-    double h,coe0;
-    double tmp0,tmp1,tmp2,tmp3,tmp4;
+    int L0,L1,L,Mul0,num0,num1;
     BesselTable bessel = {0};
-    double ***SumNL0;
-    double ***SumNLr0;
-
-
-    /* allocation of arrays */
-
-    PairComponents components = Projector_Components(basis,List_YOUSO[19]+1,List_YOUSO[30]);
-    SumNL0 = components.radial[0];
-    SumNLr0 = components.radial[1];
-    SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,2*List_YOUSO[30]+1);
-
+    PairComponents components = Projector_Components(&orbitals,List_YOUSO[19]+1,List_YOUSO[30]);
     TwoCenterPair pair;
     ForceRange range = Force_Range(OneD_Nloop);
     while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,0,&pair)){
       const int Cwan = pair.left, Hwan = pair.right;
-
-      /* Both spin-orbit channels use the same radial mesh and distance. */
-      Lmax = Projector_Max_L(Hwan);
-      Lmax_Four_Int = Uniform_Bessel(&bessel,&pair,Lmax,&h);
-
-      for (so=0; so<=VPS_j_dependency[Hwan]; so++){
-
-	/****************************************************
-           Evaluate ovelap integrals <chi0|P> between PAOs
-           and progectors of nonlocal potentials.
-	****************************************************/
-	/****************************************************
-                \int RL(k)*RL'(k)*jl(k*R) k^2 dk^3
-	****************************************************/
-
-	FOR_BASIS_SHELL(Cwan,L0,Mul0){
-	    for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
-	      L1 = Spe_VPS_List[Hwan][L];
-	      Clear_Pair_Shell(&components,L0,Mul0,L1,L);
-	    }
-	}
-
-	/* LL loop */
-
-	for(LL=0; LL<=Lmax_Four_Int; LL++){
-
-	  FOR_BASIS_SHELL(Cwan,L0,Mul0){
-	      for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
-		SumNL0[L0][Mul0][L] = 0.0;
-		SumNLr0[L0][Mul0][L] = 0.0;
-	      }
-	  }
-
-	  for (i=0; i<=OneD_Grid; i++){
-
-	    coe0 = Trapezoid_Weight(i);
-
-	    Normk = Radial_kmin + (double)i*h;
-
-	    FOR_BASIS_SHELL(Cwan,L0,Mul0){
-
-		Bessel_Pro0 = RF_BesselF(Cwan,L0,Mul0,Normk);
-		tmp0 = coe0*h*Normk*Normk*Bessel_Pro0;
-		tmp1 = tmp0*bessel.value[LL][i];
-		tmp2 = tmp0*Normk*bessel.derivative[LL][i];
-
-		for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
-
-		  Bessel_Pro1 = radial_momentum(Ngrid_NormK,Normk,NormK,Spe_NLRF_Bessel[so][Hwan][L],1);
-
-		  tmp3 = tmp1*Bessel_Pro1;
-		  tmp4 = tmp2*Bessel_Pro1;
-		  SumNL0[L0][Mul0][L]  += tmp3;
-		  SumNLr0[L0][Mul0][L] += tmp4;
-		}
-	    }
-	  }
-
-	  /****************************************************
-            For "overlap",
-            sum_m 8*(-i)^{-L0+L1+l}*
-                  C_{L0,-M0,L1,M1,l,m}*
-                  \int RL(k)*RL'(k)*jl(k*R) k^2 dk^3,
-	  ****************************************************/
-
-	  Expand_Projectors(&pair,&components,LL,Spe_VPS_List[Hwan],1,Spe_Num_RVPS[Hwan]+1);
-	} /* LL */
-
-	/****************************************************
-                           complex to real
-	****************************************************/
+      int limit = Pair_Bessel(&bessel,&pair,Projector_Max_L(Hwan),&orbitals);
+      int count = Spe_Num_RVPS[Hwan]+1;
+      const int *angular = Spe_VPS_List[Hwan];
+      for (int so=0; so<=VPS_j_dependency[Hwan]; so++){
+        Clear_Projectors(&pair,&components,angular,1,count);
+        for (int l=0; l<=limit; l++){
+          Project_Radial(&pair,&components,&orbitals,&bessel,l,angular,1,count,
+                         rows[Hwan]+so*count);
+          Expand_Projectors(&pair,&components,l,angular,1,count);
+        }
 
 	num0 = 0;
 	FOR_BASIS_SHELL(Cwan,L0,Mul0){
@@ -190,7 +134,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
 	    for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
 	      L1 = Spe_VPS_List[Hwan][L];
 
-              Write_Pair_Shell(&pair,transforms,&components,L0,Mul0,L1,L,
+              Write_Pair_Shell(&pair,components.transforms,&components,L0,Mul0,L1,L,
                                num0,num1,DS_NL[so]);
               num1 = num1 + 2*L1 + 1;
 	    }
@@ -206,13 +150,20 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
     /* freeing of arrays */
 
     Free_Bessel_Table(&bessel);
-    Free_Spin_Orbitals(transforms);
 
     Free_Pair_Components(&components);
 
 #pragma omp flush(DS_NL)
 
   } /* #pragma omp parallel */
+
+  for (int s=0; s<SpeciesNum; s++){
+    free(rows[s]);
+    free(samples[s]);
+  }
+  free(rows);
+  free(samples);
+  free(orbitals.samples);
 
   if (measure_time){
     dtime(&etime);

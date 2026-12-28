@@ -34,6 +34,38 @@ void Free6D_dcomplex(dcomplex****** buffer);
 void Free4D_double(double**** buffer);
 #endif
 
+/* Interpolate each selected orbital once per mesh. On the two projector
+   grids store the integration weight and its extra k factor for d/dr. */
+PairOrbitals Tabulate_Orbitals(PairBasis basis, PairMesh mesh)
+{
+  int n = mesh==PAIR_NEUTRAL ? GL_Mesh : OneD_Grid+1;
+  double span = PAO_Nkmax-Radial_kmin;
+  PairOrbitals t = {basis,n,mesh==PAIR_OVERLAP ? n : 2*n,
+                    mesh==PAIR_NEUTRAL ? 0.0 : span/OneD_Grid,
+                    NULL,mesh==PAIR_NEUTRAL ? GL_NormK : NULL};
+  size_t shells = (size_t)SpeciesNum*basis.channels*basis.radial;
+  t.samples = Force_Buffer(shells,t.stride*sizeof(double),0);
+#pragma omp parallel for schedule(static)
+  for (int s=0; s<SpeciesNum; s++){
+    int l, radial;
+    FOR_BASIS_SHELL(s,l,radial){
+      double *row = Orbital_Row(&t,s,l,radial);
+      for (int i=0; i<n; i++){
+        double k = Pair_Momentum(&t,i);
+        double f = RF_BesselF(s,l,radial,k);
+        if (mesh==PAIR_OVERLAP) row[i] = f;
+        else{
+          double weight = mesh==PAIR_NEUTRAL ? 0.5*span*GL_Weight[i]
+                                             : Trapezoid_Weight(i)*t.step;
+          row[i] = weight*k*k*f;
+          row[n+i] = row[i]*k;
+        }
+      }
+    }
+  }
+  return t;
+}
+
 double Set_OLP_Kin(double *****OLP, double *****H0)
 {
   /****************************************************
@@ -87,7 +119,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 
   OneD_Nloop = Neighbor_Pairs(&OneD2Mc_AN, &OneD2h_AN);
 
-  /* OpenMP */
+  PairOrbitals orbitals = Tabulate_Orbitals(basis,PAIR_OVERLAP);
 
 #pragma omp parallel
   {
@@ -97,7 +129,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
     int i,j,k,l,m,p;
     int num0,num1;
 
-    double h;
+    double h = orbitals.step;
     double Bessel_Pro0,Bessel_Pro1;
     double tmp0,tmp1,tmp2,tmp3,tmp4;
     double coe0,coe1;
@@ -137,7 +169,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 	  }
       }
 
-      Lmax_Four_Int = Uniform_Bessel(&bessel,&pair,Spe_MaxL_Basis[Hwan],&h);
+      Lmax_Four_Int = Pair_Bessel(&bessel,&pair,Spe_MaxL_Basis[Hwan],&orbitals);
 
       /* l loop */
 
@@ -153,12 +185,12 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 
           coe0 = Trapezoid_Weight(i);
 
-	  Normk = Radial_kmin + (double)i*h;
+	  Normk = Pair_Momentum(&orbitals,i);
           Normk2 = Normk*Normk;
 
 	  FOR_BASIS_SHELL(Cwan,L0,Mul0){
 
-	      Bessel_Pro0 = RF_BesselF(Cwan,L0,Mul0,Normk);
+	      Bessel_Pro0 = Orbital_Row(&orbitals,Cwan,L0,Mul0)[i];
 
               tmp0 = coe0*h*Normk2*Bessel_Pro0;
               tmp1 = tmp0*bessel.value[l][i];
@@ -166,7 +198,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 
 	      FOR_BASIS_SHELL(Hwan,L1,Mul1){
 
-                  Bessel_Pro1 = RF_BesselF(Hwan,L1,Mul1,Normk);
+                  Bessel_Pro1 = Orbital_Row(&orbitals,Hwan,L1,Mul1)[i];
 
                   tmp3 = tmp1*Bessel_Pro1;
                   tmp4 = tmp2*Bessel_Pro1;
@@ -311,6 +343,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
                    freeing of arrays:
   ****************************************************/
 
+  free(orbitals.samples);
   free(OneD2h_AN);
   free(OneD2Mc_AN);
 
@@ -439,12 +472,15 @@ void Report_Projector_Workspace(const char *name, PairBasis b, int count, int ma
   }
 }
 
-PairComponents Projector_Components(PairBasis b, int count, int max_l)
+PairComponents Projector_Components(const PairOrbitals *t, int count, int max_l)
 {
+  PairBasis b = t->basis;
   PairComponents c = {0};
   count = projector_columns(count);
   c.projector = Allocate6D_dcomplex(4,b.channels,b.radial,b.width,count,2*max_l+1);
   c.radial = Allocate4D_double(2,b.channels,b.radial,count);
+  c.quadrature = Force_Buffer(t->points,2*sizeof(double),0);
+  c.transforms = Pair_Transforms(1,b.width,2*max_l+1);
   return c;
 }
 
@@ -461,6 +497,8 @@ void Free_Pair_Components(PairComponents *c)
   if (c->projector){
     Free6D_dcomplex(c->projector);
     Free4D_double(c->radial);
+    free(c->quadrature);
+    Free_Spin_Orbitals(c->transforms);
   }
   else{
     for (int i=0; i<4; i++) Free6D_dcomplex(c->orbitals[i]);

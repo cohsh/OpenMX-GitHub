@@ -3129,6 +3129,9 @@ void Input_std(char *file)
   ****************************************************/
 
   input_int("1DFFT.NumGridK",&Ngrid_NormK,900);
+  /* Endpoint interpolation needs three knots and the allocation reserves two slots. */
+  if (Ngrid_NormK<3 || Ngrid_NormK>INT_MAX-2)
+    input_control_error("1DFFT.NumGridK requires at least three knots and space for padding.");
 
   if (Ngrid_NormK<GL_Mesh)
     List_YOUSO[15] = GL_Mesh + 10;
@@ -3136,9 +3139,13 @@ void Input_std(char *file)
     List_YOUSO[15] = Ngrid_NormK + 2;
 
   input_double("1DFFT.EnergyCutoff",&ecutoff1dfft,(double)3600.0);
+  if (!isfinite(ecutoff1dfft) || ecutoff1dfft<=Radial_kmin*Radial_kmin)
+    input_control_error("1DFFT.EnergyCutoff must define a finite, increasing momentum grid.");
   PAO_Nkmax=sqrt(ecutoff1dfft);
 
   input_int("1DFFT.NumGridR",&OneD_Grid,900);
+  if (OneD_Grid<1 || OneD_Grid>INT_MAX/2-1)
+    input_control_error("1DFFT.NumGridR must allow positive intervals and paired quadrature rows.");
 
   /************************************************************
     it it not allowed to make the simultaneuos specification
