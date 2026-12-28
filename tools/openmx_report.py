@@ -97,7 +97,7 @@ def model(context):
     return hw["cpu"] if hw["cpu"] != UNKNOWN else "CPU model unknown"
 
 
-def configuration(context, identity):
+def configuration(context, identity, local=False):
     hw, build = context["hardware"], context["build"]
     ram = hw["memory_kib"]
     memory = f"{ram/2**20:.1f} GiB" if ram != UNKNOWN else "memory unknown"
@@ -121,15 +121,20 @@ def configuration(context, identity):
         prefix = {"openmp": "OpenMP", "scalapack": "ScaLAPACK"}.get(key, key.upper())
         label = provider if prefix.lower() in provider.lower() else prefix+" "+provider
         fields.append(label+" "+entry["version"])
-    fields.append(f"[Environment](benchmarks/environments/{identity}.json)")
+    folder = "environments" if local else "benchmarks/environments"
+    fields.append(f"[Environment]({folder}/{identity}.json)")
     return " · ".join(fields)
 
 
-def report_table(record, contexts, *, previous=False, records=None):
+def report_table(record, contexts, *, previous=False, records=None, local=False):
     label = "Pre-suite study" if record["version"] == "pilot" else record["set"]+" "+record["version"]
     if records or is_partial(record):
         label += " · subset"
-    if records:
+    if local:
+        links = "[Manifest](manifest.json)"
+        if "reuse" in record:
+            links += " · Saved upstream measurements from "+record["reuse"]["date"]
+    elif records:
         links = " · ".join(f'[{item["cases"][0]["name"]}](benchmarks/history/{record_name(item)})'
                            for item in records)
     else:
@@ -140,9 +145,9 @@ def report_table(record, contexts, *, previous=False, records=None):
     lines = []
     for identity in study_key(record)[-1]:
         context = contexts[identity]
-        if record["reference"] != "upstream":
+        if local or record["reference"] != "upstream":
             lines.extend([f'**{model(context)}**', ""])
-        lines.extend([configuration(context, identity), ""])
+        lines.extend([configuration(context, identity, local), ""])
     if previous:
         lines.extend(["**Previous revision.** Current sources unmeasured for this study.", ""])
     reference = "Upstream" if record["reference"] == "upstream" else "Reference"
@@ -200,8 +205,8 @@ def stage_table(record):
     return lines
 
 
-def comparison(record, contexts, *, previous=False, records=None):
-    lines = report_table(record, contexts, previous=previous, records=records)
+def comparison(record, contexts, *, previous=False, records=None, local=False):
+    lines = report_table(record, contexts, previous=previous, records=records, local=local)
     lines.extend(["", f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
                   "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
                   "Max ΔM (μB) | Max site ΔM (μB) | Timing |",

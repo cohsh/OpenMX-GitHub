@@ -1,0 +1,155 @@
+"""Select focused OpenMX workloads and analyze verified CPU measurements."""
+
+from pathlib import Path
+import subprocess
+
+import openmx_archive as archive
+import openmx_catalog as catalog
+from openmx_cli import require
+from openmx_profile import TOTALS, ranked
+from openmx_report import comparison, model, observations, table_groups
+from openmx_schema import UNKNOWN
+
+
+# The fixed standard suite remains the control. Add only affected pathways.
+FOCUS = (
+    (("divide_conquer_lno",), "v1", "large", "silicon-lno"),
+    (("divide_conquer.",), "v1", "large", "diamond-dc"),
+    (("krylov",), "v1", "large", "diamond-krylov"),
+    (("mixing", "pulay", "spin", "hubbard"), "v1", "large", "fe-bcc-16"),
+    (("force", "stress", "projector", "md_", "geoopt"), "v1", "large", "methane-ef"),
+    (("noncol", "spin", "force", "projector"), "v1", "scaling", "gaas-soc"),
+    (("band_", "mpi", "openmp", "fft"), "v1", "scaling", "diamond-64"),
+    (("band_", "eigen", "elpa", "kpoint"), "v2", "kmesh", "d8-k8"),
+    (("alloc", "memory", "grid", "fft", "hamiltonian", "force"), "v2", "size", "d64-k2"),
+    (("mpi", "openmp", "redist"), "v2", "scaling", "d64-k2"),
+)
+
+
+def changed_sources(revision):
+    """Read only names under the CPU source tree, including staged changes."""
+    run = subprocess.run(["git", "diff", "--no-ext-diff", "--no-textconv", "--name-only",
+                          "-z", catalog.revision(revision), "--", "openmx4.0/source"],
+                         cwd=catalog.ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    require(run.returncode == 0, "cannot compare the specified CPU revision")
+    return [name.decode("utf-8", "replace") for name in run.stdout.split(b"\0") if name]
+
+
+def focus(paths):
+    """Map changed filenames to fixed cases without emitting local paths."""
+    files = {Path(path).name.lower() for path in paths}
+    require(files, "supply at least one changed file")
+    choices = [dict(version="v1", set="standard", case=None)]
+    for terms, version, suite, name in FOCUS:
+        if any(term in filename for term in terms for filename in files):
+            choices.append(dict(version=version, set=suite, case=name))
+    return choices
+
+
+def _costs(case, side, time, rss):
+    """Rank overlapping maximum-rank timers without adding them together."""
+    data = case[side]
+    timers = data["stages"]
+    measured = {key: dict(max_seconds=value) for key, value in timers.items()
+                if key not in TOTALS and value != UNKNOWN and value > 0}
+    return dict(wall_seconds=time, peak_rss_kib=rss,
+                scf_samples=[sum(steps) for steps in data["scf_samples"]],
+                dft_seconds_per_scf_sample=data["dft_seconds_per_scf_sample"],
+                band_exchange_seconds=timers.get("Band_Exchange", UNKNOWN),
+                bottlenecks_seconds={key: timers[key] for key in ranked(measured, None)})
+
+
+def _points(record, contexts):
+    parallel = {(row["name"], row["layout"]["ranks"], row["layout"]["threads"]): cost
+                for _, row, cost in archive.scaling_series(record)}
+    for result in observations(record):
+        case = result["case"]
+        key = case["environment_id"]
+        nx, ny, nz = case["kgrid"]
+        layout = case["layout"]
+        point = dict(name=case["name"], atoms=case["atoms"], orbitals=case["orbitals"],
+                     kgrid=case["kgrid"], full_mesh_points=nx*ny*nz,
+                     environment_id=key, processor=model(contexts[key]), **layout,
+                     status=case["status"], reason=case["reason"], regressions=case["regressions"],
+                     maximum_difference=case["maximum_difference"], timing=result["status"],
+                     reference_over_candidate=result["ratio"])
+        if result["ratio"] is not None:
+            point["baseline"] = _costs(case, "baseline", result["baseline"], result["rss_base"])
+            point["candidate"] = _costs(case, "candidate", result["candidate"], result["rss_new"])
+            point["rss_percent_change"] = result["rss_percent"]
+        index = case["name"], layout["ranks"], layout["threads"]
+        if index in parallel:
+            cost = parallel[index]
+            point["scaling"] = (dict(valid=True, speedup=cost["wall_seconds"]["baseline_over_candidate"],
+                                     efficiency=cost["parallel_efficiency"]["wall_seconds"])
+                                if cost else dict(valid=False))
+        yield point
+
+
+def _analysis(records, contexts):
+    studies = []
+    status = "passed"
+    for record, _, _ in table_groups(((row, False) for row in records), contexts):
+        study = {key: record[key] for key in ("date", "version", "set", "reference", "profile",
+                                             "baseline", "baseline_sha256", "candidate", "candidate_sha256",
+                                             "method", "warmup_pairs", "pairs")}
+        if "reuse" in record:
+            study["reuse"] = record["reuse"]
+        points = list(_points(record, contexts))
+        for point in points:
+            if point["status"] == "invalid" or not point.get("scaling", {}).get("valid", True):
+                status = "incomplete"
+            elif point["status"] == "regression" and status == "passed":
+                status = "regression"
+        studies.append(dict(study, points=points))
+    require(studies, "no fixed suite measurements")
+    return dict(status=status, studies=studies)
+
+
+def _project(output, plan, contexts):
+    """Include the exchange timer when available in a local profile."""
+    from openmx_suite import layout_id
+    record = archive.record_from_report(output, plan)
+    lock = output["conditions"]
+    if "reuse" in lock:
+        record["reuse"] = lock["reuse"]
+    archive.check_environments(record, contexts)
+    if record["profile"]:
+        for row in record["cases"]:
+            result = output["cases"][row["name"]+"-"+layout_id(row["layout"])]
+            perf = result.get("performance") or {}
+            exchange = perf.get("max_rank_kernel_seconds", {}).get("Band_Exchange")
+            for side in archive.SIDES:
+                row[side]["stages"]["Band_Exchange"] = archive.median_value(exchange, side)
+    return record
+
+
+def summarize(output, plan, directory):
+    """Render the same paired results as Markdown and structured local analysis."""
+    contexts = archive.report_contexts(directory/"environments", output["conditions"])
+    record = _project(output, plan, contexts)
+    summary = _analysis([record], contexts)
+    title = "# Local benchmark · "+summary["status"]
+    text = title+"\n\n"+comparison(record, contexts, local=True)+"\n"
+    path = directory/"summary.md"
+    if not path.is_file() or path.is_symlink() or path.read_text(encoding="utf-8") != text:
+        from tempfile import NamedTemporaryFile
+        with NamedTemporaryFile(dir=directory, mode="w", encoding="utf-8", delete=False) as fh:
+            fh.write(text)
+        Path(fh.name).replace(path)
+    return summary
+
+
+def analyze(directories, reuse_upstream=None):
+    """Replay local studies or read verified non-pilot measurements from history."""
+    from openmx_suite import load
+    if not directories:
+        require(reuse_upstream is None, "saved comparisons require a study directory")
+        history, contexts = archive.history()
+        return _analysis((item for item in history if item["version"] != "pilot"), contexts)
+    records, contexts = [], {}
+    for directory in directories:
+        output, _, plan = load(directory, reuse_upstream)
+        contexts.update(archive.report_contexts(directory/"environments", output["conditions"]))
+        records.append(_project(output, plan, contexts))
+    return _analysis(records, contexts)

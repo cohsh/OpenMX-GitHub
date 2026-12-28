@@ -1,0 +1,72 @@
+"""Verify selection, separation of controls and attribution of solver costs."""
+
+import unittest
+from unittest.mock import patch
+
+import openmx_catalog as catalog
+import openmx_study as study
+
+
+class StudyTests(unittest.TestCase):
+    def test_focus(self):
+        standard = [dict(version="v1", set="standard", case=None)]
+        self.assertEqual(study.focus(["README.md"]), standard)
+        selected = study.focus(["source/Force.c", "force_projector.c", "Force.c"])
+        self.assertEqual(selected[0], standard[0])
+        self.assertEqual([row["set"] for row in selected], ["standard", "large", "scaling", "size"])
+        all_cases = study.focus([terms[0]+".c" for terms, *_ in study.FOCUS])
+        self.assertEqual(len(all_cases), len(study.FOCUS)+1)
+        for row in all_cases[1:]:
+            spec = catalog.definition(row["version"])
+            self.assertIn(row["case"], spec["sets"][row["set"]]["cases"])
+
+    @staticmethod
+    def series():
+        def timing(seconds):
+            return dict(wall_seconds=[seconds], elapsed_seconds=[seconds], peak_rss_kib=[4096],
+                        scf_samples=[[3, 2]], dft_seconds_per_scf_sample=0.12,
+                        stages={"DFT": 0.6, "Force": 0.1, "Diagonalization": 0.4, "Stress": "unknown"})
+
+        def sample(threads, seconds):
+            return dict(name="d64-k2", atoms=64, orbitals=256, kgrid=[2]*3, environment_id="cpu",
+                        layout=dict(ranks=1, threads=threads), baseline=timing(12), candidate=timing(seconds),
+                        status="passed", reason="valid", regressions=[], maximum_difference={})
+
+        return dict(date="2026-01-01", version="v2", set="scaling", reference="upstream",
+                    profile=False, baseline="a"*40, candidate="b"*40, baseline_sha256="c"*64,
+                    candidate_sha256="d"*64, method={}, pairs=1, warmup_pairs=0,
+                    cases=[sample(1, 8), sample(4, 3)], scaling_checks=[dict(valid=True)])
+
+    def report(self, record):
+        contexts = {"cpu": dict(hardware=dict(gpu_count=0, cpu="Model"))}
+        with patch("openmx_archive.history", return_value=([record], contexts)):
+            result = study.analyze([])
+        return result["status"], result["studies"][0]["points"][-1]
+
+    def test_timing(self):
+        status, point = self.report(self.series())
+        self.assertEqual(status, "passed")
+        self.assertEqual(point["full_mesh_points"], 8)
+        self.assertEqual(point["reference_over_candidate"], 4)
+        self.assertAlmostEqual(point["scaling"]["efficiency"], 2/3)
+        cost = point["candidate"]
+        self.assertEqual(cost["scf_samples"], [5])
+        self.assertAlmostEqual(cost["dft_seconds_per_scf_sample"], 0.12)
+        self.assertEqual(list(cost["bottlenecks_seconds"]), ["Diagonalization", "Force"])
+        self.assertEqual(cost["band_exchange_seconds"], "unknown")
+
+    def test_distinct_failures(self):
+        record = self.series()
+        row = record["cases"][1]
+        row.update(status="regression", regressions=["peak_rss_kib"])
+        self.assertEqual(self.report(record)[0], "regression")
+        record["scaling_checks"][0]["valid"] = False
+        status, point = self.report(record)
+        self.assertEqual(status, "incomplete")
+        self.assertEqual(point["scaling"], dict(valid=False))
+        self.assertEqual(point["reference_over_candidate"], 4)
+        row.update(status="invalid", regressions=[], reason="unconverged")
+        status, point = self.report(record)
+        self.assertEqual(status, "incomplete")
+        self.assertIsNone(point["reference_over_candidate"])
+        self.assertNotIn("candidate", point)
