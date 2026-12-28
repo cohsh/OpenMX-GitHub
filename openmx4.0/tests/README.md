@@ -77,8 +77,18 @@ For a calculation with nonzero forces, compare the same input with
 forces. At `level.of.stdout 2`, isolate `UH0` and the `force(7)` lines
 from `<Total_Ene>`. These lines give the energy gradient in Ha/Bohr.
 Negate it to obtain the physical force contribution.
-For `work/Methane_ED.dat`, compare the atomic
-`Ucore+UH0` column in the `.DecE` files at the printed precision.
+
+For `openmx4.0/work/Methane_ED.dat`, OpenMX merges the temporary
+`.DecE` file into the final `.out`. Compare two isolated run directories
+with the same initial geometry, data and settings.
+
+```sh
+python3 tools/openmx_results.py compare reference candidate \
+  --energy-tol 1e-9 --force-tol 1e-9 --ucore-uh0-tol 0
+```
+
+Zero tolerance here requires equality of the printed `Ucore+UH0`
+column (six decimal places in Ha). The two contributions can cancel.
 Use the [derivative tests](#force-and-stress-checks) to check signs and
 magnitudes independently of agreement between builds.
 

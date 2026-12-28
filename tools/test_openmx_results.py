@@ -137,6 +137,24 @@ class ResultTests(unittest.TestCase):
         self.assertIsNone(row["wall_seconds"])
         self.assertEqual(row["elapsed_seconds"], 1.2)
 
+    def test_atomic_energy(self):
+        title = "Decomposed.energies.(Hartree).with.respect.to.atom"
+        table = f"{title}\n\nUtot Ukin Uv Ucon Ucore+UH0 Uvdw\n1 C -5 1 2 0 -8 0\n\n"
+        key = "atomic_ucore_uh0_hartree"
+        plain = read_run(self.folder)
+        self.output.write_text(OUTPUT + table)
+        row = read_run(self.folder)
+        self.assertEqual(row[key], [[-8.0]])
+        with self.assertRaises(ValueError):
+            compare(plain, row, {key: 0})
+        other = dict(row, **{key: [[-7.99]]})
+        self.assertEqual(compare(row, other, {key: 0})["status"], "failed")
+        for malformed in (table+table, table.replace("1 C", "1 H"), table.replace("-8", "NaN"),
+                          table.replace("Ucore+UH0", "other"), table.split("1 C")[0]):
+            self.output.write_text(OUTPUT + malformed)
+            with self.assertRaises(ValueError):
+                read_run(self.folder)
+
     def test_physical_state_gate(self):
         row = read_run(self.folder)
         row["moment_species"] = row["species"]

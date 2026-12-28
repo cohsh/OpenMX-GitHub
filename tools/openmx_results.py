@@ -66,11 +66,30 @@ def atomic_moments(lines, noncollinear):
     return labels, vectors
 
 
+def atomic_core_hartree(lines):
+    """Read the combined core and atomic Hartree energy in the merged atom table."""
+    header = next((line.split() for line in lines if line.strip()), [])
+    require(len(header) in (6, 11) and header[0] == "Utot" and header[-2:] == ["Ucore+UH0", "Uvdw"],
+            "unexpected atomic energy columns")
+    labels, values = [], []
+    for line in lines:
+        fields = line.split()
+        if not fields:
+            break
+        require(len(fields) == len(header)+2 and int(fields[0]) == len(labels)+1,
+                "invalid atomic energy row")
+        labels.append(fields[1])
+        values.append([number(fields[-2])])
+    require(values, "empty atomic energy table")
+    return labels, values
+
+
 def read_output(path, expected_input=None):
     """Read a merged .out file. The SCF outcome requires separate stdout."""
     report = dict(energy_hartree=None, grid=None, forces_ha_bohr=None, species=None,
                   positions_angstrom=None, cell_bohr=None, stress_ha_bohr3=None, elapsed_seconds=None,
                   mpi_ranks=None, omp_threads=None, stages={})
+    energy_species = None
     in_table = mulliken = False
     copied_input = False
     if expected_input is not None:
@@ -116,6 +135,9 @@ def read_output(path, expected_input=None):
                     require(label.strip() == "gtv_" + axis, "incomplete grid cell")
                     cell.append([finite(x * n) for x in vector(tail.replace(",", " "))])
                 report["cell_bohr"] = cell
+            elif row == "Decomposed.energies.(Hartree).with.respect.to.atom":
+                require(energy_species is None, "duplicate atomic energy table")
+                energy_species, report["atomic_ucore_uh0_hartree"] = atomic_core_hartree(lines)
             elif row.startswith("Utot."):
                 report["energy_hartree"] = number(row[5:].strip())
             elif row == "Mulliken populations":
@@ -146,6 +168,8 @@ def read_output(path, expected_input=None):
                 report["stages"][name] = entry
                 if name == "Others":
                     in_table = False
+    if energy_species is not None:
+        require(energy_species == report["species"], "atomic energy and force rows differ")
     require(expected_input is None or report["mpi_ranks"], "missing OpenMX header")
     if "profile" in report:
         check_stage_times(report["profile"], report["stages"])
@@ -311,6 +335,9 @@ def compare(a, b, tolerances):
     require(same_structure(a, b, tolerances.get("position_angstrom") or 0), "structures differ or are missing")
     require(a["grid"] and a["grid"] == b["grid"], "different or missing grids")
     delta = differences(a, b)
+    key = "atomic_ucore_uh0_hartree"
+    if key in tolerances:
+        delta[key] = max_delta(a.get(key), b.get(key))
     checks = {}
     for key, tol in tolerances.items():
         if tol is not None:
@@ -457,6 +484,8 @@ def main():
     check.add_argument("reference", type=Path)
     check.add_argument("candidate", type=Path)
     add_tolerances(check)
+    check.add_argument("--ucore-uh0-tol", type=float,
+                       help="absolute tolerance in Ha per atom for the printed Ucore+UH0 column")
     derivative = commands.add_parser("consistency", help="check a single force or stress diagnostic")
     derivative.add_argument("directory", type=Path)
     derivative.add_argument("--tol", type=float, help="absolute limit in Ha/Bohr (force) or Ha (strain derivative)")
@@ -474,7 +503,10 @@ def main():
         result = consistency(args.directory, args.tol)
         ok = result["status"] != "failed"
     else:
-        result = compare(read_run(args.reference), read_run(args.candidate), tolerances(args))
+        limits = tolerances(args)
+        if args.ucore_uh0_tol is not None:
+            limits["atomic_ucore_uh0_hartree"] = args.ucore_uh0_tol
+        result = compare(read_run(args.reference), read_run(args.candidate), limits)
         ok = result["status"] == "passed"
     return result, int(not ok)
 
