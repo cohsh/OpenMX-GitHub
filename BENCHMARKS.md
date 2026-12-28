@@ -10,11 +10,11 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 **Pre-suite study** · Before change [`f7f259b`](https://github.com/cohsh/OpenMX-GitHub/commit/f7f259bf074c698583fe8c181007013fdcc5bd6f) → [`b12529e`](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248) · 2026-12-27 · [AMD EPYC 7702, Intel LLVM unknown](benchmarks/environments/0cea82a01369a07dd686dc8a1aa30093fd3b5385fbce229dbc69506369941c92.json) · [Record](benchmarks/history/2026-12-27-projectors-f40d517e61f5.json)
 
-| System | k grid | FFT grid | MPI × OMP | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 1×1×1 | 64×64×64 | 1 × 4 | 4.096 | 4.088 | 1.002× | 514.09 | 514.12 | 0 | 0 | Pass, mixed timing |
-| Cdia | 1×1×2 | 15×15×15 | 1 × 4 | 12.760 | 11.499 | 1.110× | 637.27 | 637.22 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 3×3×3 | 24×24×24 | 1 × 4 | 15.126 | 14.173 | 1.067× | 969.73 | 971.72 | 9.01e-12 | 7e-12 | Pass |
+| Methane | 4.096 | 4.088 | 1.002× | 514.09 | 514.12 | 0 | 0 | 1×1×1 | 64×64×64 | 1 × 4 | Pass, mixed timing |
+| Cdia | 12.760 | 11.499 | 1.110× | 637.27 | 637.22 | 0 | 1e-12 | 1×1×2 | 15×15×15 | 1 × 4 | Pass |
+| GaAs · SOC | 15.126 | 14.173 | 1.067× | 969.73 | 971.72 | 9.01e-12 | 7e-12 | 3×3×3 | 24×24×24 | 1 × 4 | Pass |
 
 0 warm-up and 3 measured pairs.
 

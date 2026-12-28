@@ -142,3 +142,19 @@ references are already recognized. Review the compact record and any new
 environment document. Keep local run directories, raw logs, command lines
 and machine identifiers outside the published archive. The tables include
 regressions and unavailable comparisons from the checked records.
+
+## Update the public table
+
+The same report command writes the repository index and, after a complete
+standard comparison, a one-page summary. The summary
+uses the latest unprofiled standard study for each reference. An invalid
+case retains its reason and has no timing ratio. The index links to
+previous studies and diagnostic runs.
+
+After editing [the change summary](../HIGHLIGHTS.md), review the text and
+links and update the approved file digest in the [generator](../tools/openmx_report.py).
+Render the Markdown with the GitHub Pages version of Jekyll and run
+`python3 tools/openmx_report.py --check-html rendered/index.html` on the
+result. Confirm that only the intended page is present. The publishing
+source is the `docs` directory on `develop`. Its [configuration](_config.yml)
+selects the generated Markdown page. No client-side scripts are required.

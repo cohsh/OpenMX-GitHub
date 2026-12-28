@@ -1,0 +1,9 @@
+theme: null
+exclude: ["*"]
+include: [index.md]
+relative_links:
+  enabled: false
+titles_from_headings:
+  enabled: false
+kramdown:
+  auto_ids: false

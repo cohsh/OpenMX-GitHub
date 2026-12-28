@@ -1,12 +1,15 @@
 """Generate benchmark tables from verified observations."""
 
 import argparse
+import re
+from pathlib import Path
 from pathlib import Path
 import sys
 
 from openmx_archive import history, measure_series, record_name, scaling_series
 from openmx_catalog import ROOT
-from openmx_cli import require
+from openmx_cli import digest, require
+from openmx_markup import check_page
 from openmx_schema import UNKNOWN
 
 LABELS = {"hydrogen": "H₂", "methane": "Methane", "diamond": "Cdia", "gaas-soc": "GaAs · SOC",
@@ -81,8 +84,8 @@ def report_table(record, contexts):
         lines[0] += (f' · [{cpu}, {cc["family"]} {cc["version"]}]'
                      f'(benchmarks/environments/{identity}.json)')
     lines[0] += f' · [Record](benchmarks/history/{record_name(record)})'
-    lines.extend(["", "| System | k grid | FFT grid | MPI × OMP | Before (s) | After (s) | Speedup | "
-                      "RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
+    lines.extend(["", "| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | "
+                      "ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |",
                   "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"])
     for row in observations(record):
         case = row["case"]
@@ -97,8 +100,9 @@ def report_table(record, contexts):
                 checks += ", mixed timing"
             if case["regressions"]:
                 checks += ", cost alert"
-        columns = [row["name"], mesh(case["kgrid"]), mesh(case["grid"]), row["layout"], *timing,
-                   display(diff["energy_hartree"], ".3g"), display(diff["force_ha_bohr"], ".3g"), checks]
+        columns = [row["name"], *timing, display(diff["energy_hartree"], ".3g"),
+                   display(diff["force_ha_bohr"], ".3g"), mesh(case["kgrid"]), mesh(case["grid"]),
+                   row["layout"], checks]
         lines.append("| "+" | ".join(columns)+" |")
     return lines
 
@@ -190,20 +194,75 @@ def index(records, environments):
     return "\n".join(lines)
 
 
-def generate(check_only=False):
+# Limit the site to reviewed prose, the standard tables and repository links.
+HIGHLIGHTS = "2461ae756dceb9dce412004235e8b74e813108414cd77f7061863c8a29cf0faa"
+PAGE = """---
+layout: null
+permalink: /index.html
+---
+{::nomarkdown}
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenMX benchmark results</title>
+<style>
+body { max-width: 82rem; margin: 1rem auto; padding: 0 1rem; background: white; color: black; font: 1rem/1.5 system-ui, sans-serif; }
+h2 { font-size: 1.125rem; margin: 1em 0 0.5em; }
+div { overflow-x: auto; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid #aaa; padding: 0.3em 0.5em; text-align: left; }
+td { white-space: nowrap; }
+</style></head><body>
+{:/nomarkdown}
+
+## Benchmark results
+"""
+
+
+def site(studies, contexts):
+    highlights = (ROOT/"HIGHLIGHTS.md").read_bytes()
+    require(digest(highlights) == HIGHLIGHTS, "review the updated highlights before publishing")
+    bullets = [line for line in highlights.decode().splitlines() if line.startswith("- ")]
+    lines = [PAGE]
+    for record in studies:
+        title, _, *table = report_table(record, contexts)
+        lines.extend([title, "", '<div tabindex="0" markdown="1">', "", *table, "", "</div>", ""])
+    lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences. "
+                  "[Methods](docs/benchmarks.md) · [Full results and history](BENCHMARKS.md)",
+                  "", "## Key changes from upstream", "", *bullets, "",
+                  f'[Unofficial fork]({REPO}) of [OpenMX](https://www.openmx-square.org/).', "",
+                  "{::nomarkdown}", "</body></html>", "{:/nomarkdown}", ""])
+    return re.sub(r"\]\((?!https://)", "]("+REPO+"/blob/develop/", "\n".join(lines))
+
+
+def generate(check_only=False, rendered=None):
     records, environments = history()
-    markdown = index(records, environments)
-    path = ROOT/"BENCHMARKS.md"
-    if check_only:
-        require(path.read_text(encoding="utf-8") == markdown, "stale benchmark tables")
+    files = {ROOT/"BENCHMARKS.md": index(records, environments)}
+    standard = [r for r in records if r["set"] == "standard" and not r["profile"]]
+    page = ROOT/"docs"/"index.md"
+    if any(all(case["status"] != "invalid" for case in r["cases"]) for r in standard):
+        selected = {}
+        for record in latest(standard):
+            selected.setdefault(record["reference"], record)
+        files[page] = site(list(selected.values()), environments)
     else:
-        path.write_text(markdown, encoding="utf-8")
+        require(not page.exists() and not rendered, "no complete standard measurement")
+    if rendered:
+        check_page(rendered.read_text(encoding="utf-8"), files[page])
+    for path, text in files.items():
+        if check_only or rendered:
+            require(path.read_text(encoding="utf-8") == text, "stale benchmark tables")
+        else:
+            path.write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="check that generated files are current")
+    parser.add_argument("--check-html", type=Path, help="also verify a rendered copy of the page")
+    args = parser.parse_args()
     try:
-        generate(parser.parse_args().check)
+        generate(args.check, args.check_html)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         sys.exit("Cannot generate the benchmark index. Check the records and environment identifiers.")
