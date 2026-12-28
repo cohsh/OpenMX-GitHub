@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openmx_results import compare, consistency, read_run, replay, same_structure
+from openmx_results import check_state, compare, consistency, read_run, replay, same_structure
 from openmx_scf import FINISH
 from test_openmx_scf import OK, STEP
 
@@ -136,6 +136,22 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(row["stages"]["DFT"]["max_rank"], 1)
         self.assertIsNone(row["wall_seconds"])
         self.assertEqual(row["elapsed_seconds"], 1.2)
+
+    def test_physical_state_gate(self):
+        row = read_run(self.folder)
+        row["moment_species"] = row["species"]
+        state = dict(species=["C"], grid=[5, 6, 7], spin_min=1, spin_max=2)
+        check_state(row, state)
+        for change in ({"spin_moment_muB": -1.5}, {"moment_species": []}, {"grid": [6, 6, 7]},
+                       {"scf_samples": [0]}, {"scf_samples": [4, 4]}, {"status": "unconverged"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_state(dict(row, **change), state)
+        with self.assertRaises(ValueError):
+            check_state(row, dict(state, geometry=0.03))
+        optimized = dict(row, geometry_converged=True, scf_samples=[5, 6])
+        check_state(optimized, dict(state, geometry=0.03))
+        with self.assertRaises(ValueError):
+            check_state(optimized, dict(state, geometry=0.01))
 
     def test_site_spin_and_geometry(self):
         key = "Populations evaluated by CWF"

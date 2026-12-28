@@ -1,4 +1,4 @@
-"""Alternate two single-rank OpenMX builds and verify each pair before timing analysis."""
+"""Alternate two OpenMX builds and verify each pair before timing analysis."""
 
 import argparse
 import json
@@ -33,7 +33,7 @@ def evidence(folder):
                 stdout=file_digest(folder / "run.std"), output=file_digest(results.unique(folder, "*.out")))
 
 
-def evaluate(directory, plan, launch=None):
+def evaluate(directory, plan, launch=None, *, records=None):
     """Run and replay use the same order, acceptance checks and summary."""
     require(plan["version"] == 1 and type(plan["profile"]) is bool, "invalid benchmark manifest")
     for field in ("pairs", "warmup_pairs", "threads", "top"):
@@ -48,14 +48,18 @@ def evaluate(directory, plan, launch=None):
     for metric, ceiling in ceilings.items():
         require(metric in ("wall_seconds", "peak_rss_kib") and type(ceiling) in (float, int)
                 and finite(ceiling) > 0, "expected a positive maximum time or memory ratio")
+    ranks = plan.get("ranks", 1)
+    require(type(ranks) is int and ranks > 0, "invalid benchmark layout")
+    state = plan.get("state")
     runs = plan["runs"]
     if launch:
         directory.mkdir(mode=0o700)
         save(directory, plan)
     output = dict(status="incomplete", warmup=[], measured=[], tolerances=limits,
                   sha256=plan["sha256"], performance=None)
-    records, pairs = {}, []
-    input_hash = None
+    records = {} if records is None else records
+    pairs = []
+    input_hash = reference = None
     for phase, index, order in schedule(plan):
         folders = {side: directory / f"{index:03d}-{side}" for side in SIDES}
         for side in order:
@@ -80,11 +84,23 @@ def evaluate(directory, plan, launch=None):
                 require(record.get("executable_sha256") == plan["sha256"][side],
                         "executable checksum mismatch")
                 require(results.has_energy(record), "missing converged energy")
-                require(record["mpi_ranks"] == 1 and record["omp_threads"] == plan["threads"],
+                require(record["mpi_ranks"] == ranks and record["omp_threads"] == plan["threads"],
                         "unexpected layout")
                 require(record["cell_bohr"] and record["wall_seconds"] and record["peak_rss_kib"],
                         "missing measurement")
                 require(not plan["profile"] or record.get("profile"), "missing profile")
+                if state is not None:
+                    results.check_state(record, state)
+                    if reference is None:
+                        reference = record
+                    else:
+                        agreement = results.compare(reference, record, limits)
+                        if agreement["status"] != "passed":
+                            return dict(output, run=name, reason="inconsistent repeated physical state",
+                                        failed_checks=agreement)
+                    require(bool(record.get("profile")) == plan["profile"], "profile mode changed")
+                    require(record["rss_scope"] == ("max_rank_process" if ranks > 1 else "direct_process"),
+                            "unexpected memory scope")
             except (OSError, ValueError, OverflowError) as exc:
                 return dict(output, run=name, reason=str(exc) if isinstance(exc, ValueError)
                             else "unreadable measurement")
@@ -99,7 +115,15 @@ def evaluate(directory, plan, launch=None):
     require(len(runs) == len(records), "unexpected benchmark records")
     passed = all(check["status"] == "passed" for check in output["warmup"] + output["measured"])
     if passed:
-        output["performance"] = performance.compare(pairs, plan["top"], reader=records.__getitem__)
+        output["performance"] = performance.compare(
+            pairs, plan["top"], reader=records.__getitem__, position_tol=limits.get("position_angstrom", 0))
+        if state is not None:
+            output["observables"] = {
+                side: [dict(energy_hartree=row["energy_hartree"], spin_moment_muB=row["spin_moment_muB"],
+                            max_force_ha_bohr=max(abs(v) for force in row["forces_ha_bohr"] for v in force),
+                            stress_ha_bohr3=row["stress_ha_bohr3"])
+                       for row in (records[pair[i]] for pair in pairs)]
+                for i, side in enumerate(SIDES)}
         output["cost_checks"] = {}
         for key, ceiling in ceilings.items():
             measured = output["performance"][key]
@@ -111,44 +135,56 @@ def evaluate(directory, plan, launch=None):
     return output
 
 
+def database_files(doc, data):
+    return sorted({database_file(data, key.upper(), info[key])
+                   for info in doc.check(data)["species"].values() for key in ("pao", "vps")})
+
+
 def run(args):
-    source = args.input
-    binaries = {side: getattr(args, side) for side in SIDES}
+    ceilings = {key: value for key, value in
+                (("wall_seconds", args.max_wall_ratio), ("peak_rss_kib", args.max_rss_ratio))
+                if value is not None}
+    return run_pair(args.directory, args.input, {side: getattr(args, side) for side in SIDES},
+                    args.data, args.threads, args.pairs, args.warmup_pairs, args.profile,
+                    results.tolerances(args), ceilings, top=args.top)
+
+
+def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
+             tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None):
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
-    require(doc.value("MD.Type", "nomd").lower() == "nomd",
-            "paired final-state checks require a fixed structure with MD.Type Nomd")
-    data = database_root(doc, source, args.data)
-    files = {database_file(data, key.upper(), info[key])
-             for info in doc.check(data)["species"].values() for key in ("pao", "vps")}
+    mode = doc.value("MD.Type", "nomd").lower()
+    require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
+            "paired final-state checks require a fixed structure with MD.Type Nomd or an EF suite case")
+    data = database_root(doc, source, data)
+    files = database_files(doc, data)
+    performance.launcher_args(launcher, ranks)
 
     def fingerprints():
-        return dict(template=file_digest(source), database=[file_digest(p) for p in sorted(files)],
+        return dict(template=file_digest(source), database=[file_digest(p) for p in files],
                     **{side: file_digest(path) for side, path in binaries.items()})
 
-    plan = dict(version=1, pairs=args.pairs, warmup_pairs=args.warmup_pairs, threads=args.threads,
-                top=args.top, profile=args.profile, tolerances=results.tolerances(args),
-                sha256=fingerprints(), runs={})
-
-    plan["max_ratios"] = {key: value for key, value in
-                          (("wall_seconds", args.max_wall_ratio), ("peak_rss_kib", args.max_rss_ratio))
-                          if value is not None}
+    plan = dict(version=1, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
+                top=top, profile=profile, tolerances=tolerances, state=state,
+                sha256=fingerprints(), runs={}, max_ratios=ceilings)
 
     def launch(folder, side):
-        metrics = performance.measure(folder, binaries[side], source, args.threads, data,
-                                      profile=args.profile)
+        metrics = performance.measure(folder, binaries[side], source, threads, data, profile=profile,
+                                      ranks=ranks, launcher=launcher, environment=environment)
         if metrics["returncode"]:
             return dict(status="process_failed", returncode=metrics["returncode"])
         if fingerprints() != plan["sha256"]:
             return dict(status="inputs_changed", returncode=0)
         return dict(status="recorded", returncode=0, sha256=evidence(folder))
 
-    return evaluate(args.directory, plan, launch)
+    return evaluate(directory, plan, launch)
 
 
-def report(directory):
+def report(directory, *, expected=None, records=None):
     plan = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     try:
-        return evaluate(directory, plan)
+        if expected:
+            require(all(plan[k] == value for k, value in expected.items()), "case manifest mismatch")
+        return evaluate(directory, plan, records=records)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("invalid benchmark manifest") from exc
 

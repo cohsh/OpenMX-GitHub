@@ -232,6 +232,29 @@ def has_energy(record):
             and record["energy_hartree"] is not None)
 
 
+def check_state(row, state):
+    """Require the intended physical branch in each independently converged run."""
+    require(has_energy(row) and row["elapsed_seconds"] and row["stages"].get("DFT"),
+            "missing final energy or DFT timing")
+    require(row["scf_samples"] and all(n > 0 for n in row["scf_samples"]),
+            "missing SCF samples")
+    expected = state["species"]
+    require(row["species"] == expected and row.get("moment_species") == expected,
+            "different ordered atoms or incomplete magnetic state")
+    require(row["grid"] and (not state.get("grid") or row["grid"] == state["grid"]),
+            "unexpected FFT grid")
+    spin = row.get("spin_moment_muB")
+    require(spin is not None and state["spin_min"] <= spin <= state["spin_max"],
+            "outside the target spin branch")
+    if state.get("geometry"):
+        require(row.get("geometry_converged") and row["forces_ha_bohr"],
+                "geometry optimization did not converge")
+        peak = max(math.sqrt(sum(x*x for x in f)) for f in row["forces_ha_bohr"])
+        require(peak <= state["geometry"], "residual force exceeds the optimization criterion")
+    else:
+        require(len(row["scf_samples"]) == 1, "expected one electronic ground state")
+
+
 def max_delta(left, right):
     if (not left or not right or len(left) != len(right)
             or any(not a or len(a) != len(b) for a, b in zip(left, right))):
