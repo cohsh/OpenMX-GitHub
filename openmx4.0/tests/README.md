@@ -44,6 +44,24 @@ This target requires the numerical libraries but no PAO or VPS data.
   orthogonal residuals. It checks singular histories, a zero residual,
   nonfinite data and the diagonal shift in Hamiltonian mixing.
 
+## Radial transform restarts
+
+Use the same database, compiler flags and thread count for both builds.
+From the repository root, run the fixed GaAs spin-orbit case in a new directory.
+
+```sh
+python3 openmx4.0/tests/check_radial.py radial-runs \
+  --exe openmx4.0/source/openmx --baseline ./openmx-base --threads 4
+```
+
+The test exchanges only the five radial tables between the two builds.
+Each run starts without a saved charge density. A missing density restart
+is expected. The test checks the converged state and observables against
+the standard tolerances. It also checks zero padding, recovery of a short
+nonlocal table and preservation of existing files with `scf.restart alloff`.
+These binary tables do not identify their basis, pseudopotentials or grid.
+Reuse them only for matching inputs and compatible binary representations.
+
 ## Force and stress checks
 
 Build `test-force-density` separately and run it with one MPI rank and
