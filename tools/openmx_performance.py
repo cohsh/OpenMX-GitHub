@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from openmx_catalog import build, build_path, save_environment
+from openmx_catalog import build, build_path, load_environment, save_environment
 from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_environment import Observation, local_layout, metadata, observed, toolchain
 from openmx_input import OpenMXInput, prepare_case
@@ -200,12 +200,67 @@ def profile_summary(pairs, top):
                 max_rank_band_cache_bytes=cache)
 
 
+def differences(left, right, prefix=""):
+    """Return changed field names without disclosing arbitrary values."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        changes = []
+        for name in sorted(left.keys() | right.keys()):
+            path = prefix+"."+name if prefix else name
+            if name not in left or name not in right:
+                changes.append(path)
+            else:
+                changes.extend(differences(left[name], right[name], path))
+        return changes
+    return [] if type(left) is type(right) and left == right else [prefix]
+
+
+def check_conditions(first, other, *, scaling=False):
+    """Compare controlled fields before evaluating costs, even for warm-ups."""
+    old, new = (row.get("environment_id") for row in (first, other))
+    if not old and not new:
+        return  # Historical runs have no machine record.
+    require(old and new, "missing environment on one side")
+    changed = []
+    if old != new:
+        if first.get("context") and other.get("context"):
+            changed = differences(first["context"], other["context"])
+        else:
+            changed = ["environment_id"]
+        if scaling:
+            changed = [key for key in changed if key != "binding.launcher"]
+    # A varying active-core sample or helper-task count need not imply
+    # different affinity. Compare actual placement separately.
+    fields = ["nodes", "gpu_count"]
+    if not scaling:
+        fields += ["transport", "ranks", "threads", "ranks_per_node", "cpu_masks", "affinity_width",
+                   "gpus_per_rank", "thread_runtime"]
+    for key in fields:
+        if first["observed"][key] != other["observed"][key]:
+            changed.append("observed."+key)
+    require(not changed, "incompatible conditions in "+", ".join(changed))
+
+
+def measured_run(path):
+    """Find the content-addressed context of a direct, paired or suite run."""
+    from openmx_results import read_run
+    record = read_run(path)
+    if "environment_id" in record:
+        folder = path.parent if path.is_file() else path
+        for ancestor in (folder, folder.parent, folder.parent.parent):
+            store = ancestor/"environments"
+            if (store/(record["environment_id"]+".json")).is_file():
+                record["context"] = load_environment(store, record["environment_id"])
+                break
+        require("context" in record, "missing environment record")
+    return record
+
+
 def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     """Require fixed sampling and a stable rank/thread layout on each side."""
-    from openmx_results import differences, has_energy, read_run, same_structure
+    from openmx_results import differences as physical_differences, has_energy, same_structure
 
     require(paths, "supply at least one pair")
-    reader = reader or read_run
+    reader = reader or measured_run
     pairs = []
     layouts = {}
     builds = {}
@@ -227,12 +282,17 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
             require(same_structure(reference, run, position_tol), "different or missing structures")
             require(reference.get("input_sha256") == run.get("input_sha256"),
                     "input.dat files differ or are missing on one side")
+            if scaling and side == "candidate":
+                check_conditions(pairs[0][1], run)
+                check_conditions(reference, run, scaling=True)
+            else:
+                check_conditions(reference, run)
             binary = run.get("executable_sha256")
             require(builds.setdefault(side, binary) == binary, f"mixed {side} executables")
             layout = {k: run[k] for k in ("mpi_ranks", "omp_threads")}
             require(all(type(v) is int and v > 0 for v in layout.values()), "unknown parallel layout")
             require(layouts.setdefault(side, layout) == layout, f"mixed {side} layouts")
-        errors.append(differences(*pair))
+        errors.append(physical_differences(*pair))
 
     maxima = {}
     for field in errors[0]:

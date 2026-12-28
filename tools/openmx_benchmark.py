@@ -60,7 +60,7 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                   sha256=plan["sha256"], performance=None)
     records = {} if records is None else records
     pairs = []
-    input_hash = reference = None
+    input_hash = reference = placement = None
     environment_id = plan.get("environment_id")
     for phase, index, order in schedule(plan):
         folders = {side: directory / f"{index:03d}-{side}" for side in SIDES}
@@ -93,8 +93,12 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                 require(not plan["profile"] or record.get("profile"), "missing profile")
                 if "environment_id" in record or environment_id:
                     environment_id = environment_id or record["environment_id"]
-                    require(record.get("environment_id") == environment_id, "measurement environment differs")
-                    load_environment(environment_dir or directory/"environments", environment_id)
+                    require(record.get("environment_id"), "missing environment record")
+                    record["context"] = load_environment(environment_dir or directory/"environments",
+                                                         record["environment_id"])
+                    placement = placement or record
+                    performance.check_conditions(placement, record)
+                    require(record["environment_id"] == environment_id, "measurement environment differs")
                     output["environment_id"] = environment_id
                 if state is not None:
                     if "normalized" in state:

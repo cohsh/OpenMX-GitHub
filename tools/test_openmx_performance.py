@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from openmx_performance import compare, launcher_args, main, measure, peak_kib, rank_peaks
+from openmx_performance import check_conditions, compare, launcher_args, main, measure, peak_kib, rank_peaks
 from test_openmx_convergence import run_record
 from test_openmx_input import SAMPLE
 from test_openmx_profile import PROFILE
@@ -122,6 +122,26 @@ class PerformanceTests(unittest.TestCase):
             path.write_text(json.dumps(dict(rank=0, returncode=0, peak_rss_kib=120)))
             with self.assertRaises(ValueError):
                 rank_peaks(root, 3)
+
+    def test_placement_and_toolchain(self):
+        state = dict(ranks=1, threads=2, nodes=1, ranks_per_node=[1], cpu_masks=[[0, 1]],
+                     affinity_width=[2], thread_runtime=2, transport="none", gpu_count=0,
+                     gpus_per_rank=[0], active_cores=1)
+        first = dict(environment_id="a", observed=state,
+                     context=dict(binding=dict(launcher="direct"), build=dict(c=dict(version="1.0"))))
+        check_conditions(first, dict(first, observed=dict(state, active_cores=2)))
+        with self.assertRaisesRegex(ValueError, "cpu_masks"):
+            check_conditions(first, dict(first, observed=dict(state, cpu_masks=[[2, 3]])))
+        mpi = dict(environment_id="b", observed=dict(state, ranks=2, threads=1, transport="unknown"),
+                   context=dict(first["context"], binding=dict(launcher="mpiexec")))
+        with self.assertRaisesRegex(ValueError, "launcher"):
+            check_conditions(first, mpi)
+        check_conditions(first, mpi, scaling=True)
+        mpi["context"]["build"] = dict(c=dict(version="2.0"))
+        with self.assertRaisesRegex(ValueError, "build.c.version"):
+            check_conditions(first, mpi, scaling=True)
+        with self.assertRaisesRegex(ValueError, "missing environment"):
+            check_conditions(first, {})
 
     def test_dft_rate_and_variability(self):
         runs = [dict(observation(t, 100), scf_samples=[2, 3]) for t in (12, 7, 22, 12)]

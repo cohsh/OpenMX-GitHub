@@ -16,20 +16,6 @@ from openmx_cli import actions, file_digest, json_main, require
 from openmx_schema import SHA, check
 
 
-def differences(left, right, prefix=""):
-    """Return changed field names without disclosing arbitrary values."""
-    if isinstance(left, dict) and isinstance(right, dict):
-        changes = []
-        for name in sorted(left.keys() | right.keys()):
-            path = prefix+"."+name if prefix else name
-            if name not in left or name not in right:
-                changes.append(path)
-            else:
-                changes.extend(differences(left[name], right[name], path))
-        return changes
-    return [] if type(left) is type(right) and left == right else [prefix]
-
-
 def layout_id(layout):
     return "{ranks}x{threads}".format(**layout)
 
@@ -78,12 +64,14 @@ def run(args):
     ref = reference_id(plan, args.reference, args.reference_id)
     require(builds["baseline"]["revision"] == ref, "wrong baseline revision")
     require(ref != builds["candidate"]["revision"], "expected two distinct revisions")
-    changes = differences(builds["baseline"]["toolchain"], builds["candidate"]["toolchain"])
+    changes = performance.differences(builds["baseline"]["toolchain"], builds["candidate"]["toolchain"])
     require(not changes, "build conditions differ in "+", ".join(changes))
     toolchain = builds["baseline"]["toolchain"]
     env = runtime_settings(plan)
     contexts = {}
     for key, case, layout in tasks(plan, chosen):
+        if layout_id(layout) in contexts:
+            continue
         prefix = performance.launcher_args(args.launcher, layout["ranks"])
         context = environment.metadata(toolchain, env, Path(prefix[0]).name if prefix else "direct")
         contexts[layout_id(layout)] = context
@@ -210,7 +198,7 @@ def compare(directory, other):
         for label in sorted(old["environments"].keys() & new["environments"].keys()):
             x, y = (catalog.load_environment(root/"environments", record["environments"][label])
                     for root, record in ((directory, old), (other, new)))
-            changed.extend(differences(x, y, label))
+            changed.extend(performance.differences(x, y, label))
     require(not changed, "incompatible measurements in "+", ".join(changed))
     require(directory.resolve() != other.resolve(), "use two distinct benchmark directories")
     record = dict(new, reference="historical", builds=dict(baseline=old["builds"]["candidate"],
