@@ -4,31 +4,33 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 ## Standard · Upstream 4.0.1
 
-### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+### AMD EPYC 7763 64-Core Processor
 
-2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [c796eca](https://github.com/cohsh/OpenMX-GitHub/commit/c796ecad271244c0241baedb8b61c97c5b9e9819) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-717a4ba17946.json)
+**Earlier development revision.** Current CPU sources unmeasured in this environment.
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-06bf97dc9b28.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 4.649 | 4.712 | 0.987× | 489.60 | 490.27 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.6e-11 | 5e-12 | Pass, mixed timing |
-| Cdia | 25.415 | 21.931 | 1.159× | 623.95 | 624.18 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 22.917 | 18.091 | 1.267× | 943.00 | 942.31 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.7e-11 | 4e-12 | Pass |
-| BCC Fe | 23.286 | 17.291 | 1.347× | 894.72 | 894.10 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.95e-13 | 1e-12 | Pass |
+| Methane | 3.309 | 3.323 | 0.996× | 499.75 | 499.98 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 3.4e-11 | 4e-12 | Pass |
+| Cdia | 11.445 | 10.722 | 1.067× | 625.62 | 625.64 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 14.650 | 12.889 | 1.137× | 955.20 | 955.44 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 7.99e-12 | 5e-12 | Pass |
+| BCC Fe | 20.063 | 21.290 | 0.942× | 904.68 | 905.23 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 6e-12 | 0 | Pass |
 
 1 warm-up and 3 measured pairs.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Methane | 1 × 4 | 13/14, 14/13, 14/13 | +0.14% | — | 0 | 0 | mixed order |
-| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | +0.04% | 0 | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -0.07% | — | 0 | 0 | faster |
-| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.07% | — | 0 | 0 | faster |
-
-### AMD EPYC 7763 64-Core Processor
+| Methane | 1 × 4 | 13/14, 13/13, 13/14 | +0.04% | — | 0 | 0 | slower |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | +0.00% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.06% | — | 0 | 0 | slower |
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+
+**Earlier development revision.** Current CPU sources unmeasured in this environment.
 
 **standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 
@@ -47,6 +49,30 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | Cdia | 1 × 4 | 11/11, 11/14, 11/11 | -0.03% | 0 | 0 | 0 | faster |
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.07% | — | 0 | 0 | slower |
+
+### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**Earlier development revision.** Current CPU sources unmeasured in this environment.
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [c796eca](https://github.com/cohsh/OpenMX-GitHub/commit/c796ecad271244c0241baedb8b61c97c5b9e9819) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-717a4ba17946.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 4.649 | 4.712 | 0.987× | 489.60 | 490.27 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.6e-11 | 5e-12 | Pass, mixed timing |
+| Cdia | 25.415 | 21.931 | 1.159× | 623.95 | 624.18 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.917 | 18.091 | 1.267× | 943.00 | 942.31 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.7e-11 | 4e-12 | Pass |
+| BCC Fe | 23.286 | 17.291 | 1.347× | 894.72 | 894.10 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.95e-13 | 1e-12 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/14, 14/13, 14/13 | +0.14% | — | 0 | 0 | mixed order |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | +0.04% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -0.07% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.07% | — | 0 | 0 | faster |
 
 ## Supplementary comparisons
 

@@ -65,8 +65,6 @@ static void projector_stress(ProjectorKind kind, ForceDensity density, int rank)
 {
   double tensor[9];
   Projector_Derivatives(kind, density, tensor);
-  if (kind==NONLOCAL_PROJECTOR && !F_NL_flag)
-    for (int i=0; i<9; i++) tensor[i] = 0.0;
   add_stress(rank, kind==NEUTRAL_PROJECTOR ? "  Stress: projector expansion of VNA "
                                           : " Components of stress HNL: ", tensor);
 }
@@ -894,12 +892,6 @@ void Stress3()
 
   /* Stress */	
   double My_Stress[9] = {0};
-
-  {
-    int i;
-    for (i = 0; i<9; i++) {
-    }
-  }
 
   Integrate_Grid_Gradient(myid, My_Stress, measure_time);
 

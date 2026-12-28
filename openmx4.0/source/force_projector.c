@@ -249,9 +249,9 @@ static inline void scalar_product(dcomplex sum[3][3], int species, double sign,
     }
   }
   for (int s=0; s<2; s++){
-    sum[s][0].r = dx;
-    sum[s][1].r = dy;
-    sum[s][2].r = dz;
+    sum[s][0].r += dx;
+    sum[s][1].r += dy;
+    sum[s][2].r += dz;
   }
 }
 
@@ -291,8 +291,10 @@ static void nonlocal_product(ProjectorWork *w, int rows, int cols, int species,
         if (!reverse) spin_product(sum, species, sign, a, b, i, j, 0);
         if (reverse || both) spin_product(sum, species, sign, b, a, j, i, 1);
       }
-      else if (reverse) scalar_product(sum, species, sign, b, a, j, i, 1);
-      else scalar_product(sum, species, sign, a, b, i, j, 0);
+      else {
+        if (!reverse) scalar_product(sum, species, sign, a, b, i, j, 0);
+        if (reverse || both) scalar_product(sum, species, sign, b, a, j, i, 1);
+      }
 
       for (int s=0; s<3; s++){
         for (int d=0; d<3; d++){
@@ -343,27 +345,29 @@ static void nonlocal_gradient(ProjectorWork *w, int center, int atom, int h, int
               memset(w->stress[s][d][t][i], 0, (size_t)cols*sizeof(dcomplex));
   }
 
-  int onsite_scalar = !h && !q && !VPS_j_dependency[WhatSpecies[natn[g][FNAN[g]]]];
+  /* With spin-orbit coupling, individual centers may still be scalar.
+     Complete both on-site derivatives per center before adding them. */
+  int onsite = !h && !q;
   if (!center){
     for (int k=0; k<=FNAN[g]; k++){
       int other = natn[g][k], channel = WhatSpecies[other];
       int overlap = RMI1[atom][h ? h : q][k];
-      if (overlap<0 || (h && !VPS_j_dependency[channel])) continue;
+      if (overlap<0) continue;
       double distance[3];
       if (w->stress) Neighbor_Offset(g, k, distance);
       Block a = h ? (Block){endpoint_slot(left), overlap} : (Block){atom, k};
       Block b = h ? (Block){F_G2M[right], k} : (Block){endpoint_slot(right), overlap};
-      nonlocal_product(w, rows, cols, channel, a, b, 0, h!=0, !h && !q,
+      nonlocal_product(w, rows, cols, channel, a, b, 0, h!=0, onsite && SO_switch,
                        w->stress ? distance : NULL, 0);
     }
-    if (onsite_scalar) symmetrize(w, rows);
+    if (onsite && !SO_switch) symmetrize(w, rows);
   }
   else if (h){
     Block a = {slot, RMI1[atom][0][h]}, b = {slot, RMI1[atom][0][q]};
     nonlocal_product(w, rows, cols, species, a, b, 1, 0, 0, NULL, 1);
     if (q) nonlocal_product(w, rows, cols, species, a, b, 1, 1, 0, NULL, 0);
   }
-  else if (!onsite_scalar){
+  else if (!onsite || VPS_j_dependency[species]){
     int b = endpoint_slot(right);
     int neighbor = b==slot ? RMI1[atom][0][q] : RMI1[atom][q][0];
     nonlocal_product(w, rows, cols, species, (Block){atom, 0}, (Block){b, neighbor},
@@ -460,7 +464,7 @@ static void endpoints(ProjectorTask task, int remote, double *received_stress)
           accumulate(task, &w, 0, a, 0, q, 0, force, tensor);
           if (task.spinor && q) accumulate(task, &w, 0, a, q, 0, 0, force, tensor);
         }
-        if (!tensor && (task.kind==NEUTRAL_PROJECTOR || F_NL_flag || remote))
+        if (!tensor)
           for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
         dtime(&end);
         time_per_atom[g] += end-begin;
@@ -548,17 +552,24 @@ static void center_terms(ProjectorTask task, int a, double (*sums)[3])
 
 void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor)
 {
-  int rank, size, capacity = omp_get_max_threads();
-  MPI_Comm_rank(mpi_comm_level1, &rank);
-  MPI_Comm_size(mpi_comm_level1, &size);
-  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL,
-                        kind!=NEUTRAL_PROJECTOR && SpinP_switch==3 && density.imag!=NULL};
-  int profile = kind==NEUTRAL_PROJECTOR && !tensor;
   if (!tensor){
     for (int a=1; a<=Matomnum; a++)
       for (int d=0; d<3; d++) Gxyz[F_M2G[a]][41+d] = 0.0;
   }
 
+  /* Apply the term selection before either local or remote contributions. */
+  if ((kind==NONLOCAL_PROJECTOR && !F_NL_flag) || (kind==CORE_PROJECTOR && !F_CH_flag)){
+    if (tensor) memset(tensor, 0, 9*sizeof(*tensor));
+    return;
+  }
+
+  int rank, size, capacity = omp_get_max_threads();
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  MPI_Comm_size(mpi_comm_level1, &size);
+  int spinor = kind!=NEUTRAL_PROJECTOR && SpinP_switch==3 && density.imag!=NULL;
+  if (kind==CORE_PROJECTOR && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]) spinor = 0;
+  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL, spinor};
+  int profile = kind==NEUTRAL_PROJECTOR && !tensor;
   double start = OpenMX_StartTimer(0);
   /* Only the force calculation weights the neutral-atom overlaps. */
   if (kind==NEUTRAL_PROJECTOR && !tensor) VNA_Prepare();
@@ -596,7 +607,7 @@ void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *ten
     if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_EXCHANGE, start, 0);
     if (!g) continue;
     start = OpenMX_StartTimer(0);
-    if (kind==NEUTRAL_PROJECTOR || F_NL_flag) center_terms(task, a, sums);
+    center_terms(task, a, sums);
     if (profile) OpenMX_StopTimer(PROFILE_FORCE_VNA_CENTER, start, 0);
     dtime(&end);
     time_per_atom[g] += end-begin;

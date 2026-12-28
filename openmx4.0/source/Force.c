@@ -1157,7 +1157,7 @@ void Core_Gradient(int where_flag,
 
     /* h_AN==0 && q_AN==0 */
 
-    if (q_AN==0 && VPS_j_dependency[wakg]==0){
+    if (q_AN==0 && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]){
 
       for (m=0; m<ian; m++){
         for (n=m; n<jan; n++){
