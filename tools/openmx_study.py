@@ -19,7 +19,7 @@ RADIAL = ("bessel", "radial_transform", "setpara_dft", *TWO_CENTER,
           "vnaf", "phif")
 HARTREE = ("eh0", "total_energy")
 FOCUS = (
-    (("divide_conquer_lno", "lno_solver", "lno.c"), "v1", "large", "silicon-lno"),
+    (("divide_conquer_lno", "lno_solver", "lno_cuda", "lno.c"), "v1", "large", "silicon-lno"),
     (("divide_conquer.",), "v1", "large", "diamond-dc"),
     (("krylov",), "v1", "large", "diamond-krylov"),
     (("mixing", "pulay", "spin", "hubbard"), "v1", "large", "fe-bcc-16"),

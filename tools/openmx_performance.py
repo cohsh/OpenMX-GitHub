@@ -46,6 +46,13 @@ def rank_file(directory, rank):
     return directory / f"worker-{rank}.json"
 
 
+def cpu_environment(environment):
+    """Reject accelerator requests before collecting CPU-only measurements."""
+    require(environment.get("OPENMX_LNO_BACKEND", "cpu") in ("", "cpu"),
+            "CPU measurements require OPENMX_LNO_BACKEND=cpu")
+    return environment
+
+
 def rank_worker(ranks, executable, threads):
     """Keep launcher descriptors open for MPI and record only the solver's RSS."""
     rank = next((int(os.environ[key]) for key in
@@ -55,7 +62,7 @@ def rank_worker(ranks, executable, threads):
     log = Path("run.std" if not rank else f"worker-{rank}.log")
     with log.open("xb") as stream:
         code, _, rss, observation = timed_process([executable, "input.dat", "-nt", threads],
-                                     Path("."), os.environ, stream, inherit=True)
+                                     Path("."), cpu_environment(os.environ), stream, inherit=True)
     with rank_file(Path("."), rank).open("x") as stream:
         local, size = local_layout()
         json.dump(dict(rank=rank, returncode=code, peak_rss_kib=rss, local_rank=local,
@@ -90,6 +97,7 @@ def launcher_args(launcher, ranks):
 def measure(directory, exe, source, threads=1, data=None, profile=False, *,
             ranks=1, launcher=None, environment=None, environment_dir=None):
     """Launch the solver once, directly or through a specified MPI launcher."""
+    environment = cpu_environment(os.environ if environment is None else environment)
     prefix = launcher_args(launcher, ranks)
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
             "direct measurement requires Linux or macOS")
@@ -109,7 +117,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
 
     identity = file_digest(executable)
     argv = [str(executable), "input.dat", "-nt", str(threads)]
-    environment = dict(os.environ if environment is None else environment, OMP_NUM_THREADS=str(threads),
+    environment = dict(environment, OMP_NUM_THREADS=str(threads),
                        OPENMX_PROFILE="1" if profile else "0")
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")

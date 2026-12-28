@@ -12,7 +12,7 @@ class StudyTests(unittest.TestCase):
         standard = [dict(version="v1", set="standard", case=None)]
         self.assertEqual(study.focus([]), standard)
         self.assertEqual(study.focus(["README.md"]), standard)
-        for path in ("Divide_Conquer_LNO.c", "lno_solver.h", "LNO.c"):
+        for path in ("Divide_Conquer_LNO.c", "lno_solver.h", "lno_cuda.h", "LNO.c"):
             self.assertEqual(study.focus([path]), standard + [
                 dict(version="v1", set="large", case="silicon-lno")])
         selected = study.focus(["source/Force.c", "force_projector.c", "Force.c"])

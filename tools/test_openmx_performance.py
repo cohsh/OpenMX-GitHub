@@ -261,6 +261,9 @@ class PerformanceTests(unittest.TestCase):
             exe = Path(sys.executable)
             usage = SimpleNamespace(ru_maxrss=8192)
             with patch("subprocess.Popen") as launch, patch("os.wait4", return_value=(1, 256, usage)):
+                with self.assertRaisesRegex(ValueError, "OPENMX_LNO_BACKEND"):
+                    measure(directory, exe, source, 3, environment={"OPENMX_LNO_BACKEND": "cuda"})
+                self.assertFalse(directory.exists())
                 metrics = measure(directory, exe, source, 3)
                 self.assertEqual(launch.call_args[0][0], [str(exe.resolve()), "input.dat", "-nt", "3"])
                 self.assertFalse(launch.call_args[1].get("shell"))
