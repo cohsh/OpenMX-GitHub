@@ -388,7 +388,6 @@ double DFT(int MD_iter, int Cnt_Now)
         /* Calling RestartFileDFT overwrites HNL.
         Thus, we call Set_Nonlocal again, since HNL depends on basis functions. */
         if (core_hole_state_flag==1) time2 += Set_Nonlocal(HNL,DS_NL);
-        if (xmcd_calc==1) time2 += Set_XMCD_penalty(0,pre_spin_moment,SCF_iter); // S. An
 
         time13 += etime;
         MPI_Barrier(mpi_comm_level1);
