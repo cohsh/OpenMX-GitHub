@@ -156,6 +156,7 @@ static double DC_Col(char *mode,
 		     double *****EDM,
 		     double Eele0[2], double Eele1[2])
 {
+  static LnoSolver local_solver;
   static int firsttime=1;
   int Mc_AN,Gc_AN,wanA,wanB,i,Anum;
   int size1,size2,num,Cwan,Hwan;
@@ -238,6 +239,12 @@ static double DC_Col(char *mode,
   ****************************************************/
 
   if ( strcasecmp(mode,"free")==0 ){
+
+    if (local_solver.requested) {
+      printf("<DC-LNO> rank=%d cuda=%zu lapack=%zu spectral=%zu\n",myid0,
+             local_solver.cuda_solves,local_solver.cpu_solves,local_solver.rejected);
+    }
+    lno_solver_release(&local_solver);
 
     for (spin=0; spin<2; spin++){
       free(LO_TC[spin]);
@@ -1208,12 +1215,14 @@ static double DC_Col(char *mode,
 
     NUM2 = cluster_states(NUM,SCF_iter,Eigen_MPI_flag,&HO_TC[spin][Mc_AN]);
 
-    if (!Eigen_MPI_flag && scf_dclno_threading < 0 &&
-        lno_local_solve(NUM,&H_ref(spin,1,1),&S_ref(spin,1,1),ko+1,
-                        BLAS_C,C[0],Threshold_OLP_Eigen)){
-      ns = 1;
-      ne = NUM2;
-      goto local_vectors;
+    if (!Eigen_MPI_flag && scf_dclno_threading < 0){
+      if (lno_local_solve(&local_solver,NUM,&H_ref(spin,1,1),&S_ref(spin,1,1),
+                          ko+1,BLAS_C,C[0],Threshold_OLP_Eigen)){
+        ns = 1;
+        ne = NUM2;
+        goto local_vectors;
+      }
+      ++local_solver.rejected;
     }
 
     /* if (LNO_recalc_flag==1) */

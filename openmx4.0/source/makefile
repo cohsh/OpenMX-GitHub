@@ -209,7 +209,7 @@ openmx:	$(OBJS)
 	$(CC) -c $< -o $@
 
 band_solver.o: lapack_prototypes.h tran_variables.h force_density.h
-Divide_Conquer_LNO.o: band_solver.h lno_solver.h lapack_prototypes.h
+Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
 openmx.o openmx_api.o openmx_run.o neb_run.o Runtest.o Maketest.o init.o Force_test.o Stress_test.o: openmx_run.h
@@ -317,7 +317,7 @@ $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
 TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
-test-lno: ../tests/lno.c lno_solver.h openmx_common.h lapack_prototypes.h
+test-lno: ../tests/lno.c lno_solver.h lno_cuda.h openmx_common.h lapack_prototypes.h
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
