@@ -169,10 +169,16 @@ component difference before output rounding.
 | GaAs with SOC | 1 × 3 | 1.43 × 10⁻¹⁵ |
 | BCC Fe | 1 × 3 | 0 |
 | Displaced methane | 1 × 3 and 2 × 2 | 1.11 × 10⁻¹⁶ |
+| Displaced diamond, 8 atoms | 1 × 3 | 1.27 × 10⁻¹⁵ |
+| Displaced diamond, 8 atoms | 2 × 2 | 5.36 × 10⁻¹⁶ |
 
 To exercise unequal orbital counts without tetrahedral symmetry, move
 atom 2 in [Methane.dat](../openmx4.0/work/Methane.dat) by
 (0.05, −0.03, 0) Å. Both layouts converged in 16 SCF iterations.
+For a periodic check, move atom 1 of the [v2](../benchmarks/v2.json)
+`d8-k2` input by (0.03, −0.02, 0.01) Å. Both layouts took 22 iterations.
+These displaced inputs are used only for validation.
+
 The four standard cases also passed the numerical checks against
 independent four-thread runs. For Cdia on one rank with four threads,
 switching stress evaluation off changed forces by at most 1.0 × 10⁻¹² Ha/Bohr.
