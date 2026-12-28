@@ -304,6 +304,8 @@ TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_var
 
 force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force.o Stress.o Total_Energy.o: force_density.h
 force_vna.o force_projector.o: force_vna.h
+force_vna.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
+force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
 DFT.o: force_density.h
 DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
 Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h force_density.h

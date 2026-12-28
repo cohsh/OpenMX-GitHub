@@ -18,40 +18,36 @@
 #include "openmx_common.h"
 #include "mpi.h"
 #include <omp.h>
+#include "cpu_dispatch.h"
+#include "grid_orbitals.h"
 
 #define  measure_time   0
 
-enum { DensityBlock = 4 };
+enum { DensityBlock = 16 };
 typedef double OrbitalBlock[DensityBlock];
 
-/* Contracted orbitals are stored by orbital, ordinary orbitals by grid
-   point. Remote ordinary orbitals already follow the overlap list. */
-static inline void load_orbitals(OrbitalBlock *dest, Type_Orbs_Grid **values,
-                                 const int *indices, int contracted,
-                                 int orbitals, int first, int count)
+static inline void load_orbitals(OrbitalBlock *dest, GridOrbitals source,
+                                 int contracted, int orbitals, int first, int count)
 {
-  for (int lane=0; lane<count; lane++){
-    int point = indices ? indices[first+lane] : first+lane;
+  /* Pad the last block by repeating a valid point. Only active lanes
+     contribute to the density. */
+  for (int lane=0; lane<DensityBlock; lane++){
+    int point = grid_point(source, first+(lane<count ? lane : 0));
     for (int i=0; i<orbitals; i++)
-      dest[i][lane] = contracted ? values[i][point] : values[point][i];
+      dest[i][lane] = contracted ? source.values[i][point] : source.values[point][i];
   }
 }
 
 /* Accumulate one block in the original orbital and overlap order. */
-static inline void add_density(int first, int count, int atom, int h, int myid,
-                               int contracted, int n0, int n1, int neighbor,
+OPENMX_INLINE void add_density(int first, int count, int atom, int h,
+                               int contracted, int n0, int n1, GridOrbitals other,
                                double *****cdm, OrbitalBlock *left, OrbitalBlock *right,
                                double **density)
 {
-  int remote = !contracted && G2ID[neighbor]!=myid;
-  int other = F_G2M[neighbor];
   const int *center = GListTAtoms1[atom][h];
-  Type_Orbs_Grid **v0 = contracted ? COrbs_Grid[atom] : Orbs_Grid[atom];
-  Type_Orbs_Grid **v1 = contracted ? COrbs_Grid[other]
-                         : remote ? Orbs_Grid_FNAN[atom][h] : Orbs_Grid[other];
-  load_orbitals(left, v0, center, contracted, n0, first, count);
-  load_orbitals(right, v1, remote ? NULL : GListTAtoms2[atom][h],
-                contracted, n1, first, count);
+  GridOrbitals local = {contracted ? COrbs_Grid[atom] : Orbs_Grid[atom], center};
+  load_orbitals(left, local, contracted, n0, first, count);
+  load_orbitals(right, other, contracted, n1, first, count);
 
   for (int spin=0; spin<=SpinP_switch; spin++){
     double **matrix = cdm[spin][atom][h];
@@ -59,12 +55,33 @@ static inline void add_density(int first, int count, int atom, int h, int myid,
     for (int i=0; i<n0; i++){
       double row[DensityBlock] = {0};
       for (int j=0; j<n1; j++){
-        for (int lane=0; lane<count; lane++)
+#pragma omp simd
+        for (int lane=0; lane<DensityBlock; lane++)
           row[lane] += right[j][lane]*matrix[i][j];
       }
-      for (int lane=0; lane<count; lane++) sum[lane] += left[i][lane]*row[lane];
+#pragma omp simd
+      for (int lane=0; lane<DensityBlock; lane++) sum[lane] += left[i][lane]*row[lane];
     }
     for (int lane=0; lane<count; lane++) density[spin][center[first+lane]] += sum[lane];
+  }
+}
+
+OPENMX_AVX2
+static void add_neighbors(int atom, int global, int rank, int contracted, int n0,
+                          double *****cdm, OrbitalBlock *left, OrbitalBlock *right,
+                          double **density)
+{
+  for (int h=0; h<=FNAN[global]; h++){
+    int neighbor = natn[global][h];
+    int n1 = Spe_Total_CNO[WhatSpecies[neighbor]];
+    int overlaps = NumOLG[atom][h];
+    GridOrbitals other = grid_neighbor(rank, atom, h, neighbor, contracted);
+#pragma omp for nowait
+    for (int first=0; first<overlaps; first+=DensityBlock){
+      int count = overlaps-first < DensityBlock ? overlaps-first : DensityBlock;
+      add_density(first, count, atom, h, contracted, n0, n1, other,
+                  cdm, left, right, density);
+    }
   }
 }
 
@@ -371,24 +388,10 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
         for (int point=0; point<points; point++) density[s][point] = 0.0;
       }
 
-      for (int h=0; h<=FNAN[global]; h++){
-        const int neighbor = natn[global][h];
-        const int n1 = Spe_Total_CNO[WhatSpecies[neighbor]];
-        const int overlaps = NumOLG[atom][h];
-        const int full = overlaps - overlaps%DensityBlock;
+      add_neighbors(atom, global, myid, contracted, n0, CDM, left, right, density);
 
-        /* Keep the separate work distribution for the scalar remainder. */
-#pragma omp for
-        for (int first=0; first<full; first+=DensityBlock)
-          add_density(first, DensityBlock, atom, h, myid, contracted, n0, n1,
-                      neighbor, CDM, left, right, density);
-#pragma omp for
-        for (int first=full; first<overlaps; first++)
-          add_density(first, 1, atom, h, myid, contracted, n0, n1,
-                      neighbor, CDM, left, right, density);
-      }
-
-      /* The last work-sharing barrier makes every thread's buffer visible. */
+      /* Workers write only private grids until the reduction. */
+#pragma omp barrier
       for (int s=0; s<=SpinP_switch; s++){
 #pragma omp for
         for (int point=0; point<points; point++){

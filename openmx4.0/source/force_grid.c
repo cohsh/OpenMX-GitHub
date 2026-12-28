@@ -4,6 +4,7 @@
 #include <omp.h>
 #include "openmx_common.h"
 #include "force_density.h"
+#include "grid_orbitals.h"
 
 /* Use the CA-LDA energy for Total_Energy and its potential for the
    derivatives. Only the latter need the B-to-C grid exchange. */
@@ -56,9 +57,7 @@ static inline int contract_gradient(int rank, int atom, int h, int overlap,
   const int neighbor = natn[M2G[atom]][h];
   const int cols = Spe_Total_CNO[WhatSpecies[neighbor]];
   const int point = GListTAtoms1[atom][h][overlap];
-  const Type_Orbs_Grid *values = G2ID[neighbor]==rank
-    ? Orbs_Grid[F_G2M[neighbor]][GListTAtoms2[atom][h][overlap]]
-    : Orbs_Grid_FNAN[atom][h][overlap];
+  const Type_Orbs_Grid *values = grid_row(grid_neighbor(rank, atom, h, neighbor, 0), overlap);
   const GridGradient *g = gradient + (size_t)point*rows;
   for (int j=0; j<cols; j++) orbitals[j] = values[j];
 

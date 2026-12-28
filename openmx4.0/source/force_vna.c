@@ -8,16 +8,7 @@
 #include "force_vna.h"
 #include "force_density.h"
 
-/* Use the same ordered sums on generic and AVX2 processors. A compiler
-   without x86 runtime dispatch builds only the portable implementation. */
-#if defined(__x86_64__) && defined(__GLIBC__) && defined(__has_attribute)
-#if __has_attribute(target_clones)
-#define VNA_DISPATCH __attribute__((target_clones("avx2","default")))
-#endif
-#endif
-#ifndef VNA_DISPATCH
-#define VNA_DISPATCH
-#endif
+#include "cpu_dispatch.h"
 
 int VNA_Projectors(void)
 {
@@ -37,7 +28,7 @@ static inline int VNA_Pack(VNAPanel *panel, Type_DS_VNA **values, int cols, int 
 /* Accumulate independent orbital columns in parallel lanes. The products
    retain the overlap precision. Sum magnetic components before weighting
    each radial projector, in the original order. */
-VNA_DISPATCH
+OPENMX_AVX2
 static void add_panel(double **block, int rows, int first, int width, int species,
                       Type_DS_VNA **left, const VNAPanel *panel)
 {
@@ -99,7 +90,7 @@ static inline void add_term(VNAGradient work, int i, int j, int axis, double ter
   }
 }
 
-VNA_DISPATCH
+OPENMX_AVX2
 static void project(VNAGradient work, int a, int ah, int b, int bh,
                     int rows, int cols, int center, int transpose,
                     double ***stress, const double *distance)
