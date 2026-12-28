@@ -1,0 +1,410 @@
+{
+  "schema": 1,
+  "date": "2026-12-27",
+  "set": "projectors",
+  "version": "pilot",
+  "reference": "before",
+  "baseline": "f7f259bf074c698583fe8c181007013fdcc5bd6f",
+  "candidate": "b12529e44b8251cf01d4e17c06a7a52456c40248",
+  "profile": true,
+  "warmup_pairs": 0,
+  "pairs": 2,
+  "cases": [
+    {
+      "name": "methane",
+      "environment_id": "0cea82a01369a07dd686dc8a1aa30093fd3b5385fbce229dbc69506369941c92",
+      "input_sha256": "3b57ee7e83019b169a34e3de71a34b6099ece4121d17fe35d4742d07c28efe7a",
+      "layout": {
+        "ranks": 1,
+        "threads": 4
+      },
+      "status": "passed",
+      "reason": "valid",
+      "regressions": [],
+      "atoms": 5,
+      "orbitals": 8,
+      "kgrid": [
+        1,
+        1,
+        1
+      ],
+      "grid": [
+        64,
+        64,
+        64
+      ],
+      "observed": [],
+      "maximum_difference": {
+        "energy_hartree": 0.0,
+        "force_ha_bohr": 9.999986949615902e-13,
+        "stress_ha_bohr3": "unknown",
+        "spin_moment_muB": 0.0,
+        "atomic_moment_muB": 0.0,
+        "position_angstrom": 0.0
+      },
+      "baseline": {
+        "wall_seconds": [
+          5.519259180990048,
+          4.359947157034185
+        ],
+        "elapsed_seconds": [
+          4.927028179168701,
+          3.7735960483551025
+        ],
+        "peak_rss_kib": [
+          526248,
+          528440
+        ],
+        "stages": {
+          "DFT": 2.697251558303833,
+          "Force": 0.020896077156066895,
+          "Stress": "unknown",
+          "Diagonalization": 0.11143052577972412,
+          "Set_Hamiltonian": 1.183127760887146,
+          "OutData": 0.6659610271453857,
+          "Poisson": 0.7390303611755371,
+          "FFT(2D)_Density": 0.0,
+          "Mixing_DM": 0.0011937618255615234,
+          "Force_VNA": 0.0008133909723255783,
+          "Force_Nonlocal": 0.000228635297389701,
+          "Force_Kinetic": 0.00010570391896180809,
+          "Band_OverlapSolve": "unknown",
+          "Band_HamiltonianSolve": "unknown",
+          "Band_BackTransform": "unknown",
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 0.2016516170658908,
+        "scf_samples": [
+          [
+            13
+          ],
+          [
+            14
+          ]
+        ],
+        "energy_hartree": [
+          -8.033540953066,
+          -8.033540953066
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      },
+      "candidate": {
+        "wall_seconds": [
+          3.91715229395777,
+          4.371017317986116
+        ],
+        "elapsed_seconds": [
+          3.3202478885650635,
+          3.7842910289764404
+        ],
+        "peak_rss_kib": [
+          526284,
+          526508
+        ],
+        "stages": {
+          "DFT": 1.8203885555267334,
+          "Force": 0.022115349769592285,
+          "Stress": "unknown",
+          "Diagonalization": 0.022493720054626465,
+          "Set_Hamiltonian": 0.7635786533355713,
+          "OutData": 0.7476710081100464,
+          "Poisson": 0.38914787769317627,
+          "FFT(2D)_Density": 0.0,
+          "Mixing_DM": 0.0008056163787841797,
+          "Force_VNA": 0.0016281311691273004,
+          "Force_Nonlocal": 0.00017119242693297565,
+          "Force_Kinetic": 7.295742398127913e-05,
+          "Band_OverlapSolve": "unknown",
+          "Band_HamiltonianSolve": "unknown",
+          "Band_BackTransform": "unknown",
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 0.13002775396619523,
+        "scf_samples": [
+          [
+            14
+          ],
+          [
+            14
+          ]
+        ],
+        "energy_hartree": [
+          -8.033540953066,
+          -8.033540953066
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "diamond",
+      "environment_id": "0cea82a01369a07dd686dc8a1aa30093fd3b5385fbce229dbc69506369941c92",
+      "input_sha256": "59b80e2a569138d9099d46302ffa7ffbe6c7c12edcb3e2fb845c591f2bf81dfb",
+      "layout": {
+        "ranks": 1,
+        "threads": 4
+      },
+      "status": "passed",
+      "reason": "valid",
+      "regressions": [],
+      "atoms": 2,
+      "orbitals": 26,
+      "kgrid": [
+        1,
+        1,
+        2
+      ],
+      "grid": [
+        15,
+        15,
+        15
+      ],
+      "observed": [],
+      "maximum_difference": {
+        "energy_hartree": 0.0,
+        "force_ha_bohr": 0.0,
+        "stress_ha_bohr3": 0.0,
+        "spin_moment_muB": 0.0,
+        "atomic_moment_muB": 0.0,
+        "position_angstrom": 0.0
+      },
+      "baseline": {
+        "wall_seconds": [
+          12.895436411025003,
+          12.947408909967635
+        ],
+        "elapsed_seconds": [
+          12.241367101669312,
+          12.337306022644043
+        ],
+        "peak_rss_kib": [
+          651992,
+          653432
+        ],
+        "stages": {
+          "DFT": 11.681470394134521,
+          "Force": 2.8320209980010986,
+          "Stress": 2.4808400869369507,
+          "Diagonalization": 0.1485605239868164,
+          "Set_Hamiltonian": 0.1261972188949585,
+          "OutData": 0.005344033241271973,
+          "Poisson": 0.0016891956329345703,
+          "FFT(2D)_Density": 0.05286598205566406,
+          "Mixing_DM": 0.01130211353302002,
+          "Force_VNA": 2.6390072841895744,
+          "Force_Nonlocal": 0.1449300470703747,
+          "Force_Kinetic": 0.01060367192258127,
+          "Band_OverlapSolve": 0.03803244247683324,
+          "Band_HamiltonianSolve": 0.007092758867656812,
+          "Band_BackTransform": 0.000302820437354967,
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 1.0619518540122292,
+        "scf_samples": [
+          [
+            11
+          ],
+          [
+            11
+          ]
+        ],
+        "energy_hartree": [
+          -11.068730954978,
+          -11.068730954978
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      },
+      "candidate": {
+        "wall_seconds": [
+          11.607799555000383,
+          11.584504536003806
+        ],
+        "elapsed_seconds": [
+          10.996035099029541,
+          10.958606958389282
+        ],
+        "peak_rss_kib": [
+          651472,
+          651564
+        ],
+        "stages": {
+          "DFT": 10.35416555404663,
+          "Force": 2.1271129846572876,
+          "Stress": 2.090408444404602,
+          "Diagonalization": 0.08754372596740723,
+          "Set_Hamiltonian": 0.12634050846099854,
+          "OutData": 0.004323482513427734,
+          "Poisson": 0.0012900829315185547,
+          "FFT(2D)_Density": 0.028083324432373047,
+          "Mixing_DM": 0.005771756172180176,
+          "Force_VNA": 1.9096840708516538,
+          "Force_Nonlocal": 0.18055205594282597,
+          "Force_Kinetic": 0.001444079476641491,
+          "Band_OverlapSolve": 0.0028464305214583874,
+          "Band_HamiltonianSolve": 0.007432066457113251,
+          "Band_BackTransform": 0.0003165661764796823,
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 0.9412877776406028,
+        "scf_samples": [
+          [
+            11
+          ],
+          [
+            11
+          ]
+        ],
+        "energy_hartree": [
+          -11.068730954978,
+          -11.068730954978
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "name": "gaas-soc",
+      "environment_id": "0cea82a01369a07dd686dc8a1aa30093fd3b5385fbce229dbc69506369941c92",
+      "input_sha256": "f6e6c65b4aec0665086a7d065dea77626634be19d0ebeed02b541a16ed4ecae9",
+      "layout": {
+        "ranks": 1,
+        "threads": 4
+      },
+      "status": "passed",
+      "reason": "valid",
+      "regressions": [],
+      "atoms": 2,
+      "orbitals": 26,
+      "kgrid": [
+        3,
+        3,
+        3
+      ],
+      "grid": [
+        24,
+        24,
+        24
+      ],
+      "observed": [],
+      "maximum_difference": {
+        "energy_hartree": 2.0179413695586845e-12,
+        "force_ha_bohr": 4.0000000000004e-12,
+        "stress_ha_bohr3": "unknown",
+        "spin_moment_muB": 0.0,
+        "atomic_moment_muB": 0.0,
+        "position_angstrom": 0.0
+      },
+      "baseline": {
+        "wall_seconds": [
+          15.26886775996536,
+          15.183346910984255
+        ],
+        "elapsed_seconds": [
+          14.63847804069519,
+          14.566344976425171
+        ],
+        "peak_rss_kib": [
+          993248,
+          992912
+        ],
+        "stages": {
+          "DFT": 13.061169981956482,
+          "Force": 3.0783615112304688,
+          "Stress": "unknown",
+          "Diagonalization": 2.952470541000366,
+          "Set_Hamiltonian": 1.6427358388900757,
+          "OutData": 0.19025647640228271,
+          "Poisson": 0.01964569091796875,
+          "FFT(2D)_Density": 0.14292633533477783,
+          "Mixing_DM": 0.13814079761505127,
+          "Force_VNA": 1.3743307060794905,
+          "Force_Nonlocal": 1.483224900206551,
+          "Force_Kinetic": 0.012857689202064648,
+          "Band_OverlapSolve": 0.008213389897719026,
+          "Band_HamiltonianSolve": 0.29153388217673637,
+          "Band_BackTransform": 0.022073427448049188,
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 0.8707446654637654,
+        "scf_samples": [
+          [
+            15
+          ],
+          [
+            15
+          ]
+        ],
+        "energy_hartree": [
+          -182.91049759175,
+          -182.910497591758
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      },
+      "candidate": {
+        "wall_seconds": [
+          14.166977903980296,
+          14.172237424994819
+        ],
+        "elapsed_seconds": [
+          13.552681922912598,
+          13.550292015075684
+        ],
+        "peak_rss_kib": [
+          992724,
+          994672
+        ],
+        "stages": {
+          "DFT": 12.024667501449585,
+          "Force": 2.256591558456421,
+          "Stress": "unknown",
+          "Diagonalization": 2.9515573978424072,
+          "Set_Hamiltonian": 1.4743112325668335,
+          "OutData": 0.1818540096282959,
+          "Poisson": 0.00681459903717041,
+          "FFT(2D)_Density": 0.04201924800872803,
+          "Mixing_DM": 0.13054168224334717,
+          "Force_VNA": 0.986466111819027,
+          "Force_Nonlocal": 1.0704419072717428,
+          "Force_Kinetic": 0.002099095581797883,
+          "Band_OverlapSolve": 0.004547078569885343,
+          "Band_HamiltonianSolve": 0.29725365090416744,
+          "Band_BackTransform": 0.022689992474624887,
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": 0.801644500096639,
+        "scf_samples": [
+          [
+            15
+          ],
+          [
+            15
+          ]
+        ],
+        "energy_hartree": [
+          -182.910497591752,
+          -182.910497591757
+        ],
+        "spin_moment_muB": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "baseline_sha256": "104943cb0913282255db4ae61339e6eb5a5309c1da533ffb293bd090d6147ae0",
+  "candidate_sha256": "a76b2f3e6158d2868b73d9a6a96b2da3d07d6a3c4241d202ecab9923d082dcba",
+  "definition_sha256": "0ff25ebcc95ad4ca8707a60ba21116c7e8f5cffd366a6037aec71aa72baea0ba"
+}

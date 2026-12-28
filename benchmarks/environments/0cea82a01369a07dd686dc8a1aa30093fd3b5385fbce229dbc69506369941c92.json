@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "hardware": {
+    "cpu": "AMD EPYC 7702",
+    "logical_cpus": "unknown",
+    "physical_cores": 128,
+    "sockets": 2,
+    "memory_kib": "unknown",
+    "numa_nodes": "unknown",
+    "numa_logical_cpus": "unknown",
+    "gpu_count": 0,
+    "gpus": []
+  },
+  "platform": {
+    "os": "linux",
+    "architecture": "x86_64",
+    "release": "unknown"
+  },
+  "build": {
+    "c": {
+      "family": "Intel LLVM",
+      "version": "unknown",
+      "flags": [
+        "-O2",
+        "-fp-model=precise",
+        "-qopenmp",
+        "-fcommon"
+      ]
+    },
+    "fortran": {
+      "family": "Intel LLVM",
+      "version": "unknown",
+      "flags": [
+        "-O2",
+        "-fp-model=precise",
+        "-qopenmp"
+      ]
+    },
+    "openmp_spec": "unknown",
+    "precision": "mixed",
+    "openmx": "4.0",
+    "libraries": {
+      "mpi": {
+        "provider": "Intel MPI",
+        "version": "unknown",
+        "evidence": "linked"
+      },
+      "openmp": {
+        "provider": "libiomp5",
+        "version": "unknown",
+        "evidence": "linked"
+      },
+      "blas": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "lapack": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "scalapack": {
+        "provider": "MKL",
+        "version": "unknown",
+        "evidence": "linked"
+      },
+      "fftw": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "mkl": {
+        "provider": "MKL",
+        "version": "unknown",
+        "evidence": "linked"
+      },
+      "elpa": {
+        "provider": "ELPA",
+        "version": "2018.05.001",
+        "evidence": "bundled"
+      },
+      "pfapack": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "blis": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "cuda": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "rocm": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "gpu_driver": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "cublas": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "cufft": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "cusolver": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "rocblas": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "rocfft": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      },
+      "rocsolver": {
+        "provider": "unknown",
+        "version": "unknown",
+        "evidence": "unknown"
+      }
+    }
+  },
+  "binding": {
+    "allowed_cpus": "unknown",
+    "bind": "unknown",
+    "places": "unknown",
+    "dynamic": "false",
+    "math_threads": {
+      "MKL_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": "unknown",
+      "BLIS_NUM_THREADS": "unknown",
+      "VECLIB_MAXIMUM_THREADS": "unknown"
+    },
+    "transport": "none",
+    "launcher": "direct"
+  }
+}
