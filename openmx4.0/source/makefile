@@ -306,6 +306,7 @@ force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force
 force_vna.o force_projector.o: force_vna.h
 force_vna.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
+Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o: atom_grid.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
 DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
 Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o eh0.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h

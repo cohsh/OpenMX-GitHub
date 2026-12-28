@@ -13,6 +13,8 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <stdint.h>
 #include <time.h>
 #include <math.h>
 #include "openmx_common.h"
@@ -20,6 +22,7 @@
 #include <omp.h>
 #include "cpu_dispatch.h"
 #include "grid_orbitals.h"
+#include "atom_grid.h"
 
 #define  measure_time   0
 
@@ -85,24 +88,149 @@ static void add_neighbors(int atom, int global, int rank, int contracted, int n0
   }
 }
 
+static void atom_grid_error(void)
+{
+  fprintf(stderr, "Cannot allocate or map the atom grid.\n");
+  MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  exit(EXIT_FAILURE);
+}
+
+void atom_grid_init(AtomGrid *grid, int fields, char *memory_label)
+{
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  MPI_Comm_size(mpi_comm_level1, &grid->ranks);
+  if (fields<1 || fields>4) atom_grid_error();
+  grid->fields = fields;
+  size_t points = 0;
+  for (int a=1; a<=Matomnum; a++) points += GridN_Atom[M2G[a]];
+  if (points>SIZE_MAX/sizeof(double)/fields) atom_grid_error();
+  grid->data = malloc(sizeof(double)*fields*(points ? points : 1));
+  if (!grid->data) atom_grid_error();
+  for (int c=0; c<fields; c++){
+    double **rows = malloc(sizeof(*rows)*(Matomnum+1));
+    if (!rows) atom_grid_error();
+    grid->atom[c] = rows;
+    rows[0] = NULL;
+    size_t offset = c*points;
+    for (int a=1; a<=Matomnum; a++){
+      rows[a] = grid->data+offset;
+      offset += GridN_Atom[M2G[a]];
+    }
+  }
+
+  /* On one rank the layout already matches Index_Rcv_Grid_A2B. */
+  grid->received = NULL;
+  if (grid->ranks==1){
+    if (points!=(size_t)Num_Rcv_Grid_A2B[0]) atom_grid_error();
+    grid->received = &grid->data;
+  }
+  if (memory_label){
+    size_t entries = points;
+    if (grid->ranks>1){
+      for (int r=0; r<grid->ranks; r++){
+        entries += Num_Snd_Grid_A2B[r];
+        if (r!=rank) entries += Num_Rcv_Grid_A2B[r];
+      }
+    }
+    PrintMemory(memory_label, sizeof(double)*fields*entries, NULL);
+  }
+}
+
+void atom_grid_exchange(AtomGrid *grid)
+{
+  const int ranks = grid->ranks, fields = grid->fields;
+  if (ranks==1) return;
+
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  double **send = malloc(sizeof(*send)*ranks);
+  grid->received = malloc(sizeof(*grid->received)*ranks);
+  int *offset = calloc(ranks, sizeof(*offset));
+  int capacity = NN_A2B_S+NN_A2B_R;
+  MPI_Request *requests = malloc(sizeof(*requests)*capacity);
+  if (!send || !grid->received || !offset || (capacity && !requests)) atom_grid_error();
+
+  int pending = 0;
+  for (int r=0; r<ranks; r++){
+    int ns = Num_Snd_Grid_A2B[r], nr = Num_Rcv_Grid_A2B[r];
+    if (ns<0 || nr<0 || ns>INT_MAX/fields || nr>INT_MAX/fields) atom_grid_error();
+    send[r] = malloc(sizeof(double)*fields*ns);
+    if (ns && !send[r]) atom_grid_error();
+    if (r==rank){
+      if (ns!=nr) atom_grid_error();
+      grid->received[r] = send[r];
+      continue;
+    }
+    grid->received[r] = malloc(sizeof(double)*fields*nr);
+    if (nr){
+      if (!grid->received[r]) atom_grid_error();
+      MPI_Irecv(grid->received[r], fields*nr, MPI_DOUBLE, r, 999, mpi_comm_level1,
+                &requests[pending++]);
+    }
+  }
+
+  /* Partition B distributes whole lines along the third grid axis. */
+  const unsigned long long lines = (unsigned long long)Ngrid1*Ngrid2;
+  for (int a=1; a<=Matomnum; a++){
+    for (int p=0; p<GridN_Atom[M2G[a]]; p++){
+      unsigned long long line = GridListAtom[a][p]/Ngrid3;
+      int r = line*ranks/lines;
+      if (r<0 || r>=ranks || offset[r]>=Num_Snd_Grid_A2B[r]) atom_grid_error();
+      int pos = offset[r]++;
+      for (int c=0; c<fields; c++)
+        send[r][c*Num_Snd_Grid_A2B[r]+pos] = grid->atom[c][a][p];
+    }
+  }
+
+  for (int r=0; r<ranks; r++){
+    if (offset[r]!=Num_Snd_Grid_A2B[r]) atom_grid_error();
+    if (r!=rank && offset[r])
+      MPI_Isend(send[r], fields*offset[r], MPI_DOUBLE, r, 999, mpi_comm_level1,
+                &requests[pending++]);
+  }
+  if (pending) MPI_Waitall(pending, requests, MPI_STATUSES_IGNORE);
+  for (int r=0; r<ranks; r++) if (r!=rank) free(send[r]);
+  free(requests);
+  free(offset);
+  free(send);
+}
+
+void atom_grid_sum(AtomGrid *grid, double **target, int all_images)
+{
+  atom_grid_exchange(grid);
+  for (int c=0; c<grid->fields; c++)
+    for (int b=0; b<My_NumGridB_AB; b++) target[c][b] = 0.0;
+  for (int r=0; r<grid->ranks; r++){
+    const size_t n = Num_Rcv_Grid_A2B[r];
+    const int *index = Index_Rcv_Grid_A2B[r];
+    for (size_t p=0; p<n; p++){
+      if (!all_images && !density_image(index[3*p+2])) continue;
+      for (int c=0; c<grid->fields; c++)
+        target[c][index[3*p]] += grid->received[r][c*n+p];
+    }
+  }
+}
+
+void atom_grid_free(AtomGrid *grid)
+{
+  if (grid->ranks>1 && grid->received){
+    for (int r=0; r<grid->ranks; r++) free(grid->received[r]);
+    free(grid->received);
+  }
+  for (int c=0; c<grid->fields; c++) free(grid->atom[c]);
+  free(grid->data);
+}
+
 double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, double **Density_Grid_B0)
 {
   static int firsttime=1;
   int al,L0,Mul0,M0,p,size1,size2;
-  int Gc_AN,Mc_AN,LN,AN,BN,N3[4];
+  int Gc_AN,Mc_AN,BN,Nc;
   int Cwan,NO0,i,j,k,n;
-  int NN_S,NN_R;
-  unsigned long long int N2D,n2D,GN; 
   int Max_Size,My_Max;
-  int size_Tmp_Den_Grid;
-  int size_Den_Snd_Grid_A2B;
-  int size_Den_Rcv_Grid_A2B;
-  int spin,Nc,GRc;
   double tmp0;
   double TStime,TEtime;
-  double ***Tmp_Den_Grid;
-  double **Den_Snd_Grid_A2B;
-  double **Den_Rcv_Grid_A2B;
   double *tmp_array;
   double *tmp_array2;
   int *Snd_Size,*Rcv_Size;
@@ -112,10 +240,6 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
 
   MPI_Status stat;
   MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
@@ -123,48 +247,10 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
   
   dtime(&TStime);
 
-  /* allocation of arrays */
-
-  size_Tmp_Den_Grid = 0;
-  Tmp_Den_Grid = (double***)malloc(sizeof(double**)*(SpinP_switch+1)); 
-  for (i=0; i<(SpinP_switch+1); i++){
-    Tmp_Den_Grid[i] = (double**)malloc(sizeof(double*)*(Matomnum+1)); 
-    Tmp_Den_Grid[i][0] = (double*)malloc(sizeof(double)*1); 
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      Gc_AN = F_M2G[Mc_AN];
-      Tmp_Den_Grid[i][Mc_AN] = (double*)malloc(sizeof(double)*GridN_Atom[Gc_AN]);
-	  
-      /* AITUNE */
-      for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-	Tmp_Den_Grid[i][Mc_AN][Nc] = 0.0;
-      }
-      
-      size_Tmp_Den_Grid += GridN_Atom[Gc_AN];
-    }
-  }
-
-  size_Den_Snd_Grid_A2B = 0; 
-  Den_Snd_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    Den_Snd_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Snd_Grid_A2B[ID]*(SpinP_switch+1));
-    size_Den_Snd_Grid_A2B += Num_Snd_Grid_A2B[ID]*(SpinP_switch+1);
-  }  
-
-  size_Den_Rcv_Grid_A2B = 0;   
-  Den_Rcv_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    Den_Rcv_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Rcv_Grid_A2B[ID]*(SpinP_switch+1));
-    size_Den_Rcv_Grid_A2B += Num_Rcv_Grid_A2B[ID]*(SpinP_switch+1);   
-  }
-
-  /* PrintMemory */
-
-  if (firsttime==1){
-    PrintMemory("Set_Density_Grid: AtomDen_Grid",    sizeof(double)*size_Tmp_Den_Grid, NULL);
-    PrintMemory("Set_Density_Grid: Den_Snd_Grid_A2B",sizeof(double)*size_Den_Snd_Grid_A2B, NULL);
-    PrintMemory("Set_Density_Grid: Den_Rcv_Grid_A2B",sizeof(double)*size_Den_Rcv_Grid_A2B, NULL);
-    firsttime = 0;
-  }
+  AtomGrid grid;
+  atom_grid_init(&grid, SpinP_switch+1, firsttime ? "Set_Density_Grid: atom grids and A2B" : NULL);
+  firsttime = 0;
+  double ***Tmp_Den_Grid = grid.atom;
 
   /****************************************************
                 when orbital optimization
@@ -397,7 +483,7 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
         for (int point=0; point<points; point++){
           double sum = 0.0;
           for (int t=0; t<threads; t++) sum += thread_density[t][s][point];
-          Tmp_Den_Grid[s][atom][point] += sum;
+          Tmp_Den_Grid[s][atom][point] = sum;
         }
       }
 
@@ -415,135 +501,8 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
     printf("Time for Part1=%18.5f\n",(time2-time1));fflush(stdout);
   }
 
-  /******************************************************
-      MPI communication from the partitions A to B 
-  ******************************************************/
-  
-  /* copy Tmp_Den_Grid to Den_Snd_Grid_A2B */
-
-  for (ID=0; ID<numprocs; ID++) Num_Snd_Grid_A2B[ID] = 0;
-  
-  N2D = Ngrid1*Ngrid2;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    Gc_AN = M2G[Mc_AN];
-
-    for (AN=0; AN<GridN_Atom[Gc_AN]; AN++){
-
-      GN = GridListAtom[Mc_AN][AN];
-      GN2N(GN,N3);
-      n2D = N3[1]*Ngrid2 + N3[2];
-      ID = (int)(n2D*(unsigned long long int)numprocs/N2D);
-
-      if (SpinP_switch==0){
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]] = Tmp_Den_Grid[0][Mc_AN][AN];
-      }
-      else if (SpinP_switch==1){
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*2+0] = Tmp_Den_Grid[0][Mc_AN][AN];
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*2+1] = Tmp_Den_Grid[1][Mc_AN][AN];
-      }
-      else if (SpinP_switch==3){
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*4+0] = Tmp_Den_Grid[0][Mc_AN][AN];
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*4+1] = Tmp_Den_Grid[1][Mc_AN][AN];
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*4+2] = Tmp_Den_Grid[2][Mc_AN][AN];
-        Den_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]*4+3] = Tmp_Den_Grid[3][Mc_AN][AN];
-      }
-
-      Num_Snd_Grid_A2B[ID]++;
-    }
-  }    
-
-  /* MPI: A to B */  
-
-  request_send = malloc(sizeof(MPI_Request)*NN_A2B_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_A2B_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_A2B_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_A2B_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  tag = 999;
-  for (ID=1; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (Num_Snd_Grid_A2B[IDS]!=0){
-      MPI_Isend( &Den_Snd_Grid_A2B[IDS][0], Num_Snd_Grid_A2B[IDS]*(SpinP_switch+1), 
-	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-
-    if (Num_Rcv_Grid_A2B[IDR]!=0){
-      MPI_Irecv( &Den_Rcv_Grid_A2B[IDR][0], Num_Rcv_Grid_A2B[IDR]*(SpinP_switch+1), 
-  	         MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* for myid */
-  for (i=0; i<Num_Rcv_Grid_A2B[myid]*(SpinP_switch+1); i++){
-    Den_Rcv_Grid_A2B[myid][i] = Den_Snd_Grid_A2B[myid][i];
-  }
-
-  /******************************************************
-   superposition of rho_i to calculate charge density 
-   in the partition B.
-  ******************************************************/
-
-  /* initialize arrays */
-  
-  for (spin=0; spin<(SpinP_switch+1); spin++){
-    for (BN=0; BN<My_NumGridB_AB; BN++){
-      Density_Grid_B0[spin][BN] = 0.0;
-    }
-  }
-  
-  /* superposition of densities rho_i */
-
-  for (ID=0; ID<numprocs; ID++){
-
-    for (LN=0; LN<Num_Rcv_Grid_A2B[ID]; LN++){
-
-      BN    = Index_Rcv_Grid_A2B[ID][3*LN+0];      
-      Gc_AN = Index_Rcv_Grid_A2B[ID][3*LN+1];        
-      GRc   = Index_Rcv_Grid_A2B[ID][3*LN+2]; 
-
-      if (Solver!=4 || (Solver==4 && atv_ijk[GRc][1]==0 )){
-
-	/* spin collinear non-polarization */
-	if ( SpinP_switch==0 ){
-	  Density_Grid_B0[0][BN] += Den_Rcv_Grid_A2B[ID][LN];
-	}
-
-	/* spin collinear polarization */
-	else if ( SpinP_switch==1 ){
-	  Density_Grid_B0[0][BN] += Den_Rcv_Grid_A2B[ID][LN*2  ];
-	  Density_Grid_B0[1][BN] += Den_Rcv_Grid_A2B[ID][LN*2+1];
-	} 
-
-	/* spin non-collinear */
-	else if ( SpinP_switch==3 ){
-	  Density_Grid_B0[0][BN] += Den_Rcv_Grid_A2B[ID][LN*4  ];
-	  Density_Grid_B0[1][BN] += Den_Rcv_Grid_A2B[ID][LN*4+1];
-	  Density_Grid_B0[2][BN] += Den_Rcv_Grid_A2B[ID][LN*4+2];
-	  Density_Grid_B0[3][BN] += Den_Rcv_Grid_A2B[ID][LN*4+3];
-	} 
-
-      } /* if (Solve!=4.....) */           
-
-    } /* AN */ 
-  } /* ID */  
+  atom_grid_sum(&grid, Density_Grid_B0, 0);
+  atom_grid_free(&grid);
 
   /****************************************************
    Conjugate complex of Density_Grid[3][MN] due to
@@ -564,25 +523,6 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
 
   Density_Grid_Copy_B2D(Density_Grid_B0);
 
-  /* freeing of arrays */
-
-  for (i=0; i<(SpinP_switch+1); i++){
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(Tmp_Den_Grid[i][Mc_AN]);
-    }
-    free(Tmp_Den_Grid[i]);
-  }
-  free(Tmp_Den_Grid);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(Den_Snd_Grid_A2B[ID]);
-  }  
-  free(Den_Snd_Grid_A2B);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(Den_Rcv_Grid_A2B[ID]);
-  }
-  free(Den_Rcv_Grid_A2B);
 
   /* elapsed time */
   dtime(&TEtime);

@@ -17,6 +17,7 @@
 #include "openmx_common.h"
 #include "mpi.h"
 #include <omp.h>
+#include "atom_grid.h"
 
 
 double Set_Aden_Grid()
@@ -27,40 +28,28 @@ double Set_Aden_Grid()
   ****************************************************/
 
   static int firsttime=1;
-  int i,j,k,Gc_AN,Mc_AN,NN_S,NN_R;
+  int Gc_AN,Mc_AN,NN_S,NN_R;
   int Cwan,Nc,GNc,GRc,mul,gp,spe;
-  int N3[4],AN,BN,CN,DN,LN;
-  unsigned long long int GN,n2D,N2D;
-  int size_AtomDen_Grid;
-  int size_AtomDen_Snd_Grid_A2B;
-  int size_AtomDen_Rcv_Grid_A2B;
+  int BN,CN,DN,LN;
   double DenA,DenA0,x,dx,dy,dz,r;
-  double Nele,Nu,Nd,M,ocupcy_u,ocupcy_d;
+  double Nele,Nu,Nd,ocupcy_u,ocupcy_d;
   double rho,mag,magx,magy,magz,theta,phi;
   double time0,TStime,TEtime;
-  double Stime_atom, Etime_atom;
-  double Cxyz[4],Nup,Ndown;
-  double **AtomDen_Snd_Grid_A2B;
-  double **AtomDen_Rcv_Grid_A2B;
-  double **PCCDen_Snd_Grid_A2B;
-  double **PCCDen_Rcv_Grid_A2B;
-  double **AtomDen_Grid;
-  double **PCCDen_Grid;
+  double Stime_atom,Etime_atom;
+  double Cxyz[4];
   double *Work_Array_Snd_Grid_B2C;
   double *Work_Array_Rcv_Grid_B2C;
   double *Work_Array_Snd_Grid_B2D;
   double *Work_Array_Rcv_Grid_B2D;
   int numprocs,myid,tag=999,ID,IDS,IDR;
 
-  MPI_Status stat;
-  MPI_Request request;
   MPI_Status *stat_send;
   MPI_Status *stat_recv;
   MPI_Request *request_send;
   MPI_Request *request_recv;
 
   /* for OpenMP */
-  int OMPID,Nthrds,Nprocs;
+  int OMPID,Nthrds;
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
@@ -72,50 +61,10 @@ double Set_Aden_Grid()
     allocation of arrays:
   ****************************************************/
 
-  size_AtomDen_Snd_Grid_A2B = 0; 
-  AtomDen_Snd_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    AtomDen_Snd_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Snd_Grid_A2B[ID]);
-    size_AtomDen_Snd_Grid_A2B += Num_Snd_Grid_A2B[ID];
-  }  
-
-  size_AtomDen_Rcv_Grid_A2B = 0;   
-  AtomDen_Rcv_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-  for (ID=0; ID<numprocs; ID++){
-    AtomDen_Rcv_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Rcv_Grid_A2B[ID]);
-    size_AtomDen_Rcv_Grid_A2B += Num_Rcv_Grid_A2B[ID];   
-  }
-
-  if (PCC_switch==1){
-
-    PCCDen_Snd_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-    for (ID=0; ID<numprocs; ID++){
-      PCCDen_Snd_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Snd_Grid_A2B[ID]);
-    }  
-  
-    PCCDen_Rcv_Grid_A2B = (double**)malloc(sizeof(double*)*numprocs);
-    for (ID=0; ID<numprocs; ID++){
-      PCCDen_Rcv_Grid_A2B[ID] = (double*)malloc(sizeof(double)*Num_Rcv_Grid_A2B[ID]);
-    }
-  }
-
-  size_AtomDen_Grid = 0;
-  AtomDen_Grid = (double**)malloc(sizeof(double*)*(Matomnum+1)); 
-  AtomDen_Grid[0] = (double*)malloc(sizeof(double)*1); 
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = F_M2G[Mc_AN];
-    AtomDen_Grid[Mc_AN] = (double*)malloc(sizeof(double)*GridN_Atom[Gc_AN]);
-    size_AtomDen_Grid += GridN_Atom[Gc_AN];
-  }
-
-  if (PCC_switch==1){
-    PCCDen_Grid = (double**)malloc(sizeof(double*)*(Matomnum+1)); 
-    PCCDen_Grid[0] = (double*)malloc(sizeof(double)*1); 
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      Gc_AN = F_M2G[Mc_AN];
-      PCCDen_Grid[Mc_AN] = (double*)malloc(sizeof(double)*GridN_Atom[Gc_AN]); 
-    }
-  }
+  AtomGrid grid;
+  atom_grid_init(&grid, 1+(PCC_switch==1), firsttime ? "Set_Aden_Grid: atom grids and A2B" : NULL);
+  double **AtomDen_Grid = grid.atom[0];
+  double **PCCDen_Grid = PCC_switch==1 ? grid.atom[1] : NULL;
 
   if      (SpinP_switch<=1) mul = 2;
   else if (SpinP_switch==3) mul = 4;
@@ -128,17 +77,6 @@ double Set_Aden_Grid()
   /* PrintMemory */
 
   if (firsttime==1){
-    PrintMemory("Set_Aden_Grid: AtomDen_Grid", sizeof(double)*size_AtomDen_Grid, NULL);
-    if (PCC_switch==1){
-    PrintMemory("Set_Aden_Grid: PCCDen_Grid",  sizeof(double)*size_AtomDen_Grid, NULL);
-    }
-    PrintMemory("Set_Aden_Grid: AtomDen_Snd_Grid_A2B", sizeof(double)*size_AtomDen_Snd_Grid_A2B, NULL);
-    PrintMemory("Set_Aden_Grid: AtomDen_Rcv_Grid_A2B", sizeof(double)*size_AtomDen_Rcv_Grid_A2B, NULL);
-    if (PCC_switch==1){
-    PrintMemory("Set_Aden_Grid: PCCDen_Snd_Grid_A2B", sizeof(double)*size_AtomDen_Snd_Grid_A2B, NULL);
-    PrintMemory("Set_Aden_Grid: PCCDen_Rcv_Grid_A2B", sizeof(double)*size_AtomDen_Rcv_Grid_A2B, NULL);
-    }
-
     PrintMemory("Set_Aden_Grid: Work_Array_Snd_Grid_B2C",   sizeof(double)*GP_B2C_S[NN_B2C_S]*mul, NULL);
     PrintMemory("Set_Aden_Grid: Work_Array_Rcv_Grid_B2C",   sizeof(double)*GP_B2C_R[NN_B2C_R]*mul, NULL);
     PrintMemory("Set_Aden_Grid: Work_Array_Snd_Grid_B2D",   sizeof(double)*GP_B2D_S[NN_B2D_S]*(mul+2), NULL);
@@ -198,113 +136,7 @@ double Set_Aden_Grid()
     time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
   }
 
-  /******************************************************
-      MPI communication from the partitions A to B 
-  ******************************************************/
-  
-  /* copy AtomDen_Grid to AtomDen_Snd_Grid_A2B */
-  /* copy PCCDen_Grid to PCCDen_Snd_Grid_A2B */
-
-  for (ID=0; ID<numprocs; ID++) Num_Snd_Grid_A2B[ID] = 0;
-  
-  N2D = Ngrid1*Ngrid2;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    Gc_AN = M2G[Mc_AN];
-
-    for (AN=0; AN<GridN_Atom[Gc_AN]; AN++){
-
-      GN = GridListAtom[Mc_AN][AN];
-      GN2N(GN,N3);
-      n2D = N3[1]*Ngrid2 + N3[2];
-      ID = (int)(n2D*(unsigned long long int)numprocs/N2D);
-      AtomDen_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]] = AtomDen_Grid[Mc_AN][AN];
-
-      if (PCC_switch==1){
-        PCCDen_Snd_Grid_A2B[ID][Num_Snd_Grid_A2B[ID]] = PCCDen_Grid[Mc_AN][AN];
-      }
-
-      Num_Snd_Grid_A2B[ID]++;
-    }
-  }    
-
-  /* MPI: A to B */  
-
-  request_send = malloc(sizeof(MPI_Request)*NN_A2B_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_A2B_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_A2B_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_A2B_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  tag = 999;
-  for (ID=1; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (Num_Snd_Grid_A2B[IDS]!=0){
-      MPI_Isend( &AtomDen_Snd_Grid_A2B[IDS][0], Num_Snd_Grid_A2B[IDS],
-	         MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-
-    if (Num_Rcv_Grid_A2B[IDR]!=0){
-      MPI_Irecv( &AtomDen_Rcv_Grid_A2B[IDR][0], Num_Rcv_Grid_A2B[IDR],
-  	         MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  /* for myid */
-  for (i=0; i<Num_Rcv_Grid_A2B[myid]; i++){
-    AtomDen_Rcv_Grid_A2B[myid][i] = AtomDen_Snd_Grid_A2B[myid][i];
-  }
- 
-  /* PCC */
-
-  if (PCC_switch==1){
-
-    NN_S = 0;
-    NN_R = 0;
-
-    tag = 999;
-    for (ID=1; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (Num_Snd_Grid_A2B[IDS]!=0){
-	MPI_Isend( &PCCDen_Snd_Grid_A2B[IDS][0], Num_Snd_Grid_A2B[IDS],
-		   MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-	NN_S++;
-      }
-
-      if (Num_Rcv_Grid_A2B[IDR]!=0){
-	MPI_Irecv( &PCCDen_Rcv_Grid_A2B[IDR][0], Num_Rcv_Grid_A2B[IDR],
-		   MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-	NN_R++;
-      }
-    }
-
-    if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-    if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-    /* for myid */
-    for (i=0; i<Num_Rcv_Grid_A2B[myid]; i++){
-      PCCDen_Rcv_Grid_A2B[myid][i] = PCCDen_Snd_Grid_A2B[myid][i];
-    }
-  }
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
+  atom_grid_exchange(&grid);
 
   /******************************************************
    superposition of atomic densities and PCC densities
@@ -359,7 +191,7 @@ double Set_Aden_Grid()
       Nu    = InitN_USpin[Gc_AN];
       Nd    = InitN_DSpin[Gc_AN];
 
-      DenA0 = AtomDen_Rcv_Grid_A2B[ID][LN];
+      DenA0 = grid.received[ID][LN];
       if (1.0e-10<Spe_Core_Charge[spe]) DenA = DenA0*Nele/Spe_Core_Charge[spe];
       else                              DenA = 0.0;
 
@@ -372,7 +204,7 @@ double Set_Aden_Grid()
 	ocupcy_d = 0.0;
       }
 
-      if (Solver!=4 || (Solver==4 && atv_ijk[GRc][1]==0 )){
+      if (density_image(GRc)){
 
 	/* set ADensity_Grid_B */
         ADensity_Grid_B[BN] += 0.5*DenA0;
@@ -410,30 +242,23 @@ double Set_Aden_Grid()
 	/* partial core correction       */
 	/* later add this in Set_XC_Grid */
 
-	if (PCC_switch==1){
-  	  if ( SpinP_switch==0 ){
- 	    PCCDensity_Grid_B[0][BN] += 0.5*PCCDen_Rcv_Grid_A2B[ID][LN];
-	    PCCDensity_Grid_B[1][BN] += 0.5*PCCDen_Rcv_Grid_A2B[ID][LN];
-	  }
-          else {
-
-            if (Spe_OpenCore_flag[spe]==0){
- 	      PCCDensity_Grid_B[0][BN] += 0.5*PCCDen_Rcv_Grid_A2B[ID][LN];
-	      PCCDensity_Grid_B[1][BN] += 0.5*PCCDen_Rcv_Grid_A2B[ID][LN];
-	    }
-            else if (Spe_OpenCore_flag[spe]==1){
- 	      PCCDensity_Grid_B[0][BN] += PCCDen_Rcv_Grid_A2B[ID][LN];
-	    }
-            else if (Spe_OpenCore_flag[spe]==-1){
- 	      PCCDensity_Grid_B[1][BN] += PCCDen_Rcv_Grid_A2B[ID][LN];
-            }
+        if (PCC_switch==1){
+          double core = grid.received[ID][Num_Rcv_Grid_A2B[ID]+LN];
+          if (SpinP_switch==0 || Spe_OpenCore_flag[spe]==0){
+            PCCDensity_Grid_B[0][BN] += 0.5*core;
+            PCCDensity_Grid_B[1][BN] += 0.5*core;
           }
-	}
-
-      } /* if (Solve!=4.....) */           
-
-    } /* AN */ 
-  } /* ID */  
+          else if (Spe_OpenCore_flag[spe]==1){
+            PCCDensity_Grid_B[0][BN] += core;
+          }
+          else if (Spe_OpenCore_flag[spe]==-1){
+            PCCDensity_Grid_B[1][BN] += core;
+          }
+        }
+      }
+    }
+  }
+  atom_grid_free(&grid);
 
   /****************************************************
      initialize diagonal and off-diagonal densities
@@ -706,41 +531,6 @@ double Set_Aden_Grid()
   /****************************************************
     freeing of arrays:
   ****************************************************/
-
-  for (ID=0; ID<numprocs; ID++){
-    free(AtomDen_Snd_Grid_A2B[ID]);
-  }  
-  free(AtomDen_Snd_Grid_A2B);
-
-  for (ID=0; ID<numprocs; ID++){
-    free(AtomDen_Rcv_Grid_A2B[ID]);
-  }
-  free(AtomDen_Rcv_Grid_A2B);
-
-  if (PCC_switch==1){
-
-    for (ID=0; ID<numprocs; ID++){
-      free(PCCDen_Snd_Grid_A2B[ID]);
-    }  
-    free(PCCDen_Snd_Grid_A2B);
-  
-    for (ID=0; ID<numprocs; ID++){
-      free(PCCDen_Rcv_Grid_A2B[ID]);
-    }
-    free(PCCDen_Rcv_Grid_A2B);
-  }
-
-  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-    free(AtomDen_Grid[Mc_AN]);
-  }
-  free(AtomDen_Grid);
-
-  if (PCC_switch==1){
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(PCCDen_Grid[Mc_AN]);
-    }
-    free(PCCDen_Grid);
-  }
 
   free(Work_Array_Snd_Grid_B2C);
   free(Work_Array_Rcv_Grid_B2C);
