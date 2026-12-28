@@ -56,15 +56,18 @@ void Sum_Thread_Stress(StressPart *parts, int capacity, double factor, double to
 
 /* Preserve typed row pointers for both real and complex matrices. */
 #define ORBITAL_PLANES(type, name, allocate) \
-type ***name(size_t planes) \
+static type ***name ## _Sized(size_t planes, size_t n, size_t cols, int clear) \
 { \
-  const size_t n = List_YOUSO[7]; \
   type ***block = Force_Buffer(planes, sizeof(*block), 0); \
   type **rows = Force_Buffer(planes, n*sizeof(*rows), 0); \
-  type *data = Force_Buffer(planes*n, n*sizeof(*data), 0); \
+  type *data = Force_Buffer(planes*n, cols*sizeof(*data), clear); \
   for (size_t i=0; i<planes; i++) block[i] = rows+i*n; \
-  for (size_t i=0; i<planes*n; i++) rows[i] = data+i*n; \
+  for (size_t i=0; i<planes*n; i++) rows[i] = data+i*cols; \
   return block; \
+} \
+type ***name(size_t planes) \
+{ \
+  return name ## _Sized(planes, List_YOUSO[7], List_YOUSO[7], 0); \
 } \
 void Free_ ## name(type ***block) \
 { \
@@ -82,6 +85,12 @@ void allocate(type ****x, type ****y, type ****z) \
 ORBITAL_PLANES(double, Real_Orbitals, Allocate_Real_Gradient)
 ORBITAL_PLANES(dcomplex, Spin_Orbitals, Allocate_Gradient)
 #undef ORBITAL_PLANES
+
+/* Each integral has a value and three spherical derivatives. */
+SpinOrbitalBlock Pair_Transforms(size_t integrals, int max_l)
+{
+  return Spin_Orbitals_Sized(4*integrals, 2*(List_YOUSO[25]+1)+1, 2*max_l+1, 1);
+}
 
 /* Traverse the same component, atom, neighbor and orbital order when
    counting, packing and unpacking. The receive map is F_TopMAN even for

@@ -304,7 +304,8 @@ TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_var
 
 force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force.o Stress.o Total_Energy.o: force_density.h
 force_vna.o force_projector.o: force_vna.h
-force_projector.o Force.o Stress.o: force_projector.h
+Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
+Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h force_density.h
 force_projector.o: force_spin.h
 Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
 FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o

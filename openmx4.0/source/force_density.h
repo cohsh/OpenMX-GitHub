@@ -79,6 +79,7 @@ double ***Real_Orbitals(size_t planes);
 void Free_Real_Orbitals(double ***block);
 void Allocate_Real_Gradient(double ****x, double ****y, double ****z);
 SpinOrbitalBlock Spin_Orbitals(size_t planes);
+SpinOrbitalBlock Pair_Transforms(size_t integrals, int max_l);
 void Free_Spin_Orbitals(SpinOrbitalBlock block);
 void Allocate_Gradient(SpinOrbitalBlock *x, SpinOrbitalBlock *y, SpinOrbitalBlock *z);
 

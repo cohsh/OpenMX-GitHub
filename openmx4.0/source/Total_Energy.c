@@ -19,6 +19,7 @@
 #include "force_density.h"
 #include "mpi.h"
 #include <omp.h>
+#include "neighbor_pairs.h"
 
 #define  measure_time   0
 
@@ -32,12 +33,13 @@
 #endif
 #define MIN(a,b) (((a)<(b))?  (a):(b))
 
+typedef enum {
+  ENERGY_KINETIC, ENERGY_NEUTRAL, ENERGY_NONLOCAL, ENERGY_CORE_HOLE
+} EnergyTerm;
+
 static double Calc_Ecore();
 static double Calc_EH0(int MD_iter);
-static double Calc_Ekin();
-static double Calc_Ena();
-static double Calc_Enl();
-static double Calc_ECH();
+static double Matrix_Energy(EnergyTerm term);
 static void Calc_EXC_EH1(double ECE[]);
 static void Calc_Edc(double ECE[]);
 static double Calc_Ehub();   /* --- added by MJ  */
@@ -57,7 +59,6 @@ double Total_Energy(int MD_iter, double ECE[])
   double time0;
   double TStime,TEtime;
   int numprocs,myid;
-  int Mc_AN,Gc_AN,h_AN;
   double stime,etime;
 
   /* MPI */
@@ -71,26 +72,7 @@ double Total_Energy(int MD_iter, double ECE[])
    making of arrays of the one-dimensionalized loop
   ****************************************************/
 
-  OneD_Nloop = 0;
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];    
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-      OneD_Nloop++;
-    }
-  }  
-
-  OneD2Mc_AN = (int*)malloc(sizeof(int)*(OneD_Nloop+1));
-  OneD2h_AN = (int*)malloc(sizeof(int)*(OneD_Nloop+1));
-
-  OneD_Nloop = 0;
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];    
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-      OneD2Mc_AN[OneD_Nloop] = Mc_AN; 
-      OneD2h_AN[OneD_Nloop] = h_AN; 
-      OneD_Nloop++;
-    }
-  }
+  OneD_Nloop = Neighbor_Pairs(&OneD2Mc_AN, &OneD2h_AN);
 
   /****************************************************
                core-core repulsion energy
@@ -124,7 +106,7 @@ double Total_Energy(int MD_iter, double ECE[])
 
   dtime(&stime);
 
-  if (F_Kin_flag==1)  ECE[2] = Calc_Ekin();
+  if (F_Kin_flag==1) ECE[2] = Matrix_Energy(ENERGY_KINETIC);
 
   dtime(&etime);
   if(myid==0 && measure_time){
@@ -137,7 +119,7 @@ double Total_Energy(int MD_iter, double ECE[])
 
   dtime(&stime);
 
-  if (F_VNA_flag==1 && ProExpn_VNA==1)  ECE[3] = Calc_Ena();
+  if (F_VNA_flag==1 && ProExpn_VNA==1) ECE[3] = Matrix_Energy(ENERGY_NEUTRAL);
 
   dtime(&etime);
   if(myid==0 && measure_time){
@@ -150,7 +132,7 @@ double Total_Energy(int MD_iter, double ECE[])
 
   dtime(&stime);
 
-  if (F_NL_flag==1)  ECE[4] = Calc_Enl();
+  if (F_NL_flag==1) ECE[4] = Matrix_Energy(ENERGY_NONLOCAL);
 
   dtime(&etime);
   if(myid==0 && measure_time){
@@ -164,7 +146,7 @@ double Total_Energy(int MD_iter, double ECE[])
   dtime(&stime);
 
   if (core_hole_state_flag==1 && F_CH_flag==1){
-    ECE[14] = Calc_ECH();
+    ECE[14] = Matrix_Energy(ENERGY_CORE_HOLE);
   }
 
   dtime(&etime);
@@ -304,673 +286,75 @@ double Total_Energy(int MD_iter, double ECE[])
   return time0;
 }
 
-
-
-
-
-
-
-
-double Calc_Ekin()
+/* Accumulate directly into each thread's running sum. The collinear
+   channels visit the full pair list in succession, in spin order. */
+static double Matrix_Energy(EnergyTerm term)
 {
-  /****************************************************
-          calculate the kinetic energy, Ekin
-  ****************************************************/
+  const int collinear = SpinP_switch==0 || SpinP_switch==1;
+  const int passes = collinear ? SpinP_switch+1 : (SpinP_switch==3);
+  const int spinor = SpinP_switch==3 && (term==ENERGY_NONLOCAL || term==ENERGY_CORE_HOLE);
+  const int capacity = omp_get_max_threads();
+  double *partial = Force_Zeros(capacity, sizeof(*partial));
 
-  int i,j,spin,spinmax;
-  int Mc_AN,Gc_AN,Cwan,Rn,h_AN,Gh_AN,Hwan;
-  double My_Ekin,Ekin,Zc,Zh,dum,dum2;
-  int numprocs,myid;
-  double Stime_atom, Etime_atom;
-  double *My_Ekin_threads;
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-      conventional calculation of kinetic energy
-  ****************************************************/
-
-  /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-  {
-    Nthrds0 = omp_get_num_threads();
-  }
-
-  /* allocation of array */
-  My_Ekin_threads = (double*)malloc(sizeof(double)*Nthrds0);
-  for (Nloop=0; Nloop<Nthrds0; Nloop++) My_Ekin_threads[Nloop] = 0.0;
-
-  if (SpinP_switch==0 || SpinP_switch==1){
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-
-#pragma omp parallel shared(SpinP_switch,time_per_atom,spin,CntH0,H0,DM,My_Ekin_threads,Spe_Total_CNO,Cnt_switch,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,i,j,Etime_atom)
-      {
-
-	/* get info. on OpenMP */ 
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	/* one-dimensionalized loop */
-
-	for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	  dtime(&Stime_atom);
-
-	  /* get Mc_AN and h_AN */
-
-	  Mc_AN = OneD2Mc_AN[Nloop];
-	  h_AN  = OneD2h_AN[Nloop];
-
-	  /* set data on Mc_AN */
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-
-	  /* set data on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-
-	  if (Cnt_switch==0){
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Ekin_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*H0[0][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  else{
-
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Ekin_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*CntH0[0][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-	}
-
-        if (SpinP_switch==0) My_Ekin_threads[OMPID] = 2.0*My_Ekin_threads[OMPID];
-
-      } /* #pragma omp parallel */
-    } /* spin */ 
-
-  }
-  else if (SpinP_switch==3){
-
-#pragma omp parallel shared(time_per_atom,H0,DM,My_Ekin_threads,Spe_Total_CNO,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,Gc_AN,Cwan,h_AN,Gh_AN,Hwan,i,j,Etime_atom)
-    {
-
-      /* get info. on OpenMP */ 
-
-      OMPID = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-      Nprocs = omp_get_num_procs();
-
-      /* one-dimensionalized loop */
-
-      for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	dtime(&Stime_atom);
-
-	/* get Mc_AN and h_AN */
-
-	Mc_AN = OneD2Mc_AN[Nloop];
-	h_AN  = OneD2h_AN[Nloop];
-
-	/* set data on Mc_AN */
-
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-
-	/* set data on h_AN */
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	  for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-	    My_Ekin_threads[OMPID] += (DM[0][0][Mc_AN][h_AN][i][j] + DM[0][1][Mc_AN][h_AN][i][j])*H0[0][Mc_AN][h_AN][i][j];
-	  }
-	}
-
-	dtime(&Etime_atom);
-	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-      }
-
-    } /* #pragma omp parallel */
-  }
-
-  /* sum of My_Ekin_threads */
-  My_Ekin = 0.0;
-  for (Nloop=0; Nloop<Nthrds0; Nloop++){
-    My_Ekin += My_Ekin_threads[Nloop];
-  }
-
-  /* sum of My_Ekin */
-  MPI_Allreduce(&My_Ekin, &Ekin, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* freeing of array */
-  free(My_Ekin_threads);
-
-  /****************************************************
-                      return Ekin
-  ****************************************************/
-
-  return Ekin;  
-}
-
-
-
-
-
-double Calc_Ena()
-{
-  /****************************************************
-     calculate the neutral atom potential energy, Ena
-  ****************************************************/
-
-  int i,j,spin,spinmax;
-  int Mc_AN,Gc_AN,Cwan,Rn,h_AN,Gh_AN,Hwan;
-  double My_Ena,Ena,Zc,Zh,dum,dum2;
-  int numprocs,myid;
-  double Stime_atom, Etime_atom;
-  double *My_Ena_threads;
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /**********************************************************
-   conventional calculation of neutral atom potential energy
-  **********************************************************/
-
-  /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-  {
-    Nthrds0 = omp_get_num_threads();
-  }
-
-  /* allocation of array */
-  My_Ena_threads = (double*)malloc(sizeof(double)*Nthrds0);
-  for (Nloop=0; Nloop<Nthrds0; Nloop++) My_Ena_threads[Nloop] = 0.0;
-
-  if (SpinP_switch==0 || SpinP_switch==1){
-
-    if (Cnt_switch==1){
-      /* temporaly, we borrow the CntH0 matrix */
-      Cont_Matrix0(HVNA,CntH0[0]);
+  for (int spin=0; spin<passes; spin++){
+    double *****real = NULL, *****imag = NULL;
+    double ****matrix;
+    if (term==ENERGY_KINETIC) matrix = H0[0];
+    else if (term==ENERGY_NEUTRAL) matrix = HVNA;
+    else{
+      real = term==ENERGY_NONLOCAL ? HNL : HCH;
+      if (spinor) imag = term==ENERGY_NONLOCAL ? iHNL0 : iHCH;
+      matrix = real[spin];
     }
 
-    for (spin=0; spin<=SpinP_switch; spin++){
+    /* The kinetic matrix is already contracted. Reuse its storage for
+       the neutral potential once and the nonlocal potential per spin. */
+    if (collinear && Cnt_switch && term!=ENERGY_CORE_HOLE){
+      if (Cnt_switch==1 && (term==ENERGY_NONLOCAL || (term==ENERGY_NEUTRAL && spin==0)))
+        Cont_Matrix0(matrix, CntH0[0]);
+      matrix = CntH0[0];
+    }
 
-#pragma omp parallel shared(spin,SpinP_switch,time_per_atom,CntH0,HVNA,DM,My_Ena_threads,Spe_Total_CNO,Cnt_switch,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,i,j,Etime_atom)
-      {
-
-	/* get info. on OpenMP */ 
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	/* one-dimensionalized loop */
-
-	for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	  dtime(&Stime_atom);
-
-	  /* get Mc_AN and h_AN */
-
-	  Mc_AN = OneD2Mc_AN[Nloop];
-	  h_AN  = OneD2h_AN[Nloop];
-
-	  /* set data on Mc_AN */
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-
-	  /* set data on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-
-	  if (Cnt_switch==0){
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Ena_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*HVNA[Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  else {
-
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Ena_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*CntH0[0][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-	}
-
-        if (SpinP_switch==0) My_Ena_threads[OMPID] = 2.0*My_Ena_threads[OMPID];
-
-      } /* #pragma omp parallel */
-    } /* spin */
-
-  }
-  else if (SpinP_switch==3){
-
-#pragma omp parallel shared(time_per_atom,HVNA,DM,Spe_Total_CNO,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,Gc_AN,h_AN,Cwan,Gh_AN,Hwan,i,j,Etime_atom)
+    ForceDensity density = {DM[0], spinor ? iDM[0] : NULL};
+#pragma omp parallel
     {
-
-      /* get info. on OpenMP */ 
-
-      OMPID  = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-      Nprocs = omp_get_num_procs();
-
-      /* one-dimensionalized loop */
-
-      for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	dtime(&Stime_atom);
-
-	/* get Mc_AN and h_AN */
-
-	Mc_AN = OneD2Mc_AN[Nloop];
-	h_AN  = OneD2h_AN[Nloop];
-
-	/* set data on Mc_AN */
-
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-
-	/* set data on h_AN */
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	  for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-	    My_Ena_threads[OMPID] += (DM[0][0][Mc_AN][h_AN][i][j]+DM[0][1][Mc_AN][h_AN][i][j])*HVNA[Mc_AN][h_AN][i][j];
-	  }
-	}
-
-	dtime(&Etime_atom);
-	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-      } /* Nloop */
-    } /* #pragma omp parallel */ 
-  } /* else if (SpinP_switch==3) */
-
-
-  /* sum of My_Ena_threads */
-  My_Ena = 0.0;
-  for (Nloop=0; Nloop<Nthrds0; Nloop++){
-    My_Ena += My_Ena_threads[Nloop];
-  }
-
-  /* sum of My_Ena */
-  MPI_Allreduce(&My_Ena, &Ena, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* freeing of array */
-  free(My_Ena_threads);
-
-  /****************************************************
-                      return Ena
-  ****************************************************/
-
-  return Ena;  
-}
-
-
-
-
-
-double Calc_Enl()
-{
-  /****************************************************
-     calculate the non-local pseudo potential energy
-  ****************************************************/
-
-  int i,j,spin,spinmax;
-  int Mc_AN,Gc_AN,Cwan,Rn,h_AN,Gh_AN,Hwan;
-  double My_Enl,Enl,Zc,Zh,dum,dum2;
-  int numprocs,myid;
-  double Stime_atom, Etime_atom;
-  double *My_Enl_threads;
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /*******************************************************************
-   conventional calculation of the non-local pseudo potential energy
-  *******************************************************************/
-
-  /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-  {
-    Nthrds0 = omp_get_num_threads();
-  }
-
-  /* allocation of array */
-  My_Enl_threads = (double*)malloc(sizeof(double)*Nthrds0);
-  for (Nloop=0; Nloop<Nthrds0; Nloop++) My_Enl_threads[Nloop] = 0.0;
-
-  if (SpinP_switch==0 || SpinP_switch==1){
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-
-      if (Cnt_switch==1){
-        /* temporaly, borrow the CntH0 matrix */
-        Cont_Matrix0(HNL[spin],CntH0[0]);
+      ForceRange range = Force_Range(OneD_Nloop);
+      double sum = partial[range.id];
+      double start;
+      int atom, h;
+      while (Next_Neighbor_Pair(&range, OneD2Mc_AN, OneD2h_AN, &atom, &h, &start)){
+        int global = M2G[atom];
+        int rows = Spe_Total_CNO[WhatSpecies[global]];
+        int cols = Spe_Total_CNO[WhatSpecies[natn[global][h]]];
+        double **block = matrix[atom][h];
+        double **dm = density.real[spin][atom][h];
+        for (int i=0; i<rows; i++){
+          for (int j=0; j<cols; j++){
+            if (spinor){
+              dcomplex uu = {block[i][j], imag[0][atom][h][i][j]};
+              dcomplex dd = {real[1][atom][h][i][j], imag[1][atom][h][i][j]};
+              dcomplex ud = {real[2][atom][h][i][j], imag[2][atom][h][i][j]};
+              sum += Spin_Trace(density, atom, h, i, j, 1, 1.0, uu, dd, ud);
+            }
+            else{
+              double value = dm[i][j];
+              if (SpinP_switch==3) value += density.real[1][atom][h][i][j];
+              sum += value*block[i][j];
+            }
+          }
+        }
+        Finish_Pair_Time(global,start);
       }
-
-#pragma omp parallel shared(spin,SpinP_switch,time_per_atom,CntH0,HNL,DM,My_Enl_threads,Spe_Total_CNO,Cnt_switch,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,Etime_atom,i,j)
-      {
-
-	/* get info. on OpenMP */ 
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	/* one-dimensionalized loop */
-
-	for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	  dtime(&Stime_atom);
-
-	  /* get Mc_AN and h_AN */
-
-	  Mc_AN = OneD2Mc_AN[Nloop];
-	  h_AN  = OneD2h_AN[Nloop];
-
-	  /* set data on Mc_AN */
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-
-	  /* set data on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-
-	  if (Cnt_switch==0){
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Enl_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*HNL[spin][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  else {
-	    for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	      for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-		My_Enl_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*CntH0[0][Mc_AN][h_AN][i][j];
-	      }
-	    }
-	  }
-
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-	} /* Nloop */
-
-        if (SpinP_switch==0) My_Enl_threads[OMPID] = 2.0*My_Enl_threads[OMPID];
-
-      } /* #pragma omp parallel */
-    } /* spin */
-
-  }
-  else if (SpinP_switch==3){
-
-#pragma omp parallel shared(time_per_atom,iHNL0,HNL,iDM,DM,My_Enl_threads,Spe_Total_CNO,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Etime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,i,j)
-    {
-
-      /* get info. on OpenMP */ 
-
-      OMPID  = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-      Nprocs = omp_get_num_procs();
-
-      /* one-dimensionalized loop */
-
-      for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	dtime(&Stime_atom);
-
-	/* get Mc_AN and h_AN */
-
-	Mc_AN = OneD2Mc_AN[Nloop];
-	h_AN  = OneD2h_AN[Nloop];
-
-	/* set data on Mc_AN */
-
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-
-	/* set data on h_AN */
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	  for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-
-	    My_Enl_threads[OMPID] += 
-	         DM[0][0][Mc_AN][h_AN][i][j]*  HNL[0][Mc_AN][h_AN][i][j]
-	      - iDM[0][0][Mc_AN][h_AN][i][j]*iHNL0[0][Mc_AN][h_AN][i][j]
-	      +  DM[0][1][Mc_AN][h_AN][i][j]*  HNL[1][Mc_AN][h_AN][i][j]
-	      - iDM[0][1][Mc_AN][h_AN][i][j]*iHNL0[1][Mc_AN][h_AN][i][j]
-	   + 2.0*DM[0][2][Mc_AN][h_AN][i][j]*  HNL[2][Mc_AN][h_AN][i][j] 
-	   - 2.0*DM[0][3][Mc_AN][h_AN][i][j]*iHNL0[2][Mc_AN][h_AN][i][j];
- 
-	  }
-	}
-
-	dtime(&Etime_atom);
-	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-      } /* Nloop */
-    } /* #pragma omp parallel */
+      partial[range.id] = SpinP_switch==0 ? 2.0*sum : sum;
+    }
   }
 
-  /* sum of My_Enl_threads */
-  My_Enl = 0.0;
-  for (Nloop=0; Nloop<Nthrds0; Nloop++){
-    My_Enl += My_Enl_threads[Nloop];
-  }
-
-  /* sum of My_Enl */
-  MPI_Allreduce(&My_Enl, &Enl, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* freeing of array */
-  free(My_Enl_threads);
-
-  /****************************************************
-                      return Enl
-  ****************************************************/
-
-  return Enl;  
+  double local = 0.0, total;
+  for (int t=0; t<capacity; t++) local += partial[t];
+  MPI_Allreduce(&local, &total, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  free(partial);
+  return total;
 }
-
-
-double Calc_ECH()
-{
-  /****************************************************
-    calculate the penalty term to create a core-hole 
-  ****************************************************/
-
-  int i,j,spin,spinmax;
-  int Mc_AN,Gc_AN,Cwan,Rn,h_AN,Gh_AN,Hwan;
-  double My_ECH,ECH,Zc,Zh,dum,dum2;
-  int numprocs,myid;
-  double Stime_atom, Etime_atom;
-  double *My_ECH_threads;
-  /* for OpenMP */
-  int OMPID,Nthrds,Nthrds0,Nprocs,Nloop;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /*******************************************************************
-            conventional calculation of the penalty term 
-  *******************************************************************/
-
-  /* get Nthrds0 */  
-#pragma omp parallel shared(Nthrds0)
-  {
-    Nthrds0 = omp_get_num_threads();
-  }
-
-  /* allocation of array */
-  My_ECH_threads = (double*)malloc(sizeof(double)*Nthrds0);
-  for (Nloop=0; Nloop<Nthrds0; Nloop++) My_ECH_threads[Nloop] = 0.0;
-
-  if (SpinP_switch==0 || SpinP_switch==1){
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-
-#pragma omp parallel shared(spin,SpinP_switch,time_per_atom,HCH,DM,My_ECH_threads,Spe_Total_CNO,Cnt_switch,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,Etime_atom,i,j)
-      {
-
-	/* get info. on OpenMP */ 
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-	Nprocs = omp_get_num_procs();
-
-	/* one-dimensionalized loop */
-
-	for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	  dtime(&Stime_atom);
-
-	  /* get Mc_AN and h_AN */
-
-	  Mc_AN = OneD2Mc_AN[Nloop];
-	  h_AN  = OneD2h_AN[Nloop];
-
-	  /* set data on Mc_AN */
-
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-
-	  /* set data on h_AN */
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-
-	  for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	    for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-	      My_ECH_threads[OMPID] += DM[0][spin][Mc_AN][h_AN][i][j]*HCH[spin][Mc_AN][h_AN][i][j];
-	    }
-	  }
-
-	  dtime(&Etime_atom);
-	  time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-	} /* Nloop */
-
-        if (SpinP_switch==0) My_ECH_threads[OMPID] = 2.0*My_ECH_threads[OMPID];
-
-      } /* #pragma omp parallel */
-    } /* spin */
-
-  }
-  else if (SpinP_switch==3){
-
-#pragma omp parallel shared(time_per_atom,iHCH,HCH,iDM,DM,My_ECH_threads,Spe_Total_CNO,natn,WhatSpecies,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop) private(OMPID,Nthrds,Nprocs,Nloop,Stime_atom,Etime_atom,Mc_AN,h_AN,Gc_AN,Cwan,Gh_AN,Hwan,i,j)
-    {
-
-      /* get info. on OpenMP */ 
-
-      OMPID  = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-      Nprocs = omp_get_num_procs();
-
-      /* one-dimensionalized loop */
-
-      for (Nloop=OMPID*OneD_Nloop/Nthrds; Nloop<(OMPID+1)*OneD_Nloop/Nthrds; Nloop++){
-
-	dtime(&Stime_atom);
-
-	/* get Mc_AN and h_AN */
-
-	Mc_AN = OneD2Mc_AN[Nloop];
-	h_AN  = OneD2h_AN[Nloop];
-
-	/* set data on Mc_AN */
-
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-
-	/* set data on h_AN */
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-
-	for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-	  for (j=0; j<Spe_Total_CNO[Hwan]; j++){
-
-	    My_ECH_threads[OMPID] += 
-	         DM[0][0][Mc_AN][h_AN][i][j]* HCH[0][Mc_AN][h_AN][i][j]
-	      - iDM[0][0][Mc_AN][h_AN][i][j]*iHCH[0][Mc_AN][h_AN][i][j]
-	      +  DM[0][1][Mc_AN][h_AN][i][j]* HCH[1][Mc_AN][h_AN][i][j]
-	      - iDM[0][1][Mc_AN][h_AN][i][j]*iHCH[1][Mc_AN][h_AN][i][j]
-	   + 2.0*DM[0][2][Mc_AN][h_AN][i][j]* HCH[2][Mc_AN][h_AN][i][j] 
-	   - 2.0*DM[0][3][Mc_AN][h_AN][i][j]*iHCH[2][Mc_AN][h_AN][i][j];
-
-	  }
-	}
-
-	dtime(&Etime_atom);
-	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-      } /* Nloop */
-    } /* #pragma omp parallel */
-  }
-
-  /* sum of My_ECH_threads */
-  My_ECH = 0.0;
-  for (Nloop=0; Nloop<Nthrds0; Nloop++){
-    My_ECH += My_ECH_threads[Nloop];
-  }
-
-  /* sum of My_ECH */
-  MPI_Allreduce(&My_ECH, &ECH, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* freeing of array */
-  free(My_ECH_threads);
-
-  /****************************************************
-                      return ECH
-  ****************************************************/
-
-  return ECH;  
-}
-
-
-
 
 
 double Calc_Ecore()
