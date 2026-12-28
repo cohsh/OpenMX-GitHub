@@ -38,7 +38,7 @@ Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute 
 ## Key changes from upstream
 
 - **Band calculations.** Reuse eigenvectors during occupation searches and cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
-- **Forces and stress.** Share projector exchange and parallelize independent orbital columns. The force stage took about 26% less time for [Cdia and GaAs on one rank with four threads](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/force-performance.md#single-rank-study).
+- **Forces and stress.** Share projector exchange and parallelize independent orbital columns. In [standard v1 on EPYC 7763](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-9bf183cda847.json) with one rank and four threads, median force time fell 13% for GaAs with SOC, rose 1% for Cdia and 3% for BCC Fe, and was unchanged at the reported precision for Methane.
 - **Memory.** Read local density blocks in place and remove two FFT work arrays, saving [4 MiB of workspace for a 64³ grid on one rank](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/cpu-comparison.md#elapsed-time-and-memory).
 - **FFT grids.** Correct the highest positive frequency on [odd axes](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/cpu-comparison.md#odd-and-even-grids) while preserving the even-grid Nyquist convention.
 - **SCF mixing.** Use a [common constrained solver](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/pulay.c) to check Pulay coefficients and handle singular or nonfinite histories.
