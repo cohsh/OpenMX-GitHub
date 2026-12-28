@@ -41,6 +41,8 @@ class BenchmarkTests(unittest.TestCase):
         folder = Path(cwd)
         text = OUTPUT.replace("using 2 MPI", "using 1 MPI").replace("1 1.1", "0 1.1")
         text = text.replace("System.Name sample\n", (folder / "input.dat").read_text())
+        text = text.replace("1 C 0", "1 H_a 0").replace("Populations evaluated by CWF",
+                            "Up spin Down spin Sum Diff\n1 H_a 2 0.5 2.5 1.5\n\n")
         energy = self.energies.get(len(self.order), "-5")
         (folder / "trial.out").write_text(text.replace("Utot. -5", "Utot. " + energy))
         stdout.write(STDOUT.replace("Utot = -5", "Utot = " + energy).encode())
@@ -120,6 +122,62 @@ class BenchmarkTests(unittest.TestCase):
     def test_profile_required(self):
         result, code = self.invoke("--profile")
         self.assertEqual((result["reason"], code), ("missing profile", 1))
+
+    def suite_run(self, name="study", energy=None):
+        import openmx_catalog as catalog
+        import openmx_suite as suite
+        from openmx_cli import file_digest
+        spec = catalog.definition("v1")
+        identity = file_digest(self.source)
+        spec["sets"]["trial"] = dict(cases=["test"], layouts=[dict(ranks=1, threads=1)],
+                                    warmup_pairs=1, pairs=2)
+        spec["cases"]["test"] = dict(template="trial.dat", source_sha256=identity, settings={},
+                                     generated_sha256=identity, grid=[5, 6, 7], spin_range=[1, 2],
+                                     tolerances="tight")
+        for path in (self.pao, self.root / "VPS/H_PBE19.vps"):
+            spec["database"][path.relative_to(self.root).as_posix()] = file_digest(path)
+        builds = [self.root / key for key in ("base", "new")]
+        for exe, rev in zip(builds, ("1"*40, "2"*40)):
+            if not catalog.build_path(exe).exists():
+                with patch("openmx_environment.probe", return_value=""):
+                    catalog.record_build(exe, rev, None, None, None)
+        setup = patch("openmx_catalog.definition", return_value=spec)
+        source = patch("openmx_catalog.WORK", self.root)
+        for context in (setup, source):
+            context.start()
+            self.addCleanup(context.stop)
+        if energy:
+            self.energies[4] = energy
+        args = SimpleNamespace(directory=self.root / name, data=self.root, version="v1", set="trial",
+                               reference="before", reference_id="1"*40, case=None, launcher=None,
+                               baseline=builds[0], candidate=builds[1], profile=False)
+        with patch("subprocess.Popen", side_effect=self.launch), patch("os.wait4", return_value=self.wait):
+            return suite.run(args)
+
+    def test_fixed_suite_replay(self):
+        from openmx_suite import load
+        report = self.suite_run()
+        case = report["cases"]["test-1x1"]
+        self.assertIsNotNone(case["performance"], case.get("reason"))
+        self.assertEqual(len(case["observed"]), 6)
+        self.assertEqual(case["performance"]["max_abs_delta"]["atomic_moment_muB"], 0)
+        self.assertEqual(report, load(self.destination)[0])
+        self.assertEqual(len(list((self.destination / "environments").glob("*.json"))), 1)
+        self.source.unlink()
+        self.pao.unlink()
+        self.assertEqual(report, load(self.destination)[0])
+        (self.destination / "inputs/test.dat").write_text(SAMPLE+"scf.maxIter 2\n")
+        with self.assertRaises(ValueError):
+            load(self.destination)
+
+    def test_fixed_suite_repeated_state(self):
+        from openmx_suite import load
+        report = self.suite_run(energy="-4")
+        self.assertEqual(report["invalid"], ["test-1x1"])
+        case = report["cases"]["test-1x1"]
+        self.assertIn("physical state", case["reason"])
+        self.assertIsNone(case["performance"])
+        self.assertEqual(report, load(self.destination)[0])
 
     def test_invalid_plan(self):
         for args in [("--threads", "0"), ("--warmup-pairs", "-1"), ("--pairs", "0"),
