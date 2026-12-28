@@ -87,9 +87,9 @@ ORBITAL_PLANES(dcomplex, Spin_Orbitals, Allocate_Gradient)
 #undef ORBITAL_PLANES
 
 /* Each integral has a value and three spherical derivatives. */
-SpinOrbitalBlock Pair_Transforms(size_t integrals, int max_l)
+SpinOrbitalBlock Pair_Transforms(size_t integrals, int rows, int cols)
 {
-  return Spin_Orbitals_Sized(4*integrals, 2*(List_YOUSO[25]+1)+1, 2*max_l+1, 1);
+  return Spin_Orbitals_Sized(4*integrals, rows, cols, 0);
 }
 
 /* Traverse the same component, atom, neighbor and orbital order when

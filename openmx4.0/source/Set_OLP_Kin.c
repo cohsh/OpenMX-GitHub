@@ -41,7 +41,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
                  in the momentum space
   ****************************************************/
   static int firsttime=1;
-  int size_SumS0,size_TmpOLP;
+  PairBasis basis = Pair_Basis();
   double time0;
   double TStime,TEtime;
   int numprocs,myid;
@@ -64,9 +64,9 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 
   if (firsttime) {
 
-    size_SumS0  = (List_YOUSO[25]+1)*List_YOUSO[24]*(List_YOUSO[25]+1)*List_YOUSO[24];
-    size_TmpOLP = (List_YOUSO[25]+1)*List_YOUSO[24]*(2*(List_YOUSO[25]+1)+1)*
-                  (List_YOUSO[25]+1)*List_YOUSO[24]*(2*(List_YOUSO[25]+1)+1);
+    size_t shells = (size_t)basis.channels*basis.radial;
+    size_t size_SumS0 = shells*shells;
+    size_t size_TmpOLP = Pair_Orbital_Size(basis);
 
     PrintMemory("Set_OLP_Kin: SumS0",  sizeof(double)*size_SumS0,NULL);
     PrintMemory("Set_OLP_Kin: SumK0",  sizeof(double)*size_SumS0,NULL);
@@ -103,23 +103,18 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
     double coe0,coe1;
     double Normk,Normk2;
     BesselTable bessel = {0};
-    double ****SumS0;
-    double ****SumK0;
-    double ****SumSr0;
-    double ****SumKr0;
-
+    enum { overlap, kinetic_energy, overlap_dr, kinetic_dr, terms_count };
+    double ****sums[terms_count];
     dcomplex CsumS_Lx,CsumS_Ly,CsumS_Lz;
     dcomplex Ctmp1,Ctmp2;
     dcomplex CY,CYt,CYp;
-    PairComponents components = Orbital_Components();
-    PairComponents kinetic = Orbital_Components();
+    PairComponents components = Orbital_Components(basis);
+    PairComponents kinetic = Orbital_Components(basis);
 
-    SumS0  = Allocate4D_double(List_YOUSO[25]+1, List_YOUSO[24], (List_YOUSO[25]+1), List_YOUSO[24]);
-    SumK0  = Allocate4D_double(List_YOUSO[25]+1, List_YOUSO[24], (List_YOUSO[25]+1), List_YOUSO[24]);
-    SumSr0 = Allocate4D_double(List_YOUSO[25]+1, List_YOUSO[24], (List_YOUSO[25]+1), List_YOUSO[24]);
-    SumKr0 = Allocate4D_double(List_YOUSO[25]+1, List_YOUSO[24], (List_YOUSO[25]+1), List_YOUSO[24]);
+    for (int t=0; t<terms_count; t++)
+      sums[t] = Allocate4D_double(basis.channels, basis.radial, basis.channels, basis.radial);
 
-    SpinOrbitalBlock transforms = Pair_Transforms(2,List_YOUSO[25]+1);
+    SpinOrbitalBlock transforms = Pair_Transforms(2,basis.width,basis.width);
     TwoCenterPair pair;
     ForceRange range = Force_Range(OneD_Nloop);
     while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,0,&pair)){
@@ -150,10 +145,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
 
         FOR_BASIS_SHELL(Cwan,L0,Mul0){
             FOR_BASIS_SHELL(Hwan,L1,Mul1){
-                SumS0[L0][Mul0][L1][Mul1]  = 0.0;
-                SumK0[L0][Mul0][L1][Mul1]  = 0.0;
-                SumSr0[L0][Mul0][L1][Mul1] = 0.0;
-                SumKr0[L0][Mul0][L1][Mul1] = 0.0;
+                for (int t=0; t<terms_count; t++) sums[t][L0][Mul0][L1][Mul1] = 0.0;
             }
         }
 
@@ -179,11 +171,11 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
                   tmp3 = tmp1*Bessel_Pro1;
                   tmp4 = tmp2*Bessel_Pro1;
 
-                  SumS0[L0][Mul0][L1][Mul1] += tmp3;
-                  SumK0[L0][Mul0][L1][Mul1] += tmp3*Normk2;
+                  sums[overlap][L0][Mul0][L1][Mul1] += tmp3;
+                  sums[kinetic_energy][L0][Mul0][L1][Mul1] += tmp3*Normk2;
 
-                  SumSr0[L0][Mul0][L1][Mul1] += tmp4;
-                  SumKr0[L0][Mul0][L1][Mul1] += tmp4*Normk2;
+                  sums[overlap_dr][L0][Mul0][L1][Mul1] += tmp4;
+                  sums[kinetic_dr][L0][Mul0][L1][Mul1] += tmp4*Normk2;
 	      }
 	  }
 	}
@@ -207,8 +199,8 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
               FOR_BASIS_SHELL(Hwan,L1,Mul1){
 
                 PairExpansion terms[] = {
-                  {&components,SumS0[L0][Mul0][L1][Mul1],SumSr0[L0][Mul0][L1][Mul1]},
-                  {&kinetic,SumK0[L0][Mul0][L1][Mul1],SumKr0[L0][Mul0][L1][Mul1]}
+                  {&components,sums[overlap][L0][Mul0][L1][Mul1],sums[overlap_dr][L0][Mul0][L1][Mul1]},
+                  {&kinetic,sums[kinetic_energy][L0][Mul0][L1][Mul1],sums[kinetic_dr][L0][Mul0][L1][Mul1]}
                 };
                 Expand_Pair(L0,Mul0,L1,Mul1,l,m,CY,CYt,CYp,terms,2);
               }
@@ -312,10 +304,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
     Free_Spin_Orbitals(transforms);
     Free_Pair_Components(&components);
     Free_Pair_Components(&kinetic);
-    Free4D_double(SumS0);
-    Free4D_double(SumK0);
-    Free4D_double(SumSr0);
-    Free4D_double(SumKr0);
+    for (int t=0; t<terms_count; t++) Free4D_double(sums[t]);
   } /* #pragma omp parallel */
 
   /****************************************************
@@ -338,7 +327,7 @@ dcomplex****** Allocate6D_dcomplex(int size_1, int size_2, int size_3, int size_
 static inline dcomplex****** Allocate6D_dcomplex(int size_1, int size_2, int size_3, int size_4, int size_5, int size_6)
 #endif
 {
-  int i, j, k, l, m, p;
+  int i, j, k, l, m;
 
   dcomplex****** buffer = (dcomplex******)malloc(sizeof(dcomplex*****)*size_1);
   buffer[0] = (dcomplex*****)malloc(sizeof(dcomplex****)*size_1*size_2);
@@ -357,7 +346,6 @@ static inline dcomplex****** Allocate6D_dcomplex(int size_1, int size_2, int siz
 	  buffer[i][j][k][l] = buffer[0][0][0][0] + (((i * size_2 + j) * size_3 + k) * size_4 + l) * size_5;
 	  for (m=0; m<size_5; m++){
 	    buffer[i][j][k][l][m] = buffer[0][0][0][0][0] + ((((i * size_2 + j) * size_3 + k) * size_4 + l) * size_5 + m) * size_6;
-	    for (p=0; p<size_6; p++) buffer[i][j][k][l][m][p] = Complex(0.0,0.0);
 	  }
 	}
       }
@@ -373,7 +361,7 @@ double**** Allocate4D_double(int size_1, int size_2, int size_3, int size_4)
 static inline double**** Allocate4D_double(int size_1, int size_2, int size_3, int size_4)
 #endif
 {
-  int i, j, k, l;
+  int i, j, k;
 
   double**** buffer = (double****)malloc(sizeof(double***)*size_1);
   buffer[0] = (double***)malloc(sizeof(double**)*size_1*size_2);
@@ -386,9 +374,6 @@ static inline double**** Allocate4D_double(int size_1, int size_2, int size_3, i
       buffer[i][j] = buffer[0][0] + (i * size_2 + j) * size_3;
       for (k=0; k<size_3; k++){
 	buffer[i][j][k] = buffer[0][0][0] + ((i * size_2 + j) * size_3 + k) * size_4;
-	for (l=0; l<size_4; l++){
-	  buffer[i][j][k][l] = 0.0;
-	}
       }
     }
   }
@@ -414,23 +399,60 @@ void Free4D_double(double**** buffer)
   free(buffer);
 }
 
-PairComponents Projector_Components(int count, int max_l)
+/* Only selected PAO shells enter the two-center integrals. Each pair
+   clears its active shells before expansion, including reused storage. */
+PairBasis Pair_Basis(void)
 {
-  int l = List_YOUSO[25]+1, n = List_YOUSO[24];
+  PairBasis b = {1,1,1};
+  for (int species=0; species<SpeciesNum; species++){
+    for (int l=0; l<=Spe_MaxL_Basis[species]; l++){
+      int n = Spe_Num_Basis[species][l];
+      if (n>0 && l>=b.channels) b.channels = l+1;
+      if (n>b.radial) b.radial = n;
+    }
+  }
+  b.width = 2*b.channels-1;
+  return b;
+}
+
+size_t Pair_Orbital_Size(PairBasis b)
+{
+  size_t rows = (size_t)b.channels*b.radial*b.width;
+  return rows*rows;
+}
+
+/* Keep a valid base for deallocation even with an empty projector list. */
+static int projector_columns(int count)
+{
+  return count==0 ? 1 : count;
+}
+
+void Report_Projector_Workspace(const char *name, PairBasis b, int count, int max_l)
+{
+  const char *labels[] = {"SumNL0","SumNLr0","TmpNL","TmpNLr","TmpNLt","TmpNLp"};
+  size_t radial = (size_t)b.channels*b.radial*projector_columns(count);
+  size_t angular = radial*b.width*(2*max_l+1);
+  for (int i=0; i<6; i++){
+    char label[64];
+    snprintf(label,sizeof(label),"%s: %s",name,labels[i]);
+    PrintMemory(label,i<2 ? sizeof(double)*radial : sizeof(dcomplex)*angular,NULL);
+  }
+}
+
+PairComponents Projector_Components(PairBasis b, int count, int max_l)
+{
   PairComponents c = {0};
-  /* An empty projector list still needs a valid base for deallocation. */
-  if (count==0) count = 1;
-  c.projector = Allocate6D_dcomplex(4,l,n,2*l+1,count,2*max_l+1);
-  c.radial = Allocate4D_double(2,l,n,count);
+  count = projector_columns(count);
+  c.projector = Allocate6D_dcomplex(4,b.channels,b.radial,b.width,count,2*max_l+1);
+  c.radial = Allocate4D_double(2,b.channels,b.radial,count);
   return c;
 }
 
-PairComponents Orbital_Components(void)
+PairComponents Orbital_Components(PairBasis b)
 {
-  int l = List_YOUSO[25]+1, n = List_YOUSO[24];
   PairComponents c = {0};
   for (int i=0; i<4; i++)
-    c.orbitals[i] = Allocate6D_dcomplex(l,n,2*l+1,l,n,2*l+1);
+    c.orbitals[i] = Allocate6D_dcomplex(b.channels,b.radial,b.width,b.channels,b.radial,b.width);
   return c;
 }
 

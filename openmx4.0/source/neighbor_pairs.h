@@ -105,8 +105,15 @@ typedef struct {
   dcomplex ******orbitals[4];
 } PairComponents;
 
-PairComponents Projector_Components(int count, int max_l);
-PairComponents Orbital_Components(void);
+typedef struct {
+  int channels, radial, width;
+} PairBasis;
+
+PairBasis Pair_Basis(void);
+size_t Pair_Orbital_Size(PairBasis basis);
+void Report_Projector_Workspace(const char *name, PairBasis basis, int count, int max_l);
+PairComponents Projector_Components(PairBasis basis, int count, int max_l);
+PairComponents Orbital_Components(PairBasis basis);
 void Free_Pair_Components(PairComponents *c);
 
 /* Visit each radial function once, in the order used by the orbital map. */

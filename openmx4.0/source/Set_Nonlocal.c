@@ -58,7 +58,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
    in the KB or Blochl separable form in momentum space.
   ****************************************************/
   static int firsttime=1;
-  int size_SumNL0,size_TmpNL;
+  PairBasis basis = Pair_Basis();
   double time1,time2,time3,stime,etime;
   int numprocs,myid;
 
@@ -69,28 +69,8 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
-  /****************************************************
-             calculate the size of arrays:
-  ****************************************************/
-
-  /*
-  Spe_Num_RVPS[Hwan]     ->  YOUSO35*YOUSO34
-  Spe_VPS_List[Hwan][L]  ->  0,0,0,.., 1,1,1,.., 2,2,2,..,
-  */
-
-  size_SumNL0 = (List_YOUSO[25]+1)*List_YOUSO[24]*(List_YOUSO[19]+1);
-
-  size_TmpNL = (List_YOUSO[25]+1)*List_YOUSO[24]*
-               (2*(List_YOUSO[25]+1)+1)*List_YOUSO[19]*(2*List_YOUSO[30]+1);
-
-  /* PrintMemory */
   if (firsttime) {
-    PrintMemory("Set_Nonlocal: SumNL0",sizeof(double)*size_SumNL0,NULL);
-    PrintMemory("Set_Nonlocal: SumNLr0",sizeof(double)*size_SumNL0,NULL);
-    PrintMemory("Set_Nonlocal: TmpNL", sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_Nonlocal: TmpNLr",sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_Nonlocal: TmpNLt",sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_Nonlocal: TmpNLp",sizeof(dcomplex)*size_TmpNL,NULL);
+    Report_Projector_Workspace("Set_Nonlocal",basis,List_YOUSO[19]+1,List_YOUSO[30]);
     firsttime=0;
   }
 
@@ -123,10 +103,10 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
 
     /* allocation of arrays */
 
-    PairComponents components = Projector_Components(List_YOUSO[19]+1,List_YOUSO[30]);
+    PairComponents components = Projector_Components(basis,List_YOUSO[19]+1,List_YOUSO[30]);
     SumNL0 = components.radial[0];
     SumNLr0 = components.radial[1];
-    SpinOrbitalBlock transforms = Pair_Transforms(1,List_YOUSO[30]);
+    SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,2*List_YOUSO[30]+1);
 
     TwoCenterPair pair;
     ForceRange range = Force_Range(OneD_Nloop);

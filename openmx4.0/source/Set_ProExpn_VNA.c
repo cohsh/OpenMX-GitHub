@@ -68,7 +68,8 @@ static double Set_ProExpn(ProjectorMatrix matrix)
    in the KB or Blochl separable form in momentum space.
   ****************************************************/
   static int firsttime=1;
-  int L,i,j,L0,Mul0,spe,size_SumNL0,size_TmpNL;
+  int L,i,j,L0,Mul0,spe;
+  PairBasis basis = Pair_Basis();
   int numprocs,myid,Num_RVNA;
   int *VNA_List;
   double kmin,kmax,Dk,Normk,tmp10;
@@ -108,18 +109,8 @@ static double Set_ProExpn(ProjectorMatrix matrix)
   Bessel_Pro00 = tables[0];
   Bessel_Pro01 = tables[1];
 
-  size_TmpNL = (List_YOUSO[25]+1)*List_YOUSO[24]*
-               (2*(List_YOUSO[25]+1)+1)*Num_RVNA*(2*List_YOUSO[30]+1);
-  size_SumNL0 = (List_YOUSO[25]+1)*List_YOUSO[24]*(Num_RVNA+1);
-
-  /* PrintMemory */
   if (firsttime) {
-    PrintMemory("Set_ProExpn_VNA: SumNL0",sizeof(double)*size_SumNL0,NULL);
-    PrintMemory("Set_ProExpn_VNA: SumNLr0",sizeof(double)*size_SumNL0,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpNL", sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpNLr",sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpNLt",sizeof(dcomplex)*size_TmpNL,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpNLp",sizeof(dcomplex)*size_TmpNL,NULL);
+    Report_Projector_Workspace("Set_ProExpn_VNA",basis,Num_RVNA,List_YOUSO[35]);
     firsttime=0;
   }
 
@@ -209,10 +200,10 @@ static double Set_ProExpn(ProjectorMatrix matrix)
 
     /* allocation of arrays */
 
-    PairComponents components = Projector_Components(Num_RVNA,List_YOUSO[35]);
+    PairComponents components = Projector_Components(basis,Num_RVNA,List_YOUSO[35]);
     SumNL0 = components.radial[0];
     SumNLr0 = components.radial[1];
-    SpinOrbitalBlock transforms = Pair_Transforms(1,List_YOUSO[35]);
+    SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,2*List_YOUSO[35]+1);
 
     Bes00 = (double*)malloc(sizeof(double)*GL_Mesh);
     Bes01 = (double*)malloc(sizeof(double)*GL_Mesh);
@@ -415,7 +406,8 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
                                 double *****integrals)
 {
   static int firsttime=1;
-  int Mc_AN,Gc_AN,h_AN,size_TmpHNA;
+  int Mc_AN,Gc_AN,h_AN;
+  PairBasis basis = Pair_Basis();
   double TStime,TEtime;
   /* for OpenMP */
   int OneD_Nloop = matrix.count;
@@ -427,17 +419,12 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
   allocation of arrays:
   ****************************************************/
 
-  size_TmpHNA = (List_YOUSO[25]+1)*List_YOUSO[24]*
-                (2*(List_YOUSO[25]+1)+1)*
-                (List_YOUSO[25]+1)*List_YOUSO[24]*
-                (2*(List_YOUSO[25]+1)+1);
-
-  /* PrintMemory */
   if (firsttime) {
-    PrintMemory("Set_ProExpn_VNA: TmpHNA",sizeof(double)*size_TmpHNA,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpHNAr",sizeof(double)*size_TmpHNA,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpHNAt",sizeof(double)*size_TmpHNA,NULL);
-    PrintMemory("Set_ProExpn_VNA: TmpHNAp",sizeof(double)*size_TmpHNA,NULL);
+    size_t bytes = sizeof(dcomplex)*Pair_Orbital_Size(basis);
+    PrintMemory("Set_ProExpn_VNA: TmpHNA",bytes,NULL);
+    PrintMemory("Set_ProExpn_VNA: TmpHNAr",bytes,NULL);
+    PrintMemory("Set_ProExpn_VNA: TmpHNAt",bytes,NULL);
+    PrintMemory("Set_ProExpn_VNA: TmpHNAp",bytes,NULL);
 
     firsttime=0;
   }
@@ -454,8 +441,8 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
     dcomplex Ctmp2;
     dcomplex Csum,Csumr,Csumt,Csump;
     dcomplex CY,CYt,CYp;
-    PairComponents components = Orbital_Components();
-    SpinOrbitalBlock transforms = Pair_Transforms(1,List_YOUSO[25]+1);
+    PairComponents components = Orbital_Components(basis);
+    SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,basis.width);
 
     TwoCenterPair pair;
     ForceRange range = Force_Range(OneD_Nloop);
