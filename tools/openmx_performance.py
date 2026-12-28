@@ -42,6 +42,10 @@ def timed_process(argv, directory, environment, log, inherit=False):
     return child.returncode, wall, peak_kib(usage.ru_maxrss, sys.platform), sample
 
 
+def rank_file(directory, rank):
+    return directory / f"worker-{rank}.json"
+
+
 def rank_worker(ranks, executable, threads):
     """Keep launcher descriptors open for MPI and record only the solver's RSS."""
     rank = next((int(os.environ[key]) for key in
@@ -52,7 +56,7 @@ def rank_worker(ranks, executable, threads):
     with log.open("xb") as stream:
         code, _, rss, observation = timed_process([executable, "input.dat", "-nt", threads],
                                      Path("."), os.environ, stream, inherit=True)
-    with Path(f"worker-{rank}.json").open("x") as stream:
+    with rank_file(Path("."), rank).open("x") as stream:
         local, size = local_layout()
         json.dump(dict(rank=rank, returncode=code, peak_rss_kib=rss, local_rank=local,
                        size=size, **observation), stream)
@@ -62,7 +66,7 @@ def rank_worker(ranks, executable, threads):
 def rank_peaks(directory, ranks, observed_rows=None):
     peaks = []
     for index in range(ranks):
-        row = json.loads((directory / f"worker-{index}.json").read_text())
+        row = json.loads(rank_file(directory, index).read_text())
         require(isinstance(row, dict) and row.get("rank") == index and row.get("returncode") == 0,
                 "missing or unsuccessful MPI process")
         rss = row.get("peak_rss_kib")

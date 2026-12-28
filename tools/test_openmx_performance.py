@@ -110,6 +110,7 @@ class PerformanceTests(unittest.TestCase):
                 compare([(path, path / "run.std")])
 
     def test_rank_memory_and_launcher(self):
+        from openmx_benchmark import evidence
         self.assertEqual(launcher_args("mpiexec -n {ranks}", 3), ["mpiexec", "-n", "3"])
         with self.assertRaises(ValueError):
             launcher_args("mpiexec -n 2", 3)
@@ -119,6 +120,14 @@ class PerformanceTests(unittest.TestCase):
                 path = root / f"worker-{rank}.json"
                 path.write_text(json.dumps(dict(rank=rank, returncode=0, peak_rss_kib=rss)))
             self.assertEqual(rank_peaks(root, 3), [100, 80, 120])
+            for name in ("input.dat", "metrics.json", "run.std", "trial.out"):
+                (root / name).touch()
+            direct = evidence(root, 1)
+            mpi = evidence(root, 3)
+            self.assertEqual(len(mpi), len(direct)+3)
+            path.write_text(json.dumps(dict(rank=2, returncode=0, peak_rss_kib=120, tasks=2)))
+            self.assertNotEqual(mpi, evidence(root, 3))
+            self.assertEqual(direct, evidence(root, 1))
             path.write_text(json.dumps(dict(rank=0, returncode=0, peak_rss_kib=120)))
             with self.assertRaises(ValueError):
                 rank_peaks(root, 3)

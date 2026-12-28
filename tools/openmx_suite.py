@@ -87,11 +87,15 @@ class Upstream:
         manifest = directory/"manifest.json"
         identity = file_digest(manifest)
         # No reuse argument here. An indirect source must fail before recursion.
-        report, self.records, _ = load(directory)
+        report, self.records, plan = load(directory)
         self.lock = report["conditions"]
         require(self.lock["reference"] == "upstream" and not self.lock["profile"]
                 and report["status"] != "incomplete", "expected a complete direct upstream study")
         require(file_digest(manifest) == identity, "upstream manifest changed during replay")
+        for key, _, layout in tasks(plan, self.lock["selected"]):
+            if layout["ranks"] > 1:
+                require(catalog.read_json(directory/key/"manifest.json").get("rank_evidence") is True,
+                        "reuse requires verified per-rank measurements")
         for key in set(self.lock["environments"].values()):
             context = catalog.load_environment(directory/"environments", key)
             build = context["build"]

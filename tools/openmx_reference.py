@@ -53,10 +53,7 @@ def study_files(study, lock, plan):
                 folder = study / key / f"{index:03d}-{side}"
                 if runs.get(folder.name, {}).get("status") != "recorded":
                     continue
-                yield from benchmark.evidence_files(folder).values()
-                if layout["ranks"] > 1:
-                    for rank in range(layout["ranks"]):
-                        yield folder / f"worker-{rank}.json"
+                yield from benchmark.evidence_files(folder, layout["ranks"]).values()
 
 
 def retain(study, source, baseline, destination):

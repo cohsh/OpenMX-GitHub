@@ -29,13 +29,18 @@ def save(directory, plan):
     temporary.replace(directory / "manifest.json")
 
 
-def evidence_files(folder):
-    return dict(input=folder / "input.dat", metrics=folder / "metrics.json",
-                stdout=folder / "run.std", output=results.unique(folder, "*.out"))
+def evidence_files(folder, ranks):
+    paths = dict(input=folder / "input.dat", metrics=folder / "metrics.json",
+                 stdout=folder / "run.std", output=results.unique(folder, "*.out"))
+    if ranks > 1:
+        for rank in range(ranks):
+            path = performance.rank_file(folder, rank)
+            paths[path.name] = path
+    return paths
 
 
-def evidence(folder):
-    return {key: file_digest(path) for key, path in evidence_files(folder).items()}
+def evidence(folder, ranks):
+    return {key: file_digest(path) for key, path in evidence_files(folder, ranks).items()}
 
 
 def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None, saved=None):
@@ -91,7 +96,10 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                 else:
                     local.add(name)
                     hashes = entry["sha256"]
-                    require(launch or hashes == evidence(folder), "changed measurement")
+                    # Older direct studies hashed only the aggregate MPI metrics.
+                    if not launch:
+                        signed = ranks if plan.get("rank_evidence") else 1
+                        require(hashes == evidence(folder, signed), "changed measurement")
                     input_hash = input_hash or hashes["input"]
                     require(input_hash == hashes["input"], "different inputs")
                     record = results.read_run(folder)
@@ -200,6 +208,8 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
     plan = dict(version=1, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
                 top=top, profile=profile, tolerances=tolerances, state=state,
                 sha256=fingerprints(), runs={}, max_ratios=ceilings, environment_id=environment_id)
+    if ranks > 1:
+        plan["rank_evidence"] = True
     if saved:
         plan["upstream_manifest_sha256"] = saved.origin["manifest_sha256"]
     environment_dir = environment_dir or directory/"environments"
@@ -212,7 +222,7 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
             return dict(status="process_failed", returncode=metrics["returncode"])
         if fingerprints() != plan["sha256"]:
             return dict(status="inputs_changed", returncode=0)
-        return dict(status="recorded", returncode=0, sha256=evidence(folder))
+        return dict(status="recorded", returncode=0, sha256=evidence(folder, ranks))
 
     return evaluate(directory, plan, launch, environment_dir=environment_dir, saved=saved)
 
