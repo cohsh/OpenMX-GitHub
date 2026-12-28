@@ -171,8 +171,10 @@ def report_table(record, contexts, *, records=None, local=False):
             checks = "Pass"
             if row["status"].startswith("mixed"):
                 checks += ", mixed timing"
-            if case["regressions"]:
-                checks += ", cost alert"
+            if "wall_seconds" in case["regressions"]:
+                checks += ", time regression"
+            if "peak_rss_kib" in case["regressions"]:
+                checks += f', RSS regression ({row["rss_percent"]:+.2f}%)'
         columns = [row["name"], *timing, str(case["atoms"]), str(case["orbitals"]),
                    str(case["layout"]["ranks"]), str(case["layout"]["threads"]),
                    mesh(case["kgrid"]), mesh(case["grid"]), display(diff["energy_hartree"], ".3g"),

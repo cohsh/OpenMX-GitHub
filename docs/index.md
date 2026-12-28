@@ -71,33 +71,36 @@ td { white-space: nowrap; }
 <line x1="168.40" y1="272.00" x2="322.00" y2="118.40" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="311.11" y1="77.94" x2="366.00" y2="30.22" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="311.11" y1="77.94" x2="366.00" y2="28.80" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="311.11" cy="77.94" r="3.5" />
-<text x="373.00" y="35.22" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 3.152×</text>
-<line x1="247.76" y1="131.18" x2="366.00" y2="58.67" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="33.80" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 3.152×</text>
+<line x1="247.76" y1="131.18" x2="366.00" y2="54.40" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="247.76" cy="131.18" r="3.5" />
-<text x="373.00" y="63.67" text-anchor="start">C, diamond, 2×2×2 · N=64 · 1 × 8 · 2.511×</text>
-<line x1="207.79" y1="168.36" x2="366.00" y2="87.11" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="59.40" text-anchor="start">C, diamond, 2×2×2 · N=64 · 1 × 8 · 2.511×</text>
+<line x1="189.72" y1="153.92" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="189.72" cy="153.92" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">CH₄, EF · N=5 · 1 × 8 · 1.135×</text>
+<line x1="207.79" y1="168.36" x2="366.00" y2="105.60" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="207.79" cy="168.36" r="3.5" />
-<text x="373.00" y="92.11" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 2.358×</text>
-<line x1="206.00" y1="175.18" x2="366.00" y2="115.56" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="110.60" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 2.358×</text>
+<line x1="206.00" y1="175.18" x2="366.00" y2="131.20" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="206.00" cy="175.18" r="3.5" />
-<text x="373.00" y="120.56" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.640×</text>
-<line x1="204.55" y1="176.61" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="136.20" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.640×</text>
+<line x1="204.55" y1="176.61" x2="366.00" y2="156.80" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="204.55" cy="176.61" r="3.5" />
-<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.639×</text>
-<line x1="209.78" y1="182.76" x2="366.00" y2="172.44" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="161.80" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.639×</text>
+<line x1="209.78" y1="182.76" x2="366.00" y2="182.40" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="209.78" cy="182.76" r="3.5" />
-<text x="373.00" y="177.44" text-anchor="start">C, diamond · N=2 · 1 × 4 · 3.408×</text>
-<line x1="178.61" y1="194.29" x2="366.00" y2="200.89" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="187.40" text-anchor="start">C, diamond · N=2 · 1 × 4 · 3.408×</text>
+<line x1="178.61" y1="194.29" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="178.61" cy="194.29" r="3.5" />
-<text x="373.00" y="205.89" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 2.192×</text>
-<line x1="153.67" y1="213.74" x2="366.00" y2="229.33" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="213.00" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 2.192×</text>
+<line x1="153.67" y1="213.74" x2="366.00" y2="233.60" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="153.67" cy="213.74" r="3.5" />
-<text x="373.00" y="234.33" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.937×</text>
-<line x1="137.50" y1="217.23" x2="366.00" y2="257.78" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="238.60" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.937×</text>
+<line x1="137.50" y1="217.23" x2="366.00" y2="259.20" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="137.50" cy="217.23" r="3.5" />
-<text x="373.00" y="262.78" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.457×</text>
+<text x="373.00" y="264.20" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.457×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="51.83" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="92.57" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -129,6 +132,18 @@ td { white-space: nowrap; }
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Si · DC-LNO | 247.555 | 78.547 | 3.152× | 1342.04 | 1362.59 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 2.01e-08 | 3.26e-09 | Pass |
+
+</div>
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [3b4937c](https://github.com/cohsh/OpenMX-GitHub/commit/3b4937c8e749381acf6da7a27ba8ab3a9217d64c) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-c667d7ba94ac.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane · EF | 16.152 | 14.227 | 1.135× | 1195.55 | 1287.49 | 5 | 16 | 1 | 8 | 1×1×1 | 70×63×70 | 3.76e-08 | 5.43e-08 | Pass, RSS regression (+7.69%) |
 
 </div>
 
