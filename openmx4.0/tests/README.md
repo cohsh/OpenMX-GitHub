@@ -214,6 +214,37 @@ with no assigned states, an asymmetric memory requirement, a vector
 packing round trip, and the expected mesh weights. No database is needed
 for these checks.
 
+## XMCD spin constraint across ranks
+
+Use [Mol_MnO_NC.dat](../work/Mol_MnO_NC.dat) to exercise the
+[spin penalty](../source/Set_XMCD_penalty.c) for a neighbor owned by
+another MPI rank. Keep the noncollinear spin, spin-orbit coupling and
+cluster solver settings. Use separate directories and the same database
+and executable throughout.
+
+1. Set `XANES.gs.fileout on` and run the ground state to convergence on
+   one rank with two threads. Save `mol_mno_nc.lcao`.
+2. Start again from the original input. Add `XANES.gs.file mol_mno_nc.lcao`
+   and `XMCD.calc on`. Copy the same ground-state file into both run
+   directories. A collinear file lacks the required Cartesian spin vector.
+3. Run with one and two ranks, both with `-nt 2`. Keep one rank-zero
+   `.std` file and the merged `.out` in each directory. Compare the
+   results and inspect the site moments in the same atom order.
+
+```sh
+python3 tools/openmx_results.py compare one two --energy-tol 1e-9 --force-tol 1e-9 --spin-tol 1e-8
+```
+
+The limits apply to the total energy in Ha, force components in Ha/Bohr
+and total spin moment in μB. Check each atomic spin component separately
+within 1e-8 μB. This test covers the constraint during SCF. An absorption
+spectrum requires separate validation.
+
+At [6b4bfab](https://github.com/cohsh/OpenMX-GitHub/commit/6b4bfab6acd083a393691df08aedaa93c124d32a),
+both runs converged in 30 iterations on a 70³ grid. The energy differed
+by 9.95 × 10⁻¹³ Ha and the maximum force difference was 1.99 × 10⁻¹⁰
+Ha/Bohr. Total and site spin moments agreed at the printed precision.
+
 ## Closest Wannier functions
 
 Run this single-rank test in a new directory with one library thread.

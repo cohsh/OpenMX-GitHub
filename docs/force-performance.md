@@ -135,3 +135,20 @@ The table gives maximum absolute component differences.
 Both comparisons passed the regression limits between builds. The last
 column describes the residual at the specified grid and step size. No
 absolute accuracy threshold was imposed on that column.
+
+### Fixed-density replay
+
+For the same candidate, link [the replay test](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
+against the earlier force implementation at `f7f259b`. Run each
+standard v1 input separately with one rank and three threads. The
+two-atom inputs then give the two atoms different numbers of workers.
+The reference ran first on the same converged density in each process.
+
+| Maximum force difference (Ha/Bohr) | Methane | Cdia | GaAs with SOC | BCC Fe |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed density, before printing | 0 | 1.44 × 10⁻¹⁵ | 8.41 × 10⁻¹⁸ | 0 |
+
+Independent runs of the candidate with four threads also agreed with
+the three-thread results within the standard numerical tolerances.
+These checks isolate derivative and thread-layout effects. The
+[wall-time comparison](../BENCHMARKS.md) uses unmodified OpenMX 4.0.1.

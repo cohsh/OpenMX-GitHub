@@ -26,6 +26,9 @@ unofficial fork or the corresponding file in the target release.
   check the fully relativistic pseudopotentials, the NC atom layout
   and `scf.SpinOrbit.Coupling on` together. The
   [GaAs example](../../openmx4.0/work/GaAs.dat) illustrates the syntax.
+- For the XMCD spin constraint, verify the noncollinear ground-state
+  file and repeat the [rank comparison](../../openmx4.0/tests/README.md#xmcd-spin-constraint-across-ranks)
+  if results change with the distribution of atoms.
 
 ## Identify the converged state
 
