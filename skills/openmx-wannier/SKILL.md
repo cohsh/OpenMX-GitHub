@@ -18,6 +18,11 @@ the target release.
   to each species' actual basis. The 4.0.1 reader accepts Cluster or
   Band with `scf.Generation.Kpoint GCenter` and odd SCF grid dimensions.
   Record the guide count, window function and disentanglement range.
+  For MO guides, number groups consecutively from one and check that
+  each selection fits its group basis. This fork rejects simultaneous
+  orbital optimization because the guide indices assume primitive shells.
+  Use the [spin-balance regression](../../openmx4.0/tests/README.md#closest-wannier-functions)
+  for a nonmagnetic control.
   Compare the distance measure `DM_func.` at the same normalization.
 - For [maximally localized Wannier functions](https://www.openmx-square.org/openmx_man4.0/s47_2_1_generation.html),
   inspect [GaAs](../../openmx4.0/work/wf_example/GaAs.dat). Set

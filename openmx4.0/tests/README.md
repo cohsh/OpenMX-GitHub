@@ -204,6 +204,25 @@ with no assigned states, an asymmetric memory requirement, a vector
 packing round trip, and the expected mesh weights. No database is needed
 for these checks.
 
+## Closest Wannier functions
+
+Run this single-rank test in a new directory with one library thread.
+
+```sh
+python3 openmx4.0/tests/check_cwf.py guides --exe openmx4.0/source/openmx --threads 2
+```
+
+The test checks atomic and molecular guide selections and rejects simultaneous
+orbital optimization. It compares the spin-restricted and spin-balanced
+collinear solutions for diamond using the same LSDA functional and
+a 1 × 1 × 3 band mesh centered at Γ and, separately, the cluster solver.
+Within each pair, the calculations must converge
+to zero moment and agree within 10⁻⁸ Ha in energy and 10⁻⁸ Ha/Bohr in
+forces. All 26 populations in the molecular-orbital guide table must
+agree within 10⁻⁷ and the table must contain nonzero weights. This
+symmetry check detects carryover between
+successive spin sums. It does not test a magnetic ground state.
+
 ## NPT regression
 
 Start from `work/Si_NPT_VS_PR.dat` and `work/Si_NPT_VS_WV.dat`. The
