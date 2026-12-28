@@ -76,7 +76,10 @@ then distribute the atoms across ranks. Check spinor cases separately.
 Report the difference between builds separately from the error against
 an energy derivative. When SCF trajectories differ, use
 [force replay](../../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
-for eligible systems to isolate the force calculation.
+for eligible systems to isolate the force calculation. Verify that the
+reference evaluates the changed kernel independently. For projector
+reuse, include [displaced methane](../../docs/force-performance.md#local-projector-reuse)
+to exercise transposed blocks with unequal orbital counts.
 
 ## Check fixed-structure runs
 

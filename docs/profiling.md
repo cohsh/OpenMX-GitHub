@@ -211,7 +211,20 @@ reports five counters **inside** `Force_VNA`. `Force_VNA_Prepare` includes
 projector weights, `Force_VNA_Remote` includes communication and work
 on received endpoints, and `Force_VNA_Local` covers local endpoints.
 `Force_VNA_Exchange` gathers the blocks for each projector center and
-`Force_VNA_Center` accumulates its neighbor pairs.
+`Force_VNA_Center` accumulates the remaining neighbor pairs.
+
+For a triangular pair sum, the local endpoint loop can also accumulate
+the force on the projector center. Both endpoints and the center must
+belong to the same rank, with reciprocal neighbor entries for all three
+periodic images. Each endpoint contributes one derivative using the
+density block in the center's neighbor order. The reverse visit transposes
+the orbital indices. Each thread stores three sums per local atom.
+On-site terms, pairs spanning ranks and solvers that require both pair
+orders retain the separate center calculation.
+
+Changing the MPI partition can therefore shift work between
+`Force_VNA_Local` and `Force_VNA_Center`. Compare the enclosing
+`Force_VNA` interval and check the [forces at fixed density](force-performance.md#local-projector-reuse).
 
 When [DFT](../openmx4.0/source/DFT.c) requests both forces and stress
 with neutral projectors enabled, the nonmagnetic and collinear paths

@@ -152,3 +152,37 @@ Independent runs of the candidate with four threads also agreed with
 the three-thread results within the standard numerical tolerances.
 These checks isolate derivative and thread-layout effects. The
 [wall-time comparison](../BENCHMARKS.md) uses unmodified OpenMX 4.0.1.
+
+### Local projector reuse
+
+On 28 December 2026, [33870e4](https://github.com/cohsh/OpenMX-GitHub/commit/33870e42220b5c3b6dbcbbb919d8fe30ce69193a)
+was checked with the same [fixed-density procedure](#fixed-density-replay)
+against `f7f259b`, which evaluates the center terms independently.
+The [local reuse path](profiling.md#diagnose-force-calculations)
+changes the order of the force sum. The table gives the largest absolute
+component difference before output rounding.
+
+| Input | MPI ranks × threads | Maximum difference (Ha/Bohr) |
+| --- | ---: | ---: |
+| Methane | 1 × 3 | 1.11 × 10⁻¹⁶ |
+| Cdia | 1 × 3 | 4.36 × 10⁻¹⁵ |
+| GaAs with SOC | 1 × 3 | 1.43 × 10⁻¹⁵ |
+| BCC Fe | 1 × 3 | 0 |
+| Displaced methane | 1 × 3 and 2 × 2 | 1.11 × 10⁻¹⁶ |
+
+To exercise unequal orbital counts without tetrahedral symmetry, move
+atom 2 in [Methane.dat](../openmx4.0/work/Methane.dat) by
+(0.05, −0.03, 0) Å. Both layouts converged in 16 SCF iterations.
+The four standard cases also passed the numerical checks against
+independent four-thread runs. For Cdia on one rank with four threads,
+switching stress evaluation off changed forces by at most 1.0 × 10⁻¹² Ha/Bohr.
+
+The [H₂ checks](../openmx4.0/tests/README.md#force-and-stress-checks)
+used one rank and four threads with
+[16b2bba](https://github.com/cohsh/OpenMX-GitHub/commit/16b2bbaae5e0aa9bd59b9c0db9e0fee6365c076a)
+as the previous implementation. All 26 solves per build converged in
+17 iterations. The reported analytic components agreed. The maximum
+changes in central differences were 6.10 × 10⁻¹¹ Ha/Bohr for force
+and 2.63 × 10⁻¹⁰ Ha for the strain derivative. The respective residuals
+against the analytic derivatives were 4.65 × 10⁻⁵ Ha/Bohr and
+2.13 × 10⁻⁴ Ha at the specified grid and step sizes.
