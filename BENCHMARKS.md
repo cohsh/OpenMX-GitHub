@@ -43,6 +43,8 @@ This study used a 15³ diamond grid and no discarded warm-up. See [force measure
 
 Strong scaling requires the same executable, workload and hardware. Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) from whole-run scaling.
 
+No validated whole-run scaling series is available yet.
+
 ## Reproduction and scope
 
 Use the [fixed suite protocol](docs/benchmarks.md), the [versioned catalog](benchmarks/v1.json) and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.

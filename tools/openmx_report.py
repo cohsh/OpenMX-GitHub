@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from openmx_archive import history, measure_series, record_name
+from openmx_archive import history, measure_series, record_name, scaling_series
 from openmx_catalog import ROOT
 from openmx_cli import require
 from openmx_schema import UNKNOWN
@@ -130,6 +130,28 @@ def comparison(record, contexts):
     return "\n".join(lines)
 
 
+def parallel_table(records):
+    lines = []
+    for record in records:
+        if record["set"] != "scaling":
+            continue
+        lines.extend([f'Candidate {commit(record["candidate"])} · {record["date"]}', "",
+                      "| Case | MPI × threads | Wall (s) | Speedup | Efficiency |",
+                      "| --- | --- | ---: | ---: | ---: |"])
+        for first, row, cost in scaling_series(record):
+            name = LABELS[row["name"]]
+            pair = layout(first)+" → "+layout(row)
+            if cost:
+                wall = cost["wall_seconds"]
+                lines.append(f'| {name} | {pair} | {wall["baseline"]["median"]:.3f} → '
+                             f'{wall["candidate"]["median"]:.3f} | {ratio_label(wall["baseline_over_candidate"])}'
+                             f' | {cost["parallel_efficiency"]["wall_seconds"]:.1%} |')
+            else:
+                lines.append(f'| {name} | {pair} | — | — | — |')
+        lines.append("")
+    return lines or ["No validated whole-run scaling series is available yet.", ""]
+
+
 def index(records, environments):
     featured = latest(records)
     require(featured, "a benchmark index needs an unprofiled study")
@@ -151,6 +173,7 @@ def index(records, environments):
                   "Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. "
                   "Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) "
                   "from whole-run scaling.", "",
+                  *parallel_table(featured),
                   "## Reproduction and scope", "",
                   "Use the [fixed suite protocol](docs/benchmarks.md), the "
                   "[versioned catalog](benchmarks/v1.json) and the [numerical checks](openmx4.0/tests/README.md). "
