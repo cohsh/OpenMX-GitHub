@@ -9,6 +9,7 @@ from openmx_archive import check_environments, history, is_partial, measure_seri
 from openmx_catalog import ROOT, checksum, published_sources, source_id
 from openmx_cli import digest, require
 from openmx_markup import check_page
+from openmx_scatter import scatter
 from openmx_schema import UNKNOWN
 
 LABELS = {"hydrogen": "H₂", "methane": "Methane", "diamond": "Cdia", "gaas-soc": "GaAs · SOC",
@@ -303,15 +304,56 @@ def table_groups(studies, environments):
             yield point, previous, None
 
 
+def plot_label(row):
+    case = row["case"]
+    labels = {"methane": "CH₄", "methane-ef": "CH₄, EF", "diamond": "C, diamond",
+              "diamond-64": "C, diamond", "gaas-soc": "GaAs, zinc blende, SOC",
+              "silicon-lno": "Si, diamond, LNO"}
+    label = labels.get(case["name"], row["name"])
+    if row["name"].startswith("Diamond ·"):
+        label = f'C, diamond, {mesh(case["kgrid"])}'
+    return f'{label} · N={case["atoms"]} · {row["layout"]} · {ratio_label(row["ratio"])}'
+
+
+def plotted_tables(studies, environments):
+    """Keep same-day comparisons of a binary pair together on each machine."""
+    groups = {}
+    for record, previous, records in table_groups(studies, environments):
+        key = (record["baseline"], record["candidate"], record["baseline_sha256"],
+               record["candidate_sha256"], record["date"], study_key(record)[-1])
+        groups.setdefault(key, []).append((record, previous, records))
+    for tables in groups.values():
+        series = {}
+        for report, _, _ in tables:
+            for row in observations(report):
+                if row["ratio"] is not None:
+                    series.setdefault(row["case"]["environment_id"], []).append((row, plot_label(row)))
+        for index, table in enumerate(tables):
+            yield table, (series if not index else {})
+
+
 def direct_tables(groups, environments, *, page):
     for heading, studies in groups.items():
         yield "### "+heading
         yield ""
-        for record, previous, records in table_groups(studies, environments):
+        for (record, previous, records), series in plotted_tables(studies, environments):
             if page:
                 lines = report_table(record, environments, previous=previous, records=records)
                 table = next(i for i, line in enumerate(lines) if line.startswith("|"))
-                yield from lines[:table]
+                yield from lines[:table-2]
+                for identity, points in series.items():
+                    if len(series) > 1:
+                        yield f'Environment `{identity[:12]}`'
+                        yield ""
+                    yield '<div tabindex="0" markdown="1">'
+                    yield ""
+                    yield "{::nomarkdown}"
+                    yield scatter(points)
+                    yield "{:/nomarkdown}"
+                    yield ""
+                    yield "</div>"
+                    yield ""
+                yield from lines[table-2:table]
                 yield '<div tabindex="0" markdown="1">'
                 yield ""
                 yield from lines[table:]
@@ -387,6 +429,7 @@ h2 { font-size: 1.125rem; margin: 1em 0 0.5em; }
 h3 { font-size: 1rem; margin: 1em 0 0; }
 p { margin: 0.5em 0; }
 div { overflow-x: auto; }
+svg { display: block; width: 44rem; max-width: 100%; min-width: 38rem; font-size: 14px; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { border: 1px solid #aaa; padding: 0.3em 0.4em; text-align: left; }
 td { white-space: nowrap; }
@@ -407,7 +450,7 @@ def site(groups, contexts):
                       f'| {REFERENCES["upstream"]} | Not measured |', "", UNMEASURED, ""])
     lines.extend(direct_tables(groups, contexts, page=True))
     if groups:
-        lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences.", ""])
+        lines.extend(["The axes use the same log scale. Points below the diagonal are faster. N counts atoms. Layouts are MPI ranks × threads. Times and peak process RSS are medians. ΔE and ΔF are the largest absolute differences.", ""])
     if any(record["set"] == "scaling" for studies in groups.values() for record, _ in studies):
         lines.extend(["Speedup compares builds at the same layout. Development efficiency compares "
                       "the same build with one worker, divided by the worker count.", ""])

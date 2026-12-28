@@ -11,6 +11,12 @@ def check_page(rendered, source):
     head = source.split("{::nomarkdown}\n", 1)[1].split("{:/nomarkdown}", 1)[0].strip()
     text = rendered.strip()
     require(text.startswith(head) and text.endswith("</body></html>"), "unexpected page header or footer")
+    # Compare complete inline figures before validating the surrounding prose.
+    figures = re.findall(r"<svg .*?</svg>", source, re.S)
+    require(re.findall(r"<svg .*?</svg>", text, re.S) == figures, "unexpected benchmark plot")
+    for figure in figures:
+        source = source.replace("{::nomarkdown}\n"+figure+"\n{:/nomarkdown}", "")
+        text = text.replace(figure, "")
     body = text[len(head):-len("</body></html>")]
     require("<!" not in body and "<?" not in body, "unexpected markup")
     try:

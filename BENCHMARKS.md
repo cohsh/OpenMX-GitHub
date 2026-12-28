@@ -57,6 +57,52 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
+**kmesh v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-kmesh-f43506aae0d8.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Diamond · 8 · 4×4×4 | 8.300 | 7.415 | 1.119× | 902.84 | 903.06 | 8 | 32 | 1 | 8 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Diamond · 8 · 4×4×4 | 1 × 8 | 20/20, 20/20, 20/20 | +0.02% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Diamond · 8 · 4×4×4 | 1 × 8 | 0.317 → 0.273 | 6.339 → 5.451 | 1.662 → 1.030 | 0.114 → 0.106 | 0.020 → 0.020 | 0.007 → 0.007 | 1.246 → 0.939 |
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**size v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [d8-k2](benchmarks/history/2026-12-28-size-e3cab4a3b98c.json) · [d16-k2](benchmarks/history/2026-12-28-size-a133e7f8b7a5.json) · [d32-k2](benchmarks/history/2026-12-28-size-7a79b55f43ef.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Diamond · 8 · 2×2×2 | 7.069 | 6.638 | 1.065× | 902.88 | 903.44 | 8 | 32 | 1 | 8 | 2×2×2 | 24×24×24 | 0 | 0 | Pass |
+| Diamond · 16 · 2×2×2 | 12.155 | 11.256 | 1.080× | 1006.60 | 1005.29 | 16 | 64 | 1 | 8 | 2×2×2 | 48×24×24 | 0 | 1e-12 | Pass |
+| Diamond · 32 · 2×2×2 | 24.183 | 21.681 | 1.115× | 1209.18 | 1208.18 | 32 | 128 | 1 | 8 | 2×2×2 | 48×48×24 | 0 | 1e-12 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Diamond · 8 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | +0.06% | — | 0 | 0 | faster |
+| Diamond · 16 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | -0.13% | — | 0 | 0 | faster |
+| Diamond · 32 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | -0.08% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Diamond · 8 · 2×2×2 | 1 × 8 | 0.255 → 0.233 | 5.104 → 4.652 | 0.414 → 0.256 | 0.113 → 0.105 | 0.020 → 0.019 | 0.007 → 0.007 | 1.241 → 0.939 |
+| Diamond · 16 · 2×2×2 | 1 × 8 | 0.501 → 0.455 | 10.020 → 9.106 | 1.218 → 0.798 | 0.227 → 0.201 | 0.025 → 0.024 | 0.013 → 0.013 | 2.312 → 1.781 |
+| Diamond · 32 · 2×2×2 | 1 × 8 | 1.085 → 0.959 | 21.699 → 19.170 | 4.602 → 3.067 | 0.429 → 0.371 | 0.038 → 0.034 | 0.027 → 0.027 | 4.582 → 3.525 |
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
 **Previous revision.** Current sources unmeasured for this study.
 
 **large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [86ac6e2](https://github.com/cohsh/OpenMX-GitHub/commit/86ac6e298c5ca9e35097dfeaf0d5cbf5b7ab33d2) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-large-1df5e6961eea.json)
@@ -101,52 +147,6 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | GaAs · SOC | 1 × 1 | 2.920 → 2.363 | 43.800 → 35.441 | 4.041 → 2.166 | 6.652 → 4.173 | 0.024 → 0.024 | 0.005 → 0.005 | 15.904 → 12.442 |
 | GaAs · SOC | 1 × 4 | 1.286 → 0.972 | 19.297 → 14.585 | 4.065 → 2.166 | 1.977 → 1.299 | 0.025 → 0.024 | 0.005 → 0.005 | 7.117 → 5.172 |
-
-2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
-
-**kmesh v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-kmesh-f43506aae0d8.json)
-
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Diamond · 8 · 4×4×4 | 8.300 | 7.415 | 1.119× | 902.84 | 903.06 | 8 | 32 | 1 | 8 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
-
-1 warm-up and 3 measured pairs.
-
-| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Diamond · 8 · 4×4×4 | 1 × 8 | 20/20, 20/20, 20/20 | +0.02% | — | 0 | 0 | faster |
-
-Median seconds, reference → development. Stage maxima can overlap.
-
-| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Diamond · 8 · 4×4×4 | 1 × 8 | 0.317 → 0.273 | 6.339 → 5.451 | 1.662 → 1.030 | 0.114 → 0.106 | 0.020 → 0.020 | 0.007 → 0.007 | 1.246 → 0.939 |
-
-2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
-
-**size v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [d8-k2](benchmarks/history/2026-12-28-size-e3cab4a3b98c.json) · [d16-k2](benchmarks/history/2026-12-28-size-a133e7f8b7a5.json) · [d32-k2](benchmarks/history/2026-12-28-size-7a79b55f43ef.json)
-
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Diamond · 8 · 2×2×2 | 7.069 | 6.638 | 1.065× | 902.88 | 903.44 | 8 | 32 | 1 | 8 | 2×2×2 | 24×24×24 | 0 | 0 | Pass |
-| Diamond · 16 · 2×2×2 | 12.155 | 11.256 | 1.080× | 1006.60 | 1005.29 | 16 | 64 | 1 | 8 | 2×2×2 | 48×24×24 | 0 | 1e-12 | Pass |
-| Diamond · 32 · 2×2×2 | 24.183 | 21.681 | 1.115× | 1209.18 | 1208.18 | 32 | 128 | 1 | 8 | 2×2×2 | 48×48×24 | 0 | 1e-12 | Pass |
-
-1 warm-up and 3 measured pairs.
-
-| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Diamond · 8 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | +0.06% | — | 0 | 0 | faster |
-| Diamond · 16 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | -0.13% | — | 0 | 0 | faster |
-| Diamond · 32 · 2×2×2 | 1 × 8 | 20/20, 20/20, 20/20 | -0.08% | — | 0 | 0 | faster |
-
-Median seconds, reference → development. Stage maxima can overlap.
-
-| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Diamond · 8 · 2×2×2 | 1 × 8 | 0.255 → 0.233 | 5.104 → 4.652 | 0.414 → 0.256 | 0.113 → 0.105 | 0.020 → 0.019 | 0.007 → 0.007 | 1.241 → 0.939 |
-| Diamond · 16 · 2×2×2 | 1 × 8 | 0.501 → 0.455 | 10.020 → 9.106 | 1.218 → 0.798 | 0.227 → 0.201 | 0.025 → 0.024 | 0.013 → 0.013 | 2.312 → 1.781 |
-| Diamond · 32 · 2×2×2 | 1 × 8 | 1.085 → 0.959 | 21.699 → 19.170 | 4.602 → 3.067 | 0.429 → 0.371 | 0.038 → 0.034 | 0.027 → 0.027 | 4.582 → 3.525 |
 
 ### AMD EPYC 7763 64-Core Processor
 
