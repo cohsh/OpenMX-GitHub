@@ -46,7 +46,7 @@ make -C openmx4.0/source install \
   LIB='-lscalapack-openmpi -llapack -lblas -lfftw3 -lmpi_usempif08 -lmpi_usempi_ignore_tkr -lmpi_mpifh -lgfortran -lpthread -lm -ldl'
 cd openmx4.0/work
 mpirun -np 1 ./openmx Methane.dat -nt 1 > met.std
-grep -E 'Utot  =|normally finished' met.std
+python3 ../../tools/openmx_scf.py met.std
 ```
 
 For the patched source on Debian 13 with one MPI process and one OpenMP thread, `work/Methane.dat` converged in 13 SCF iterations with a total energy of −8.033540953061 Hartree. Last digits and iteration counts may vary across builds. The separate file `work/input_example/Methane.dat` uses different settings. Compare it only with its own reference output, available with `--all`.

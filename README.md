@@ -53,9 +53,10 @@ Configure `CC`, `FC` and `LIB` in the [makefile](openmx4.0/source/makefile) for 
 make -C openmx4.0/source install
 cd openmx4.0/work
 mpirun -np 1 ./openmx Methane.dat -nt 1 > met.std
+python3 ../../tools/openmx_scf.py met.std
 ```
 
-Check `met.std` for normal termination and `met.out` for the total energy. For this input, expect approximately **−8.033541 Hartree**. See the [test calculation](https://www.openmx-square.org/openmx_man4.0/s5_test-calc.html) for an explanation of the output.
+Check that the SCF cycle converged and the run finished. Compare the total energy in `met.out` with the reference. For this input, expect approximately **−8.033541 Hartree**. See the [test calculation](https://www.openmx-square.org/openmx_man4.0/s5_test-calc.html) for an explanation of the output.
 
 [Snapshot contents, offline setup and checksums](docs/openmx4.md) · [Reporting a numerical result or proposing a change](CONTRIBUTING.md)
 
