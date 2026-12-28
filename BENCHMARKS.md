@@ -2,7 +2,27 @@
 
 CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
 
-**Upstream 4.0.1.** No direct standard measurement is available for the current CPU sources.
+## Standard · Upstream 4.0.1 · 2f22374
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [AMD EPYC 7763 64-Core Processor, Intel LLVM 2022.2.1](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json) · [Record](benchmarks/history/2026-12-28-standard-7624db2485dc.json)
+
+| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 3.261 | 3.369 | 0.968× | 499.72 | 499.66 | 1.6e-11 | 2e-12 | 1×1×1 | 64×64×64 | 1 × 4 | Pass, mixed timing |
+| Cdia | 11.464 | 10.765 | 1.065× | 625.64 | 625.46 | 1.1e-11 | 9.7e-11 | 1×1×2 | 16×16×16 | 1 × 4 | Pass |
+| GaAs · SOC | 14.683 | 12.954 | 1.133× | 955.40 | 955.62 | 1.3e-11 | 5e-12 | 3×3×3 | 24×24×24 | 1 × 4 | Pass |
+| BCC Fe | 20.056 | 21.358 | 0.939× | 904.70 | 905.34 | 2e-12 | 1e-12 | 5×5×5 | 27×27×27 | 1 × 4 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/14, 13/14, 13/13 | -0.01% | — | 0 | 0 | mixed order |
+| Cdia | 1 × 4 | 11/11, 11/14, 11/11 | -0.03% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.07% | — | 0 | 0 | slower |
+
+2 sockets, 128 physical cores, linux x86_64.
 
 ## Supplementary comparisons
 
@@ -68,6 +88,7 @@ The [earlier comparison with unmodified 4.0.1](docs/cpu-comparison.md) and [band
 
 - [2026-12-28 · standard · v1 · diagnostic counters · f9e1aff → b12529e](benchmarks/history/2026-12-28-standard-f86404051be2.json)
 - [2026-12-28 · standard · v1 · ordinary timing · f9e1aff → b12529e](benchmarks/history/2026-12-28-standard-9bf183cda847.json)
+- [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → 2f22374](benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 - [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → b12529e](benchmarks/history/2026-12-28-standard-06bf97dc9b28.json)
 - [2026-12-27 · projectors · pilot · ordinary timing · f7f259b → b12529e](benchmarks/history/2026-12-27-projectors-f40d517e61f5.json)
 - [2026-12-27 · projectors · pilot · diagnostic counters · f7f259b → b12529e](benchmarks/history/2026-12-27-projectors-c544f9aa0f7c.json)

@@ -20,11 +20,20 @@ td { white-space: nowrap; }
 
 ## Benchmark results
 
-| Reference | Status |
-| --- | --- |
-| Upstream 4.0.1 | Not measured |
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [AMD EPYC 7763 64-Core Processor, Intel LLVM 2022.2.1](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json) · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 
-No direct standard measurement is available for the current CPU sources.
+<div tabindex="0" markdown="1">
+
+| System | Before (s) | After (s) | Speedup | RSS before (MiB) | RSS after (MiB) | ΔE (Ha) | ΔF (Ha/Bohr) | k grid | FFT grid | MPI × OMP | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 3.261 | 3.369 | 0.968× | 499.72 | 499.66 | 1.6e-11 | 2e-12 | 1×1×1 | 64×64×64 | 1 × 4 | Pass, mixed timing |
+| Cdia | 11.464 | 10.765 | 1.065× | 625.64 | 625.46 | 1.1e-11 | 9.7e-11 | 1×1×2 | 16×16×16 | 1 × 4 | Pass |
+| GaAs · SOC | 14.683 | 12.954 | 1.133× | 955.40 | 955.62 | 1.3e-11 | 5e-12 | 3×3×3 | 24×24×24 | 1 × 4 | Pass |
+| BCC Fe | 20.056 | 21.358 | 0.939× | 904.70 | 905.34 | 2e-12 | 1e-12 | 5×5×5 | 27×27×27 | 1 × 4 | Pass |
+
+</div>
+
+Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences.
 
 [Methods](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md) · [Full results and history](https://github.com/cohsh/OpenMX-GitHub/blob/develop/BENCHMARKS.md)
 
