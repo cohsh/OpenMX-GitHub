@@ -178,10 +178,12 @@ class PerformanceTests(unittest.TestCase):
     def test_placement_and_toolchain(self):
         state = dict(ranks=1, threads=2, nodes=1, ranks_per_node=[1], cpu_masks=[[0, 1]],
                      affinity_width=[2], thread_runtime=2, transport="none", gpu_count=0,
-                     gpus_per_rank=[0], active_cores=1)
+                     gpus_per_rank=[0], active_cores=1, libraries=["mpi"])
         first = dict(environment_id="a", observed=state,
                      context=dict(binding=dict(launcher="direct"), build=dict(c=dict(version="1.0"))))
         check_conditions(first, dict(first, observed=dict(state, active_cores=2)))
+        with self.assertRaisesRegex(ValueError, "observed.libraries"):
+            check_conditions(first, dict(first, observed=dict(state, libraries=["mpi", "openmp"])))
         with self.assertRaisesRegex(ValueError, "cpu_masks"):
             check_conditions(first, dict(first, observed=dict(state, cpu_masks=[[2, 3]])))
         mpi = dict(environment_id="b", observed=dict(state, ranks=2, threads=1, transport="unknown"),

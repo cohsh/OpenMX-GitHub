@@ -232,7 +232,7 @@ def check_conditions(first, other, *, scaling=False):
             changed = [key for key in changed if key != "binding.launcher"]
     # A varying active-core sample or helper-task count need not imply
     # different affinity. Compare actual placement separately.
-    fields = ["nodes", "gpu_count"]
+    fields = ["nodes", "gpu_count", "libraries"]
     if not scaling:
         fields += ["transport", "ranks", "threads", "ranks_per_node", "cpu_masks", "affinity_width",
                    "gpus_per_rank", "thread_runtime"]

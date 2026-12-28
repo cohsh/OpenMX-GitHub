@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 
+from openmx_cli import require
 from openmx_schema import (BINDING, BUILD, CPU, FLAGS, LIBRARIES, OBSERVATION_MS, PLATFORM,
                            THREAD_KEYS, UNKNOWN, VERSION, check, check_environment, check_observed,
                            known, positive)
@@ -177,6 +178,19 @@ def linked_libraries(text):
     return libs
 
 
+def runtime_libraries(executable):
+    links = probe(["ldd", str(executable.resolve())]) if sys.platform == "linux" else ""
+    return linked_libraries(links)
+
+
+def verify_linkage(executable, build):
+    current = runtime_libraries(executable)
+    for name, entry in build["libraries"].items():
+        if entry["evidence"] == "bundled" and current[name]["evidence"] == UNKNOWN:
+            continue
+        require(current[name] == entry, "runtime library differs from the build record: "+name)
+
+
 def toolchain(executable, cc=None, fc=None, source=None):
     c, driver = compiler(cc)
     fort, _ = compiler(fc)
@@ -189,8 +203,7 @@ def toolchain(executable, cc=None, fc=None, source=None):
             spec = known(tokens[0], VERSION)
             if source and tokens[1:] == ["4", "8"]:
                 precision = "binary64"
-    links = probe(["ldd", str(executable.resolve())]) if sys.platform == "linux" else ""
-    libs = linked_libraries(links)
+    libs = runtime_libraries(executable)
     if source:
         header = optional_text(source / "openmx_common.h")
         match = re.search(r'Version_OpenMX\[\d+\]\s*=\s*"([0-9.]+)"', header)

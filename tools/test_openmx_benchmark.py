@@ -26,9 +26,13 @@ class BenchmarkTests(unittest.TestCase):
         self.destination = self.root / "study"
         self.source = self.root / "trial.dat"
         self.source.write_text(SAMPLE)
-        discovery = patch("openmx_environment.probe", return_value="")
-        discovery.start()
-        self.addCleanup(discovery.stop)
+        self.hardware = dict(suite.environment.topology()[0], cpu="AMD EPYC 7763 64-Core Processor")
+        for context in (patch("openmx_environment.probe", return_value=""),
+                        patch("openmx_environment.topology", return_value=(self.hardware, {})),
+                        patch("openmx_environment.compiler", return_value=(
+                            dict(family="Intel LLVM", version="2024.0", flags=["-O2"]), None))):
+            context.start()
+            self.addCleanup(context.stop)
         for name in ("base", "new"):
             exe = self.root / name
             exe.write_text(name)
@@ -207,6 +211,21 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different upstream evidence"):
             suite.load(target, self.destination)
         self.assertEqual(self.order, ["new"]*3)
+
+    def test_reuse_requires_a_known_cpu(self):
+        self.hardware["cpu"] = "unknown"
+        self.suite_run()
+        with self.assertRaisesRegex(ValueError, "known CPU"):
+            suite.Upstream(self.destination)
+
+    def test_reuse_checks_the_runtime_libraries(self):
+        self.suite_run()
+        self.order.clear()
+        libraries = suite.environment.linked_libraries("libmpi.so => libmpi.so")
+        with patch("openmx_environment.runtime_libraries", return_value=libraries):
+            with self.assertRaisesRegex(ValueError, "runtime library"):
+                self.suite_run("later", reuse_upstream=self.destination)
+        self.assertEqual(self.order, [])
 
     def test_saved_upstream_requires_matching_build_conditions(self):
         self.suite_run()

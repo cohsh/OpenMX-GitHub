@@ -13,7 +13,7 @@ import openmx_environment as environment
 import openmx_performance as performance
 import openmx_results as results
 from openmx_cli import actions, file_digest, json_main, require
-from openmx_schema import METHOD, SHA, check
+from openmx_schema import METHOD, SHA, UNKNOWN, check
 
 
 REUSE_METHOD = dict(METHOD, order="candidate-only", first="candidate")
@@ -92,6 +92,15 @@ class Upstream:
         require(self.lock["reference"] == "upstream" and not self.lock["profile"]
                 and report["status"] != "incomplete", "expected a complete direct upstream study")
         require(file_digest(manifest) == identity, "upstream manifest changed during replay")
+        for key in set(self.lock["environments"].values()):
+            context = catalog.load_environment(directory/"environments", key)
+            build = context["build"]
+            require(context["hardware"]["cpu"] != UNKNOWN and
+                    all(build[lang][field] != UNKNOWN for lang in ("c", "fortran")
+                        for field in ("family", "version", "flags")),
+                    "reuse requires a known CPU and recorded compiler versions and flags")
+            require(all(lib["version"] != UNKNOWN for lib in build["libraries"].values()
+                        if lib["evidence"] == "linked"), "reuse requires known linked library versions")
         self.origin = dict(date=self.lock["date"], manifest_sha256=identity)
         self.build = self.lock["builds"]["baseline"]
 
@@ -114,6 +123,8 @@ def run(args):
     saved = Upstream(source) if source is not None else None
     binaries = {side: getattr(args, side) for side in benchmark.SIDES if getattr(args, side) is not None}
     builds = {side: catalog.build(path) for side, path in binaries.items()}
+    for side, path in binaries.items():
+        environment.verify_linkage(path, builds[side]["toolchain"])
     toolchain = builds["candidate"]["toolchain"]
     if saved:
         builds["baseline"] = saved.build
