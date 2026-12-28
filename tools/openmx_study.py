@@ -13,7 +13,7 @@ from openmx_schema import UNKNOWN
 
 # The fixed standard suite remains the control. Add only affected pathways.
 FOCUS = (
-    (("divide_conquer_lno",), "v1", "large", "silicon-lno"),
+    (("divide_conquer_lno", "lno_solver", "lno.c"), "v1", "large", "silicon-lno"),
     (("divide_conquer.",), "v1", "large", "diamond-dc"),
     (("krylov",), "v1", "large", "diamond-krylov"),
     (("mixing", "pulay", "spin", "hubbard"), "v1", "large", "fe-bcc-16"),

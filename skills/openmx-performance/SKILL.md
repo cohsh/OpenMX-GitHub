@@ -56,7 +56,9 @@ adding or subtracting timings.
 1. If SCF counts differ, locate the first divergent iteration using
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
    from a change in cost per iteration.
-2. If diagonalization dominates, compare overlap and Hamiltonian solve
+2. For [DC-LNO](../../docs/benchmarks.md#local-dc-lno-solves), check
+   the rank count against the atom count and record explicit solver
+   choices. For band calculations, compare overlap and Hamiltonian solve
    counts, matrix assembly, basis transforms and eigenvector exchange.
    Check the cache budget against the actual k-point distribution.
 3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)

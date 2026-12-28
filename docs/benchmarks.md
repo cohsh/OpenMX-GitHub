@@ -28,6 +28,27 @@ python3 tools/openmx_suite.py plan standard
 python3 tools/openmx_suite.py plan standard --data openmx4.0/DFT_DATA19
 ```
 
+## Local DC-LNO solves
+
+Use `run_study large silicon --case silicon-lno --direct` with the
+[CPU workflow](#run-the-cpu-workflow) to compare the supplied eight-atom
+silicon input with upstream. The standard set does not exercise DC-LNO.
+
+For nonmagnetic and collinear calculations with fewer ranks than atoms,
+each rank owns complete local eigenproblems. With neither
+`scf.eigen.lib` nor `scf.dclno.threading` specified, this fork attempts
+a symmetric definite solve of `H X = S X E` using LAPACK DSYGVD.
+The solver rebuilds the projected overlap each iteration and retains
+the existing state window for the density calculation. It preserves
+the original matrices for the spectral reduction if the input checks,
+factorization, condition estimate or finite-result checks fail.
+
+Explicit solver choices retain the previous dispatch. Distributed
+eigenproblems and noncollinear calculations also retain their original
+solver paths. Compare the total time and SCF counts separately, since
+rounding differences can change the convergence history. The reported
+diagonalization interval includes additional DC-LNO work.
+
 ## Separate size, sampling and parallelism
 
 Use [v2](../benchmarks/v2.json) for controlled diamond series. It pins
