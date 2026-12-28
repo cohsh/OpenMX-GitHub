@@ -22,6 +22,23 @@ td { white-space: nowrap; }
 
 ## Benchmark results
 
+### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-bfdef7199305.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 4.620 | 4.639 | 0.996× | 488.04 | 488.35 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.79e-10 | 5.2e-11 | Pass, mixed timing |
+| Cdia | 25.367 | 21.803 | 1.163× | 624.91 | 622.33 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.625 | 18.062 | 1.253× | 944.55 | 945.39 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 2.1e-11 | 7e-12 | Pass |
+| BCC Fe | 23.272 | 17.308 | 1.345× | 894.73 | 897.47 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 1e-12 | Pass |
+
+</div>
+
 ### AMD EPYC 7763 64-Core Processor
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
@@ -55,25 +72,6 @@ td { white-space: nowrap; }
 | Cdia | 11.464 | 10.765 | 1.065× | 625.64 | 625.46 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 1.1e-11 | 9.7e-11 | Pass |
 | GaAs · SOC | 14.683 | 12.954 | 1.133× | 955.40 | 955.62 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.3e-11 | 5e-12 | Pass |
 | BCC Fe | 20.056 | 21.358 | 0.939× | 904.70 | 905.34 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 2e-12 | 1e-12 | Pass |
-
-</div>
-
-### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
-
-2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
-
-**Earlier development revision.** Current CPU sources unmeasured in this environment.
-
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [c796eca](https://github.com/cohsh/OpenMX-GitHub/commit/c796ecad271244c0241baedb8b61c97c5b9e9819) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-standard-717a4ba17946.json)
-
-<div tabindex="0" markdown="1">
-
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 4.649 | 4.712 | 0.987× | 489.60 | 490.27 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.6e-11 | 5e-12 | Pass, mixed timing |
-| Cdia | 25.415 | 21.931 | 1.159× | 623.95 | 624.18 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 22.917 | 18.091 | 1.267× | 943.00 | 942.31 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.7e-11 | 4e-12 | Pass |
-| BCC Fe | 23.286 | 17.291 | 1.347× | 894.72 | 894.10 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.95e-13 | 1e-12 | Pass |
 
 </div>
 

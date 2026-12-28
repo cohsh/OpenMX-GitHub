@@ -4,6 +4,28 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 ## Standard · Upstream 4.0.1
 
+### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-bfdef7199305.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 4.620 | 4.639 | 0.996× | 488.04 | 488.35 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.79e-10 | 5.2e-11 | Pass, mixed timing |
+| Cdia | 25.367 | 21.803 | 1.163× | 624.91 | 622.33 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.625 | 18.062 | 1.253× | 944.55 | 945.39 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 2.1e-11 | 7e-12 | Pass |
+| BCC Fe | 23.272 | 17.308 | 1.345× | 894.73 | 897.47 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 1e-12 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/14, 14/13, 13/14 | +0.06% | — | 0 | 0 | mixed order |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -0.41% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.09% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.31% | — | 0 | 0 | faster |
+
 ### AMD EPYC 7763 64-Core Processor
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
@@ -50,31 +72,55 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.07% | — | 0 | 0 | slower |
 
-### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+## Supplementary comparisons
+
+### Standard · Previous stable · 86ac6e2
+
+**Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz**
 
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
-**Earlier development revision.** Current CPU sources unmeasured in this environment.
+**standard v1** · Previous stable [e2fe630](https://github.com/cohsh/OpenMX-GitHub/commit/e2fe630d391a089c9780bfdce93aac4aa6cb0646) → Development [86ac6e2](https://github.com/cohsh/OpenMX-GitHub/commit/86ac6e298c5ca9e35097dfeaf0d5cbf5b7ab33d2) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-686f70079a4c.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [c796eca](https://github.com/cohsh/OpenMX-GitHub/commit/c796ecad271244c0241baedb8b61c97c5b9e9819) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-717a4ba17946.json)
-
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| System | Reference (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 4.649 | 4.712 | 0.987× | 489.60 | 490.27 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.6e-11 | 5e-12 | Pass, mixed timing |
-| Cdia | 25.415 | 21.931 | 1.159× | 623.95 | 624.18 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 22.917 | 18.091 | 1.267× | 943.00 | 942.31 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.7e-11 | 4e-12 | Pass |
-| BCC Fe | 23.286 | 17.291 | 1.347× | 894.72 | 894.10 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.95e-13 | 1e-12 | Pass |
+| Methane | 4.620 | 4.614 | 1.001× | 497.41 | 489.94 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 0 | 1e-12 | Pass, mixed timing |
+| Cdia | 25.381 | 21.741 | 1.167× | 621.95 | 626.00 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.479 | 18.045 | 1.246× | 947.31 | 951.89 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.2e-11 | 7e-12 | Pass |
+| BCC Fe | 22.931 | 17.249 | 1.329× | 896.20 | 895.32 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 0 | Pass |
 
 1 warm-up and 3 measured pairs.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Methane | 1 × 4 | 13/14, 14/13, 14/13 | +0.14% | — | 0 | 0 | mixed order |
-| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | +0.04% | 0 | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -0.07% | — | 0 | 0 | faster |
-| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.07% | — | 0 | 0 | faster |
+| Methane | 1 × 4 | 14/13, 14/13, 13/13 | -1.50% | — | 0 | 0 | mixed order |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | +0.65% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.48% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.10% | — | 0 | 0 | faster |
 
-## Supplementary comparisons
+### Standard · Previous stable · fde0d90
+
+**Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz**
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**standard v1** · Previous stable [e2fe630](https://github.com/cohsh/OpenMX-GitHub/commit/e2fe630d391a089c9780bfdce93aac4aa6cb0646) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-8fa03390abee.json)
+
+| System | Reference (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 4.727 | 4.647 | 1.017× | 488.20 | 488.43 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 0 | 0 | Pass |
+| Cdia | 25.372 | 21.745 | 1.167× | 623.93 | 623.70 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.458 | 18.037 | 1.245× | 947.11 | 947.36 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 3.01e-12 | 4e-12 | Pass |
+| BCC Fe | 23.091 | 17.386 | 1.328× | 896.70 | 895.62 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 2e-12 | 0 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/14, 13/14, 14/13 | +0.05% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -0.04% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.03% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.12% | — | 0 | 0 | faster |
 
 ### Standard · Before change · b12529e
 
@@ -124,8 +170,6 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 This study used a 15³ diamond grid and no discarded warm-up. See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, slower kernels, eight-rank replay, finite differences and an out-of-tolerance GaAs run. The fixed standard suite uses a different diamond grid.
 
-**Previous stable.** No standard comparison is available for this reference.
-
 ## Parallel performance
 
 Strong scaling requires the same executable, workload and hardware. Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) from whole-run scaling.
@@ -141,9 +185,13 @@ Use the [fixed suite protocol](docs/benchmarks.md), the [versioned catalog](benc
 The [earlier comparison with unmodified 4.0.1](docs/cpu-comparison.md) and [band measurements](docs/band-performance.md) predate the fixed suites.
 
 - [2026-12-28 · standard · v1 · diagnostic counters · f9e1aff → b12529e](benchmarks/history/2026-12-28-standard-f86404051be2.json)
+- [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → fde0d90](benchmarks/history/2026-12-28-standard-bfdef7199305.json)
+- [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → 56864d2](benchmarks/history/2026-12-28-standard-abe0a0b74912.json)
 - [2026-12-28 · standard · v1 · ordinary timing · f9e1aff → b12529e](benchmarks/history/2026-12-28-standard-9bf183cda847.json)
+- [2026-12-28 · standard · v1 · ordinary timing · e2fe630 → fde0d90](benchmarks/history/2026-12-28-standard-8fa03390abee.json)
 - [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → 2f22374](benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 - [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → c796eca](benchmarks/history/2026-12-28-standard-717a4ba17946.json)
+- [2026-12-28 · standard · v1 · ordinary timing · e2fe630 → 86ac6e2](benchmarks/history/2026-12-28-standard-686f70079a4c.json)
 - [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → b12529e](benchmarks/history/2026-12-28-standard-06bf97dc9b28.json)
 - [2026-12-27 · projectors · pilot · ordinary timing · f7f259b → b12529e](benchmarks/history/2026-12-27-projectors-f40d517e61f5.json)
 - [2026-12-27 · projectors · pilot · diagnostic counters · f7f259b → b12529e](benchmarks/history/2026-12-27-projectors-c544f9aa0f7c.json)
