@@ -1930,44 +1930,29 @@ void Input_std(char *file)
   i_vec[0]=1;      i_vec[1]=2;     i_vec[2]=3;    
   input_string2int("CWF.Guiding.Orbitals", &CWF_Guiding_Orbital, 3, s_vec,i_vec);
 
-  if (CWF_Calc==1){
-
-    if ( (fp=input_find("<CWF.Guiding.AOs")) != NULL ) {    
-
-      /* initialize the seed orbitals */ 
-      for (i=0; i<SpeciesNum; i++){
-	for (l=0; l<=Spe_MaxL_Basis[i]; l++){
-	  for (mul=0; mul<Spe_Num_Basis[i][l]; mul++){
-	    CWF_Guiding_AO[i][l][mul] = 0 ;
-	  }
-	}
-      }
-
-      for (i=0; i<SpeciesNum; i++){
-	fscanf(fp,"%s",Species);
-        j = Species2int(Species);
-        CWF_Num_predefined[j] = 0; 
-
-	for (l=0; l<=Spe_MaxL_Basis[j]; l++){
-	  for (mul=0; mul<Spe_Num_Basis[j][l]; mul++){
-	    fscanf(fp,"%s %d", buf, &CWF_Guiding_AO[j][l][mul]);
-
-            CWF_Num_predefined[j] += (2*l+1)*CWF_Guiding_AO[j][l][mul];
-	  }
-	}
-
-        //printf("i=%2d CWF_Num_predefined[j]=%2d\n",j,CWF_Num_predefined[j]);
-
-      }
-
-      if (! input_last("CWF.Guiding.AOs>") ) {
-	/* format error */
-	printf("Format error for CWF.Guiding.AOs\n");
-        MPI_Finalize();
-        exit(0);
-	po++;
+  if (CWF_Calc && (CWF_Guiding_Orbital==1 || CWF_Guiding_Orbital==2)){
+    fp = input_find("<CWF.Guiding.AOs");
+    if (!fp) input_control_error("Missing CWF.Guiding.AOs.");
+    for (i=0; i<SpeciesNum; i++) CWF_Num_predefined[i] = -1;
+    for (i=0; i<SpeciesNum; i++){
+      if (fscanf(fp,"%499s",Species)!=1)
+        input_control_error("Expected one CWF.Guiding.AOs row per species.");
+      j = Species2int(Species);
+      if (CWF_Num_predefined[j]!=-1)
+        input_control_error("Repeated species in CWF.Guiding.AOs.");
+      CWF_Num_predefined[j] = 0;
+      for (l=0; l<=Spe_MaxL_Basis[j]; l++){
+        for (mul=0; mul<Spe_Num_Basis[j][l]; mul++){
+          int flag;
+          if (fscanf(fp,"%*s %d",&flag)!=1 || (flag!=0 && flag!=1))
+            input_control_error("CWF.Guiding.AOs flags must be zero or one.");
+          CWF_Guiding_AO[j][l][mul] = flag;
+          if (flag) CWF_Num_predefined[j] += 2*l+1;
+        }
       }
     }
+    if (!input_last("CWF.Guiding.AOs>"))
+      input_control_error("Invalid end of CWF.Guiding.AOs.");
   }
 
   /* As a given set of orbitals, 'molecular orbitals' are used, which are calculated 
@@ -2204,6 +2189,7 @@ void Input_std(char *file)
     if (CWF_Guiding_Orbital==1 || CWF_Guiding_Orbital==2){
       for (i=1; i<=atomnum; i++)
         TNum_CWFs += components*CWF_Num_predefined[WhatSpecies[i]];
+      if (!TNum_CWFs) input_control_error("CWF.Guiding.AOs must select at least one orbital.");
     }
     else if (CWF_Guiding_Orbital==3){
       for (i=0; i<Num_CWF_Grouped_Atoms; i++){
