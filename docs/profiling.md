@@ -190,9 +190,25 @@ reports five counters **inside** `Force_VNA`. `Force_VNA_Prepare` includes
 projector weights, `Force_VNA_Remote` includes communication and work
 on received endpoints, and `Force_VNA_Local` covers local endpoints.
 `Force_VNA_Exchange` gathers the blocks for each projector center and
-`Force_VNA_Center` accumulates its neighbor pairs. The stress tensor
-uses the same endpoint implementation but has its own stage. For a
-change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
+`Force_VNA_Center` accumulates its neighbor pairs.
+
+When [DFT](../openmx4.0/source/DFT.c) requests both forces and stress
+with neutral projectors enabled, the nonmagnetic and collinear paths
+with uncontracted orbitals accumulate the neutral stress contribution
+inside the local and remote force counters. A shorter `Stress` interval
+alone can therefore reflect a shift in accounting. Compare total wall
+time and the sum of `Force` and `Stress` on each rank. Exclude nested
+counters from this sum. Standalone stress calls still compute the term
+independently.
+
+With more threads than local atoms, the neutral endpoint loop splits
+each atom's neighbors into contiguous ranges. Partial forces are added
+in range order. Changing the team size can change rounding. The
+[orbital kernels](../openmx4.0/source/force_vna.c) use runtime AVX2
+selection on x86-64 with glibc and compiler support for `target_clones`.
+Other builds use the portable implementation.
+
+For a change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
 before interpreting a timing difference. If independent SCF histories
 differ, [replay both force routines](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
 on the same electronic state. Keep the original comparison in the report.

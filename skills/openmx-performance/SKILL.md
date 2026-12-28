@@ -63,7 +63,9 @@ adding or subtracting timings.
    Check the cache budget against the actual k-point distribution.
 3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)
    on individual ranks. Separate endpoint work from projector-center
-   work. Count nested timers once and check for waiting on idle ranks.
+   work. When stress is requested, compare the combined force and
+   stress time on each rank because the two stages can share work.
+   Count nested timers once and check for waiting on idle ranks.
 4. If elapsed time varies with unchanged solver work, compare grid
    output, startup, placement and storage behavior. A reversal of the
    faster build between pairs warrants further measurements. See

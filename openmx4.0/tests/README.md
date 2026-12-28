@@ -102,7 +102,12 @@ the same SCF solve and compares every component on the owning rank.
 It restores the projector derivatives that the first call weights
 in place. The program alternates call order across cases in a process.
 This separates errors in the force evaluation from differences already
-present in the electronic state.
+present in the electronic state. With stress enabled, the candidate
+can also accumulate the neutral stress tensor during the force call.
+Replay compares forces only. Check the tensor in a separate calculation
+using the [derivative tests](#force-and-stress-checks). A reference that
+shares projector routines with the candidate cannot independently
+validate those routines.
 
 Use a separate clean source tree at `f7f259b` for the reference, a
 linker supporting GNU `--wrap` and a matching CPU build without

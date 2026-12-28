@@ -1,6 +1,6 @@
 # CPU force measurements
 
-These tests compare two revisions of this unofficial fork. The reference
+The initial tests compare two revisions of this unofficial fork. The reference
 is [f7f259b](https://github.com/cohsh/OpenMX-GitHub/commit/f7f259bf074c698583fe8c181007013fdcc5bd6f).
 The candidate is [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248).
 Both include the earlier grid and band changes. A comparison with the
@@ -117,3 +117,21 @@ The two central differences agreed within 1.7 × 10⁻¹⁰ Ha/Bohr. The
 includes the reverse contribution of scalar nonlocal projectors when
 the spinor density is used. The residual at this grid and displacement
 is a diagnostic for this particular input.
+
+## Neutral projector derivatives
+
+On 28 December 2026, the [combined force and stress path](profiling.md#diagnose-force-calculations)
+was checked in [6b4bfab](https://github.com/cohsh/OpenMX-GitHub/commit/6b4bfab6acd083a393691df08aedaa93c124d32a)
+against [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0)
+of this fork. Run the [H₂ derivative checks](../openmx4.0/tests/README.md#force-and-stress-checks)
+with one MPI rank and four threads. Each calculation took 17 SCF iterations.
+The table gives maximum absolute component differences.
+
+| Observable | Calculations per build | Analytic, between builds | Central difference, between builds | Analytic vs. central difference, candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Force on atom 1 (Ha/Bohr) | 7 | 0 | 7.90 × 10⁻¹¹ | 4.65 × 10⁻⁵ |
+| Energy derivative with respect to strain (Ha) | 19 | 0 | 1.52 × 10⁻¹⁰ | 2.13 × 10⁻⁴ |
+
+Both comparisons passed the regression limits between builds. The last
+column describes the residual at the specified grid and step size. No
+absolute accuracy threshold was imposed on that column.
