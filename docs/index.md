@@ -33,48 +33,55 @@ td { white-space: nowrap; }
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
 <line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
 <line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
-<line x1="99.96" y1="272.00" x2="99.96" y2="276.00" stroke="black" />
-<line x1="62.00" y1="238.04" x2="66.00" y2="238.04" stroke="black" />
-<text x="99.96" y="293.00" text-anchor="middle">5</text>
-<text x="57.00" y="243.04" text-anchor="end">5</text>
-<line x1="151.33" y1="272.00" x2="151.33" y2="276.00" stroke="black" />
-<line x1="62.00" y1="186.67" x2="66.00" y2="186.67" stroke="black" />
-<text x="151.33" y="293.00" text-anchor="middle">10</text>
-<text x="57.00" y="191.67" text-anchor="end">10</text>
-<line x1="202.71" y1="272.00" x2="202.71" y2="276.00" stroke="black" />
-<line x1="62.00" y1="135.29" x2="66.00" y2="135.29" stroke="black" />
-<text x="202.71" y="293.00" text-anchor="middle">20</text>
-<text x="57.00" y="140.29" text-anchor="end">20</text>
-<line x1="270.62" y1="272.00" x2="270.62" y2="276.00" stroke="black" />
-<line x1="62.00" y1="67.38" x2="66.00" y2="67.38" stroke="black" />
-<text x="270.62" y="293.00" text-anchor="middle">50</text>
-<text x="57.00" y="72.38" text-anchor="end">50</text>
-<line x1="322.00" y1="272.00" x2="322.00" y2="276.00" stroke="black" />
-<line x1="62.00" y1="16.00" x2="66.00" y2="16.00" stroke="black" />
-<text x="322.00" y="293.00" text-anchor="middle">100</text>
-<text x="57.00" y="21.00" text-anchor="end">100</text>
+<line x1="91.47" y1="272.00" x2="91.47" y2="276.00" stroke="black" />
+<line x1="62.00" y1="246.53" x2="66.00" y2="246.53" stroke="black" />
+<text x="91.47" y="293.00" text-anchor="middle">5</text>
+<text x="57.00" y="251.53" text-anchor="end">5</text>
+<line x1="130.00" y1="272.00" x2="130.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="208.00" x2="66.00" y2="208.00" stroke="black" />
+<text x="130.00" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="213.00" text-anchor="end">10</text>
+<line x1="168.53" y1="272.00" x2="168.53" y2="276.00" stroke="black" />
+<line x1="62.00" y1="169.47" x2="66.00" y2="169.47" stroke="black" />
+<text x="168.53" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="174.47" text-anchor="end">20</text>
+<line x1="219.47" y1="272.00" x2="219.47" y2="276.00" stroke="black" />
+<line x1="62.00" y1="118.53" x2="66.00" y2="118.53" stroke="black" />
+<text x="219.47" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="123.53" text-anchor="end">50</text>
+<line x1="258.00" y1="272.00" x2="258.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="80.00" x2="66.00" y2="80.00" stroke="black" />
+<text x="258.00" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="85.00" text-anchor="end">100</text>
+<line x1="296.53" y1="272.00" x2="296.53" y2="276.00" stroke="black" />
+<line x1="62.00" y1="41.47" x2="66.00" y2="41.47" stroke="black" />
+<text x="296.53" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="46.47" text-anchor="end">200</text>
 <line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
-<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="104.53" y1="272.00" x2="322.00" y2="54.53" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="155.47" y1="272.00" x2="322.00" y2="105.47" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="194.00" y1="272.00" x2="322.00" y2="144.00" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="220.16" y1="129.16" x2="366.00" y2="96.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="220.16" cy="129.16" r="3.5" />
-<text x="373.00" y="101.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 1.165×</text>
-<line x1="211.96" y1="142.92" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="211.96" cy="142.92" r="3.5" />
-<text x="373.00" y="133.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.256×</text>
-<line x1="213.99" y1="146.24" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="213.99" cy="146.24" r="3.5" />
-<text x="373.00" y="165.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 1.350×</text>
-<line x1="93.75" y1="244.43" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="93.75" cy="244.43" r="3.5" />
-<text x="373.00" y="197.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.002×</text>
+<line x1="308.26" y1="90.88" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="308.26" cy="90.88" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 3.003×</text>
+<line x1="181.62" y1="164.87" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="181.62" cy="164.87" r="3.5" />
+<text x="373.00" y="117.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 1.165×</text>
+<line x1="175.47" y1="175.19" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="175.47" cy="175.19" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.256×</text>
+<line x1="176.99" y1="177.68" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="176.99" cy="177.68" r="3.5" />
+<text x="373.00" y="181.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 1.350×</text>
+<line x1="86.81" y1="251.32" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="86.81" cy="251.32" r="3.5" />
+<text x="373.00" y="213.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.002×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
-<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
-<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
-<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+<text x="327.00" y="59.53" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="110.47" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="149.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
 </svg>
 {:/nomarkdown}
 
@@ -95,80 +102,13 @@ td { white-space: nowrap; }
 
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
-**Previous revision.** Current sources unmeasured for this study.
-
-<div tabindex="0" markdown="1">
-
-{::nomarkdown}
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
-<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
-<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
-<line x1="66.00" y1="272.00" x2="66.00" y2="276.00" stroke="black" />
-<line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
-<text x="66.00" y="293.00" text-anchor="middle">10</text>
-<text x="57.00" y="277.00" text-anchor="end">10</text>
-<line x1="117.38" y1="272.00" x2="117.38" y2="276.00" stroke="black" />
-<line x1="62.00" y1="220.62" x2="66.00" y2="220.62" stroke="black" />
-<text x="117.38" y="293.00" text-anchor="middle">20</text>
-<text x="57.00" y="225.62" text-anchor="end">20</text>
-<line x1="185.29" y1="272.00" x2="185.29" y2="276.00" stroke="black" />
-<line x1="62.00" y1="152.71" x2="66.00" y2="152.71" stroke="black" />
-<text x="185.29" y="293.00" text-anchor="middle">50</text>
-<text x="57.00" y="157.71" text-anchor="end">50</text>
-<line x1="236.67" y1="272.00" x2="236.67" y2="276.00" stroke="black" />
-<line x1="62.00" y1="101.33" x2="66.00" y2="101.33" stroke="black" />
-<text x="236.67" y="293.00" text-anchor="middle">100</text>
-<text x="57.00" y="106.33" text-anchor="end">100</text>
-<line x1="288.04" y1="272.00" x2="288.04" y2="276.00" stroke="black" />
-<line x1="62.00" y1="49.96" x2="66.00" y2="49.96" stroke="black" />
-<text x="288.04" y="293.00" text-anchor="middle">200</text>
-<text x="57.00" y="54.96" text-anchor="end">200</text>
-<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
-<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
-<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="303.56" y1="35.30" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="303.56" cy="35.30" r="3.5" />
-<text x="373.00" y="117.00" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 1.012×</text>
-<line x1="188.41" y1="162.54" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="188.41" cy="162.54" r="3.5" />
-<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 1 · 1.191×</text>
-<line x1="126.90" y1="228.34" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="126.90" cy="228.34" r="3.5" />
-<text x="373.00" y="181.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.262×</text>
-<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
-<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
-<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
-<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
-</svg>
-{:/nomarkdown}
-
-</div>
-
-**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [86ac6e2](https://github.com/cohsh/OpenMX-GitHub/commit/86ac6e298c5ca9e35097dfeaf0d5cbf5b7ab33d2) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-1df5e6961eea.json)
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [c869f0f](https://github.com/cohsh/OpenMX-GitHub/commit/c869f0fa05287d07d427de1c86b65f164c390028) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-c53cd0c9779e.json)
 
 <div tabindex="0" markdown="1">
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Si · DC-LNO | 246.568 | 243.742 | 1.012× | 1342.52 | 1341.03 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 2.44e-08 | 5.39e-09 | Pass |
-
-</div>
-
-2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
-
-**Previous revision.** Current sources unmeasured for this study.
-
-**scaling v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [86ac6e2](https://github.com/cohsh/OpenMX-GitHub/commit/86ac6e298c5ca9e35097dfeaf0d5cbf5b7ab33d2) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-scaling-42724252f8ed.json)
-
-<div tabindex="0" markdown="1">
-
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks | Dev. efficiency |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| GaAs · SOC | 52.147 | 43.786 | 1.191× | 429.94 | 427.88 | 2 | 26 | 1 | 1 | 3×3×3 | 24×24×24 | 0 | 0 | Pass | — |
-| GaAs · SOC | 22.741 | 18.022 | 1.262× | 949.67 | 945.56 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 8.98e-12 | 5e-12 | Pass | 60.7% |
+| Si · DC-LNO | 246.965 | 82.228 | 3.003× | 1342.62 | 1334.38 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.62e-08 | 2.66e-09 | Pass |
 
 </div>
 
@@ -277,6 +217,68 @@ td { white-space: nowrap; }
 | Diamond · 16 · 2×2×2 | 12.155 | 11.256 | 1.080× | 1006.60 | 1005.29 | 16 | 64 | 1 | 8 | 2×2×2 | 48×24×24 | 0 | 1e-12 | Pass |
 | Diamond · 32 · 2×2×2 | 24.183 | 21.681 | 1.115× | 1209.18 | 1208.18 | 32 | 128 | 1 | 8 | 2×2×2 | 48×48×24 | 0 | 1e-12 | Pass |
 | Diamond · 64 · 2×2×2 | 59.353 | 46.315 | 1.282× | 1612.37 | 1614.15 | 64 | 256 | 1 | 8 | 2×2×2 | 48×48×48 | 1.02e-12 | 1e-12 | Pass |
+
+</div>
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**Previous revision.** Current sources unmeasured for this study.
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="66.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
+<text x="66.00" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="277.00" text-anchor="end">10</text>
+<line x1="117.38" y1="272.00" x2="117.38" y2="276.00" stroke="black" />
+<line x1="62.00" y1="220.62" x2="66.00" y2="220.62" stroke="black" />
+<text x="117.38" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="225.62" text-anchor="end">20</text>
+<line x1="185.29" y1="272.00" x2="185.29" y2="276.00" stroke="black" />
+<line x1="62.00" y1="152.71" x2="66.00" y2="152.71" stroke="black" />
+<text x="185.29" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="157.71" text-anchor="end">50</text>
+<line x1="236.67" y1="272.00" x2="236.67" y2="276.00" stroke="black" />
+<line x1="62.00" y1="101.33" x2="66.00" y2="101.33" stroke="black" />
+<text x="236.67" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="106.33" text-anchor="end">100</text>
+<line x1="288.04" y1="272.00" x2="288.04" y2="276.00" stroke="black" />
+<line x1="62.00" y1="49.96" x2="66.00" y2="49.96" stroke="black" />
+<text x="288.04" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="54.96" text-anchor="end">200</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="188.41" y1="162.54" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="188.41" cy="162.54" r="3.5" />
+<text x="373.00" y="133.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 1 · 1.191×</text>
+<line x1="126.90" y1="228.34" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="126.90" cy="228.34" r="3.5" />
+<text x="373.00" y="165.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.262×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**scaling v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [86ac6e2](https://github.com/cohsh/OpenMX-GitHub/commit/86ac6e298c5ca9e35097dfeaf0d5cbf5b7ab33d2) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-scaling-42724252f8ed.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks | Dev. efficiency |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| GaAs · SOC | 52.147 | 43.786 | 1.191× | 429.94 | 427.88 | 2 | 26 | 1 | 1 | 3×3×3 | 24×24×24 | 0 | 0 | Pass | — |
+| GaAs · SOC | 22.741 | 18.022 | 1.262× | 949.67 | 945.56 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 8.98e-12 | 5e-12 | Pass | 60.7% |
 
 </div>
 
@@ -492,6 +494,7 @@ Speedup compares builds at the same layout. Development efficiency compares the 
 
 ## Key changes from upstream
 
+- **DC-LNO.** Solve eligible [local eigenproblems](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#local-dc-lno-solves) directly with LAPACK and retain the spectral method for poorly conditioned overlaps. The [eight-atom silicon test](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-c53cd0c9779e.json) ran 3.00× faster than OpenMX 4.0.1 on one MPI rank with eight threads, using 18 SCF iterations versus 17 upstream.
 - **Band calculations.** Reuse eigenvectors during occupation searches and cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
 - **Forces and stress.** Share projector exchange and parallelize independent orbital columns. The [force measurements](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/force-performance.md) document the dependence on the input and parallel layout.
 - **Memory.** Read local density blocks in place and remove two FFT work arrays, saving [4 MiB of workspace for a 64³ grid on one rank](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/cpu-comparison.md#elapsed-time-and-memory).

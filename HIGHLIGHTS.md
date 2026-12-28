@@ -3,6 +3,7 @@
 This unofficial fork builds on [OpenMX](https://www.openmx-square.org/)
 with [patch 4.0.1](docs/openmx4.md). The following changes are specific to this fork.
 
+- **DC-LNO.** Solve eligible [local eigenproblems](docs/benchmarks.md#local-dc-lno-solves) directly with LAPACK and retain the spectral method for poorly conditioned overlaps. The [eight-atom silicon test](benchmarks/history/2026-12-28-large-c53cd0c9779e.json) ran 3.00× faster than OpenMX 4.0.1 on one MPI rank with eight threads, using 18 SCF iterations versus 17 upstream.
 - **Band calculations.** Reuse eigenvectors during occupation searches and cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
 - **Forces and stress.** Share projector exchange and parallelize independent orbital columns. The [force measurements](docs/force-performance.md) document the dependence on the input and parallel layout.
 - **Memory.** Read local density blocks in place and remove two FFT work arrays, saving [4 MiB of workspace for a 64³ grid on one rank](docs/cpu-comparison.md#elapsed-time-and-memory).
