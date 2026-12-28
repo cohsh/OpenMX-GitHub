@@ -16,6 +16,7 @@
 #include <string.h>
 #include <complex.h>
 #include "openmx_common.h"
+#include "basis_size.h"
 #include "Inputtools.h"
 #include "mpi.h"
 
@@ -1756,7 +1757,7 @@ double V_Hart_atom(int spe, double R)
 void Set_BasisPara()
 {
 
-  int spe,num,L,L0,i,j,l;
+  int spe,L,L0,i,j,l;
   int Mul0,M0,al,p;
   int ***tmp_index;
 
@@ -1796,26 +1797,12 @@ void Set_BasisPara()
 
     /****************************************************
              Total number of bases of the element
-                  before the contraction
+                  before and after contraction
     ****************************************************/
 
-    num = 0;
-    for (L=0; L<=Spe_MaxL_Basis[spe]; L++){
-      num += Spe_Num_Basis[spe][L]*(2*L + 1);
-    }
-    Spe_Total_NO[spe] = num;
-    if (List_YOUSO[7]<=num) List_YOUSO[7] = num;
-
-    /****************************************************
-             Total number of bases of the element
-                  after the contraction
-    ****************************************************/
-
-    num = 0;
-    for (L=0; L<=Spe_MaxL_Basis[spe]; L++){
-      num += Spe_Num_CBasis[spe][L]*(2*L + 1);
-    }
-    Spe_Total_CNO[spe] = num;
+    Spe_Total_NO[spe] = Basis_Size(spe, 0);
+    Spe_Total_CNO[spe] = Basis_Size(spe, 1);
+    if (List_YOUSO[7]<Spe_Total_NO[spe]) List_YOUSO[7] = Spe_Total_NO[spe];
 
     /****************************************************
         allocation of arrays: 

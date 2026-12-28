@@ -259,6 +259,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Calc_optical.o Band_DFT_NonCol_Optical.o Cluster_DFT_Col_Optical.o \
     Band_DFT_Col_Optical_ScaLAPACK.o Cluster_DFT_Col_Optical_ScaLAPACK.o Set_Allocate_Atom2CPU.o \
     TRAN_Channel_Output.o: openmx_common.h
+Input_std.o SetPara_DFT.o: basis_size.h
 Input_std.o MD_pac.o: md_schedule.h
 MD_pac.o Stress_test.o: md_cell.h
 Input_std.o Make_InputFile_with_FinalCoord.o iterout.o: md_velocity.h

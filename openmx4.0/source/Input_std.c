@@ -5,6 +5,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "openmx_common.h"
+#include "basis_size.h"
 #include "md_velocity.h"
 #include "Inputtools.h"
 #include "md_schedule.h"
@@ -43,7 +44,7 @@ void Get_Euler_Rotation_Angle(
 
 
 
-static void md_control_error(const char *message)
+static void input_control_error(const char *message)
 {
   int rank;
   MPI_Comm_rank(mpi_comm_level1, &rank);
@@ -647,11 +648,11 @@ void Input_std(char *file)
                                 npt && !scale ? MD_IterNumber : 0,
                                 scale ? IntScale : NULL, scale ? RatScale : NULL);
       if (!TempNum || !input_last("MD.TempControl>"))
-        md_control_error("Invalid or incomplete MD.TempControl schedule.");
+        input_control_error("Invalid or incomplete MD.TempControl schedule.");
       for (i=1; i<=TempNum; i++){
-        if (TempPara[i][2]<0.0) md_control_error("Negative temperature in MD.TempControl.");
+        if (TempPara[i][2]<0.0) input_control_error("Negative temperature in MD.TempControl.");
         if (scale && (RatScale[i]<0.0 || RatScale[i]>1.0))
-          md_control_error("Velocity scaling requires a fraction between zero and one.");
+          input_control_error("Velocity scaling requires a fraction between zero and one.");
       }
       if (scale){
         for (i=0; i<=TempNum; i++){
@@ -667,7 +668,7 @@ void Input_std(char *file)
                              MD_IterNumber, NULL, NULL);
     if (!PreNum || !input_last("MD.CellPressureControl>")
         || MD_Current_Iter<0 || MD_Current_Iter>=MD_IterNumber){
-      md_control_error("Check MD.CellPressureControl coverage from MD.Current.Iter + 1 through MD.maxIter.");
+      input_control_error("Check MD.CellPressureControl coverage from MD.Current.Iter + 1 through MD.maxIter.");
     }
     for (i=0; i<=PreNum; i++) PrePara[i][2] = PrePara[i][2]*0.3398827*0.0001;  /* GPa to Ha/Bohr^3 */
   }
@@ -680,9 +681,9 @@ void Input_std(char *file)
   PresW = PresW*(unified_atomic_mass_unit/electron_mass);   
   input_double("MD.TempTolerance", &TempTol,(double)100.0);
   if (npt && (!isfinite(PresW) || PresW<0.0))
-    md_control_error("NPT.Mass.Barostat must be finite and nonnegative.");
+    input_control_error("NPT.Mass.Barostat must be finite and nonnegative.");
   if ((MD_switch==9 || (npt && !scale)) && (!isfinite(TempQ) || TempQ<=0.0))
-    md_control_error("NH.Mass.HeatBath must be finite and positive.");
+    input_control_error("NH.Mass.HeatBath must be finite and positive.");
   i=0;
   s_vec[i]="none"; i_vec[i]=i;  i++;  // 0
   s_vec[i]="cubic"; i_vec[i]=i;  i++; // 1
@@ -695,7 +696,7 @@ void Input_std(char *file)
     for (i=1; i<=3; i++){
       for (j=1; j<=3; j++){
         if (fscanf(fp,"%lf",&NPT_WV_F0[i][j])!=1 || !isfinite(NPT_WV_F0[i][j]))
-          md_control_error("Invalid NPT.WV.F0 entry.");
+          input_control_error("Invalid NPT.WV.F0 entry.");
       }
     }
     if ( ! input_last("NPT.WV.F0>") ) {
@@ -706,7 +707,7 @@ void Input_std(char *file)
   }
 
   else if ((MD_switch==28 || MD_switch==30) && MD_Current_Iter>0)
-    md_control_error("A Wentzcovitch restart requires the initial NPT.WV.F0 metric.");
+    input_control_error("A Wentzcovitch restart requires the initial NPT.WV.F0 metric.");
 
   /* LNO_flag */
 
@@ -1969,134 +1970,50 @@ void Input_std(char *file)
 
   if ( CWF_Calc==1 && CWF_Guiding_Orbital==3 ){
 
-    /* read data */
-
-    int *tmp_array;   
-    tmp_array = (int*)malloc(sizeof(int)*(atomnum+1)); 
-    
-    if ( (fp=input_find("<CWF.MO.Grouped.Atoms")) != NULL) {
-
-      for (i=1; i<=atomnum; i++){  
-
-	fscanf(fp,"%d %d",&j,&tmp_array[i]);
-
-        if (i!=j){
-          if (myid==Host_ID){
-  	    printf("Format error for CWF.MO.Grouped.Atoms: atom %d\n",i);
-	  }
-	  po++;
-	}
-    
-        if (tmp_array[i]<0){
-          if (myid==Host_ID){
-  	    printf("Format error for CWF.MO.Grouped.Atoms: values cannot be negative. %d\n",i);
-	  }
-	  po++;
-	} 
-      }  
-
-      if ( ! input_last("CWF.MO.Grouped.Atoms>") ) {
-	/* format error */
-        if (myid==Host_ID){
-  	  printf("Format error for CWF.MO.Grouped.Atoms\n");
-	}
-	po++;
-      }
-
-    } /* end of if (fp=input_find("<CWF.MO.Grouped.Atoms")) */
-
-    /* check the data */
-
-    int *tmp_flag;
-    tmp_flag = (int*)malloc(sizeof(int)*(atomnum+1)); 
-
-    for (i=0; i<atomnum; i++){ tmp_flag[i] = 0; } 
-
-    for (i=1; i<=atomnum; i++){  
-      k = tmp_array[i] - 1;
-      tmp_flag[k]++;
-    }    
-
-    Num_CWF_Grouped_Atoms = 0; 
-    for (i=0; i<atomnum; i++){  
-      if (0<tmp_flag[i]) Num_CWF_Grouped_Atoms++;
+    /* Validate the complete group map before using any group as an index. */
+    int *group = malloc(sizeof(*group)*(atomnum+1));
+    int *count = calloc(atomnum, sizeof(*count));
+    if (!group || !count) input_control_error("Cannot allocate CWF atom groups.");
+    fp = input_find("<CWF.MO.Grouped.Atoms");
+    if (!fp) input_control_error("Missing CWF.MO.Grouped.Atoms.");
+    Num_CWF_Grouped_Atoms = 0;
+    for (i=1; i<=atomnum; i++){
+      if (fscanf(fp,"%d %d",&j,&k)!=2 || j!=i || k<1 || k>atomnum)
+        input_control_error("Invalid atom or group in CWF.MO.Grouped.Atoms.");
+      if (Num_CWF_Grouped_Atoms<k) Num_CWF_Grouped_Atoms = k;
+      group[i] = k-1;
+      count[k-1]++;
     }
+    if (!input_last("CWF.MO.Grouped.Atoms>"))
+      input_control_error("Invalid end of CWF.MO.Grouped.Atoms.");
 
-    CWF_Grouped_Atoms_EachNum = (int*)malloc(sizeof(int)*Num_CWF_Grouped_Atoms);
+    for (i=0; i<Num_CWF_Grouped_Atoms; i++)
+      if (!count[i]) input_control_error("CWF group numbers must be consecutive from 1.");
+
+    CWF_Grouped_Atoms_EachNum = count;
+    CWF_Grouped_Atoms = malloc(sizeof(*CWF_Grouped_Atoms)*Num_CWF_Grouped_Atoms);
+    Num_CWF_MOs_Group = malloc(sizeof(*Num_CWF_MOs_Group)*Num_CWF_Grouped_Atoms);
+    if (!CWF_Grouped_Atoms || !Num_CWF_MOs_Group)
+      input_control_error("Cannot allocate CWF group selections.");
+
+    fp = input_find("<CWF.MO.Selection");
+    if (!fp) input_control_error("Missing CWF.MO.Selection.");
     for (i=0; i<Num_CWF_Grouped_Atoms; i++){
-      CWF_Grouped_Atoms_EachNum[i] = tmp_flag[i];
+      if (fscanf(fp,"%d %d",&j,&k)!=2 || j!=i+1 || k<0)
+        input_control_error("Invalid group or orbital count in CWF.MO.Selection.");
+      Num_CWF_MOs_Group[i] = k;
+      CWF_Grouped_Atoms[i] = malloc(sizeof(int)*count[i]);
+      if (!CWF_Grouped_Atoms[i]) input_control_error("Cannot allocate CWF group members.");
+      count[i] = 0;
     }
+    if (!input_last("CWF.MO.Selection>"))
+      input_control_error("Invalid end of CWF.MO.Selection.");
 
-    CWF_Grouped_Atoms = (int**)malloc(sizeof(int*)*Num_CWF_Grouped_Atoms);
-    for (i=0; i<Num_CWF_Grouped_Atoms; i++){
-      CWF_Grouped_Atoms[i] = (int*)malloc(sizeof(int)*CWF_Grouped_Atoms_EachNum[i]);
+    for (i=1; i<=atomnum; i++){
+      k = group[i];
+      CWF_Grouped_Atoms[k][count[k]++] = i;
     }
-
-    for (i=0; i<atomnum; i++){ tmp_flag[i] = 0; } 
-    for (i=1; i<=atomnum; i++){  
-      k = tmp_array[i] - 1;
-      CWF_Grouped_Atoms[k][tmp_flag[k]] = i;
-      tmp_flag[k]++;
-    }
-
-    /* free arrays */
-    free(tmp_array);
-    free(tmp_flag);
-
-    Num_CWF_MOs_Group = (int*)malloc(sizeof(int)*Num_CWF_Grouped_Atoms);
-    for (i=0; i<Num_CWF_Grouped_Atoms; i++) Num_CWF_MOs_Group[i] = 0;
-
-    /*
-    for (i=0; i<Num_CWF_Grouped_Atoms; i++){
-      for (j=0; j<CWF_Grouped_Atoms_EachNum[i]; j++){
-        printf("ABC1 i=%2d j=%2d CWF_Grouped_Atoms=%2d\n",i,j,CWF_Grouped_Atoms[i][j]);
-      }
-    }
-    MPI_Finalize();
-    exit(0);
-    */
-
-  } /* end of if ( CWF_Calc==1 && CWF_Guiding_Orbital==3 ) */
-
-  if ( CWF_Calc==1 && CWF_Guiding_Orbital==3 ){
-
-    int num,ar[10]; 
-    char *token,*token2,copychar[100];
-    char *saveptr1, *saveptr2;
-
-    if ( (fp=input_find("<CWF.MO.Selection")) != NULL ) {
-
-      for (i=0; i<Num_CWF_Grouped_Atoms; i++){
-
-	fscanf(fp,"%d %d",&j,&num);
-
-        if ((i+1)!=j){
-          if (myid==Host_ID){
-  	    printf("Format error for CWF.MO.Selection: Group %d\n",i+1);
-	  }
-	  po++;
-	} 
-
-        if (num<0){
-          if (myid==Host_ID){
-  	    printf("The number of guiding functions should not be negative\n");
-	  }
-	  po++;
-	}
-
-        Num_CWF_MOs_Group[i] = num;
-
-      } // i
-
-      if ( ! input_last("CWF.MO.Selection>") ) {
-	/* format error */
-        if (myid==Host_ID){
-  	  printf("Format error for CWF.MO.Selection\n");
-	}
-	po++;
-      }
-
-    } /* end of if (fp=input_find("<CWF.MO.Selection")) */
+    free(group);
   }
 
   input_logical("CWF.Wannier90.fileout",&cwf2w90_output_flag,0);
@@ -2275,65 +2192,31 @@ void Input_std(char *file)
 
   if ( CWF_Calc==1 ){
 
-    int spinsize,wan,spin;
-
-    if (SpinP_switch==0 || SpinP_switch==1){
-
-      spinsize = 2;
-
-      if ( CWF_Guiding_Orbital==1 || CWF_Guiding_Orbital==2 ){
-	TNum_CWFs = 0;
-	for (i=1; i<=atomnum; i++){
-	  wan = WhatSpecies[i];
-	  TNum_CWFs += CWF_Num_predefined[wan];
-	}
-      }
-
-      else if (CWF_Guiding_Orbital==3){
-
-	int gidx;
-
-	TNum_CWFs = 0;
-	for (gidx=0; gidx<Num_CWF_Grouped_Atoms; gidx++){
-	  TNum_CWFs += Num_CWF_MOs_Group[gidx];
-	}
-      }
-
-      else if (CWF_Guiding_Orbital==4){
-        /* TNum_CWFs is set tempory */
-        /* TNum_CWFs will be reset in SetPara_DFT.c */
-	TNum_CWFs = 30*atomnum;
-      }
+    int spinsize = SpinP_switch==3 ? 1 : 2;
+    int components = SpinP_switch==3 ? 2 : 1;
+    int spin;
+    TNum_CWFs = 0;
+    if (CWF_Guiding_Orbital==1 || CWF_Guiding_Orbital==2){
+      for (i=1; i<=atomnum; i++)
+        TNum_CWFs += components*CWF_Num_predefined[WhatSpecies[i]];
     }
-
-    else if (SpinP_switch==3){
-
-      spinsize = 1;
-
-      if ( CWF_Guiding_Orbital==1 || CWF_Guiding_Orbital==2 ){
-
-	TNum_CWFs = 0;
-	for (i=1; i<=atomnum; i++){
-	  wan = WhatSpecies[i];
-	  TNum_CWFs += 2*CWF_Num_predefined[wan];
-	}
+    else if (CWF_Guiding_Orbital==3){
+      for (i=0; i<Num_CWF_Grouped_Atoms; i++){
+        long long dimension = 0;
+        for (j=0; j<CWF_Grouped_Atoms_EachNum[i]; j++){
+          int atom = CWF_Grouped_Atoms[i][j];
+          dimension += Basis_Size(WhatSpecies[atom], 1);
+        }
+        int selected = Num_CWF_MOs_Group[i];
+        if (selected>dimension*components || selected>INT_MAX-TNum_CWFs)
+          input_control_error("CWF.MO.Selection exceeds the available orbital space.");
+        TNum_CWFs += selected;
       }
-
-      else if (CWF_Guiding_Orbital==3){
-
-	int gidx;
-
-	TNum_CWFs = 0;
-	for (gidx=0; gidx<Num_CWF_Grouped_Atoms; gidx++){
-	  TNum_CWFs += Num_CWF_MOs_Group[gidx];
-	}
-      }
-
-      else if (CWF_Guiding_Orbital==4){
-        /* TNum_CWFs is set tempory */
-        /* TNum_CWFs will be reset in SetPara_DFT.c */
-	TNum_CWFs = 30*atomnum;
-      }
+      if (!TNum_CWFs) input_control_error("CWF.MO.Selection must select at least one orbital.");
+    }
+    else if (CWF_Guiding_Orbital==4){
+      /* SetPara_DFT replaces the initial estimate. */
+      TNum_CWFs = 30*atomnum;
     }
 
     CWF_Charge = (double**)malloc(sizeof(double*)*spinsize);
@@ -2723,15 +2606,15 @@ void Input_std(char *file)
       int index;
       double v[3];
       if (fscanf(fp,"%d%lf%lf%lf",&index,&v[0],&v[1],&v[2])!=4 || index!=i)
-        md_control_error("Expected one velocity row per atom in input order.");
+        input_control_error("Expected one velocity row per atom in input order.");
       for (j=1; j<=3; j++){
-        if (!isfinite(v[j-1])) md_control_error("Nonfinite initial velocity.");
+        if (!isfinite(v[j-1])) input_control_error("Nonfinite initial velocity.");
         double value = atom_Fixed_XYZ[i][j] ? 0.0 : v[j-1]*MD_METERS_PER_SECOND_TO_AU;
         if (!previous) Gxyz[i][23+j] = value;
         Gxyz[i][26+j] = value;
       }
     }
-    if (!input_last(end)) md_control_error("Incomplete velocity block.");
+    if (!input_last(end)) input_control_error("Incomplete velocity block.");
   }
 
   /* parameters for the Nose-Hoover thermostat */
