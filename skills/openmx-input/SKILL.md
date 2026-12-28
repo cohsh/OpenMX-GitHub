@@ -23,20 +23,26 @@ and species-dependent blocks.
 
 ## Generate and inspect a case
 
-From the fork root, inspect the template and generate a new file. Quote
-a replacement that contains spaces or shell metacharacters.
+From the fork root, prepare a fresh launch directory next to `openmx4.0`.
+The example assumes the database is installed in `openmx4.0/DFT_DATA19`.
 
 ```sh
 python3 tools/openmx_input.py check openmx4.0/work/Cdia.dat
-python3 tools/openmx_input.py derive openmx4.0/work/Cdia.dat diamond.dat \
-  --set System.Name=diamond --set 'scf.Kgrid=9 9 9'
+mkdir diamond
+python3 tools/openmx_input.py derive openmx4.0/work/Cdia.dat diamond/input.dat \
+  --set System.Name=diamond --set 'scf.Kgrid=9 9 9' \
+  --set DATA.PATH=../openmx4.0/DFT_DATA19 --data openmx4.0/DFT_DATA19
 ```
 
-The [checker](../../tools/openmx_input.py) writes JSON. A successful check
-returns exit 0. Invalid input or a failed file operation returns exit 1.
-An existing destination is preserved. Compare the generated input with
-the template. Outside this fork, edit a fresh copy and perform the same
-review using the manual.
+The [checker](../../tools/openmx_input.py) resolves `--data` from the
+shell directory and checks PAO and VPS headers. It leaves `DATA.PATH`
+unchanged unless explicitly set. OpenMX resolves that keyword and
+`System.CurrentDirectory` from the launch directory (`diamond/` here).
+If the database is unavailable, omit `--data` for a preliminary check only.
+
+Review `database_checked` and warnings in the JSON. Exit 1 indicates
+invalid input or a failed file operation. An existing file is preserved.
+Compare the result with the template before launching.
 
 - Verify species labels against the species table, atomic counts, ordering,
   spin populations and any extra fields for noncollinear spin or Hubbard U.
@@ -47,9 +53,7 @@ review using the manual.
 - For Band calculations, distinguish reciprocal sampling from the FFT
   mesh. A fixed `scf.Ngrid` overrides `scf.energycutoff`. Confirm the
   actual grid and solver in the output.
-- Resolve `DATA.PATH` and `System.CurrentDirectory` from the launch
-  directory. Use a fresh directory and a distinct system name. Record
-  any restart files or live keyword updates.
+- Use a distinct system name. Record any restart files or live keyword updates.
 
 ## Limits
 

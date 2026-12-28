@@ -20,18 +20,10 @@ functions, two radial p functions and one radial d function. Including
 magnetic components gives 13 spatial orbitals per atom. The numerical
 integration cutoff and the PAO cutoff radius control different errors.
 
-Use the [input checker](../../tools/openmx_input.py) in this unofficial fork
-to inspect the files without running OpenMX.
-
-```sh
-python3 tools/openmx_input.py check openmx4.0/work/Cdia.dat --data openmx4.0/DFT_DATA19
-python3 tools/openmx_input.py derive openmx4.0/work/Cdia.dat carbon.dat \
-  --basis C=C5.0-s2p2 --data openmx4.0/DFT_DATA19
-```
-
-The argument `--data` selects the directory to check. It leaves the input
-keyword `DATA.PATH` unchanged. Inspect `database_checked` and warnings
-in the JSON. Without the tool, compare the same fields manually.
+Follow the [input example](../openmx-input/SKILL.md#generate-and-inspect-a-case)
+with `--basis C=C5.0-s2p2` in place of the k-grid change to remove the
+d shell while keeping the potential and mesh fixed. Check the database
+headers for both choices with `--data`.
 
 - Match `AtomSpecies` between the two files. A zero-valued VPS identifier
   can denote an empty site. Treat such a site explicitly.

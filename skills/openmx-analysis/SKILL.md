@@ -47,8 +47,9 @@ Both energy axes have zero at the calculation's chemical potential.
 The band reader preserves native path distances and drops vertical
 guides. Segments spanning zero do not establish a bulk band gap.
 The DOS reader reports states per eV and passes through the integrated columns.
-For five-column output it undoes the sign used by DosMain to plot the
-down channel. A nearest sample carries its actual energy and is absent
+For five-column DosMain tables, the reader reverses only column 3
+(spin-down density). Both `--data` and SVG already include this correction.
+A nearest sample carries its actual energy and is absent
 when zero lies outside the grid. Report the projection, spin convention
 and energy reference with any comparison. For noncollinear Band output,
 inspect `NonCol` and `SpinAngle` in `.Dos.val`. Atomic projections can use

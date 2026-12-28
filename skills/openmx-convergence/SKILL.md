@@ -65,7 +65,9 @@ misleading if the reference is too coarse or multiple cases use the
 same grid. Extend the series and test the target property directly.
 
 Review the input checksums and output provenance. Compare atomic order,
-coordinates, lattice, SCF outcomes and final magnetic state. A matching
+coordinates, lattice and SCF outcomes. Check the
+[final magnetic order](../openmx-magnetism/SKILL.md#identify-the-converged-state)
+separately before accepting an energy or force plateau. A matching
 input checksum alone cannot exclude stale outputs. Isolate any failed
 calculation before interpreting numerical trends.
 

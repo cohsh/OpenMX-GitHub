@@ -35,9 +35,15 @@ Verify SCF convergence before ranking energies. For different magnetic
 cells, normalize energies to the same composition and resolve differences
 against the numerical uncertainty.
 
-Read final site populations, moments and angles from the Mulliken section
-of the system output. Check sublattice signs even when the total moment
-vanishes. For NC states compare vectors in a common frame. Directions of
-nearly zero moments are ill-defined. Label spin moments in μB using the
-OpenMX convention, whose sign is opposite to the physical electron magnetic
-moment. Keep orbital moments separate.
+Read the final Mulliken table. In this fork,
+`python3 tools/openmx_results.py show RUN_DIR` reports `moment_species`
+and `atomic_moments_muB` when the site table is available. Match sites
+by atom order and species. Check the signed z components for collinear
+order and all three Cartesian components in a common frame for NC states.
+Directions of nearly zero moments are ill-defined.
+
+The `compare --spin-tol` check covers only the total spin moment.
+Distinct sublattice orders can both have zero total moment. Verify local
+order separately and report missing site data as unverified. Use the
+OpenMX spin convention in μB, opposite in sign to the physical electron
+magnetic moment. Keep orbital moments separate.

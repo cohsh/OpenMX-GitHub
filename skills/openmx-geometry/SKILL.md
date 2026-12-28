@@ -35,9 +35,12 @@ unconverged SCF step before trusting its ionic update.
 
 ## Decide whether the relaxation succeeded
 
-Check the explicit optimization outcome and the last accepted step in
-[`MD_pac.c`](../../openmx4.0/source/MD_pac.c). The iteration limit can
-also produce a final coordinate block. Compare the optimizer's reported
+In this fork, `python3 tools/openmx_results.py show RUN_DIR` checks
+termination, SCF convergence and final energy for exit status 0.
+For a relaxation, also require `geometry_converged: true` and inspect the
+last accepted step. Reaching the iteration limit can still produce final
+coordinates. See [the stopping logic](../../openmx4.0/source/MD_pac.c).
+Compare the optimizer's reported
 force or cell gradient with `MD.Opt.criterion` in Ha/Bohr. Maximum
 Cartesian component, atomic force norm and gradient of a cell vector
 are distinct measures. For cell optimization check both the free
@@ -46,9 +49,6 @@ atomic and cell degrees of freedom.
 Use `scf.stress.tensor on` to request [stress at fixed geometry](https://www.openmx-square.org/openmx_man4.0/s19_2_stress-tensor.html).
 The 4.0 CPU tensor printed to standard output is already divided by
 volume, in Ha/Bohr³. Keep it separate from the lattice-vector gradient.
-For this fork, `python3 tools/openmx_results.py show RUN_DIR` reads
-`run.std` and the system output. Check the trajectory and stopping
-message separately.
 
 ## Investigate a stalled or surprising result
 
@@ -60,7 +60,8 @@ displacement and keep the mesh, occupations and electronic state
 consistent. For a strain check, hold fractional coordinates fixed and
 use the reference volume to convert the strain derivative to stress.
 Use the [force and stress checks](../../openmx4.0/tests/README.md#force-and-stress-checks)
-for the supported finite-difference reports. Inspect all electronic
-outcomes and report the largest discrepancy with its units.
+for the supported finite-difference reports. The `consistency` command
+compares forces on atom 1 in Ha/Bohr or strain derivatives in Ha,
+before volume normalization. Inspect all electronic outcomes.
 A stationary geometry can be a saddle point. Check the response to
 small perturbations or use a vibrational analysis before claiming a minimum.
