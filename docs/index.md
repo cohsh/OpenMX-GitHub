@@ -59,33 +59,39 @@ td { white-space: nowrap; }
 <line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="220.33" y1="128.89" x2="366.00" y2="30.22" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="283.33" y1="73.05" x2="366.00" y2="27.64" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="283.33" cy="73.05" r="3.5" />
+<text x="373.00" y="32.64" text-anchor="start">C, diamond, 2×2×2 · N=64 · 1 × 8 · 1.282×</text>
+<line x1="220.33" y1="128.89" x2="366.00" y2="50.91" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="220.33" cy="128.89" r="3.5" />
-<text x="373.00" y="35.22" text-anchor="start">C, diamond · N=2 · 1 × 4 · 1.163×</text>
-<line x1="216.78" y1="129.31" x2="366.00" y2="58.67" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="55.91" text-anchor="start">C, diamond · N=2 · 1 × 4 · 1.163×</text>
+<line x1="216.78" y1="129.31" x2="366.00" y2="74.18" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="216.78" cy="129.31" r="3.5" />
-<text x="373.00" y="63.67" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 1.115×</text>
-<line x1="211.85" y1="142.84" x2="366.00" y2="87.11" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="79.18" text-anchor="start">C, diamond, 2×2×2 · N=32 · 1 × 8 · 1.115×</text>
+<line x1="211.85" y1="142.84" x2="366.00" y2="97.45" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="211.85" cy="142.84" r="3.5" />
-<text x="373.00" y="92.11" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.253×</text>
-<line x1="213.94" y1="146.01" x2="366.00" y2="115.56" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="102.45" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 1.253×</text>
+<line x1="213.94" y1="146.01" x2="366.00" y2="120.73" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="213.94" cy="146.01" r="3.5" />
-<text x="373.00" y="120.56" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 1.345×</text>
+<text x="373.00" y="125.73" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 1.345×</text>
 <line x1="187.80" y1="152.31" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="187.80" cy="152.31" r="3.5" />
 <text x="373.00" y="149.00" text-anchor="start">CH₄, EF · N=5 · 1 × 8 · 1.029×</text>
-<line x1="165.80" y1="177.90" x2="366.00" y2="172.44" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="196.62" y1="164.35" x2="366.00" y2="167.27" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="196.62" cy="164.35" r="3.5" />
+<text x="373.00" y="172.27" text-anchor="start">C, diamond, 8×8×8 · N=8 · 1 × 8 · 1.363×</text>
+<line x1="165.80" y1="177.90" x2="366.00" y2="190.55" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="165.80" cy="177.90" r="3.5" />
-<text x="373.00" y="177.44" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 1.080×</text>
-<line x1="137.52" y1="208.83" x2="366.00" y2="200.89" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="195.55" text-anchor="start">C, diamond, 2×2×2 · N=16 · 1 × 8 · 1.080×</text>
+<line x1="137.52" y1="208.83" x2="366.00" y2="213.82" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="137.52" cy="208.83" r="3.5" />
-<text x="373.00" y="205.89" text-anchor="start">C, diamond, 4×4×4 · N=8 · 1 × 8 · 1.119×</text>
-<line x1="125.63" y1="217.04" x2="366.00" y2="229.33" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="218.82" text-anchor="start">C, diamond, 4×4×4 · N=8 · 1 × 8 · 1.119×</text>
+<line x1="125.63" y1="217.04" x2="366.00" y2="237.09" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="125.63" cy="217.04" r="3.5" />
-<text x="373.00" y="234.33" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.065×</text>
-<line x1="94.09" y1="243.59" x2="366.00" y2="257.78" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="242.09" text-anchor="start">C, diamond, 2×2×2 · N=8 · 1 × 8 · 1.065×</text>
+<line x1="94.09" y1="243.59" x2="366.00" y2="260.36" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="94.09" cy="243.59" r="3.5" />
-<text x="373.00" y="262.78" text-anchor="start">CH₄ · N=5 · 1 × 4 · 0.996×</text>
+<text x="373.00" y="265.36" text-anchor="start">CH₄ · N=5 · 1 × 4 · 0.996×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -122,19 +128,20 @@ td { white-space: nowrap; }
 
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
-**kmesh v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-kmesh-f43506aae0d8.json)
+**kmesh v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [d8-k4](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-kmesh-f43506aae0d8.json) · [d8-k8](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-kmesh-eaf85305e584.json)
 
 <div tabindex="0" markdown="1">
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Diamond · 8 · 4×4×4 | 8.300 | 7.415 | 1.119× | 902.84 | 903.06 | 8 | 32 | 1 | 8 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
+| Diamond · 8 · 8×8×8 | 18.423 | 13.514 | 1.363× | 902.01 | 911.46 | 8 | 32 | 1 | 8 | 8×8×8 | 24×24×24 | 0 | 0 | Pass |
 
 </div>
 
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
-**size v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [d8-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-e3cab4a3b98c.json) · [d16-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-a133e7f8b7a5.json) · [d32-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-7a79b55f43ef.json)
+**size v2 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [fde0d90](https://github.com/cohsh/OpenMX-GitHub/commit/fde0d90f0f95459c5b2b7c4044380b7f5514dee0) · 2026-12-28 · [d8-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-e3cab4a3b98c.json) · [d16-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-a133e7f8b7a5.json) · [d32-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-7a79b55f43ef.json) · [d64-k2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-size-74804dcb141a.json)
 
 <div tabindex="0" markdown="1">
 
@@ -143,6 +150,7 @@ td { white-space: nowrap; }
 | Diamond · 8 · 2×2×2 | 7.069 | 6.638 | 1.065× | 902.88 | 903.44 | 8 | 32 | 1 | 8 | 2×2×2 | 24×24×24 | 0 | 0 | Pass |
 | Diamond · 16 · 2×2×2 | 12.155 | 11.256 | 1.080× | 1006.60 | 1005.29 | 16 | 64 | 1 | 8 | 2×2×2 | 48×24×24 | 0 | 1e-12 | Pass |
 | Diamond · 32 · 2×2×2 | 24.183 | 21.681 | 1.115× | 1209.18 | 1208.18 | 32 | 128 | 1 | 8 | 2×2×2 | 48×48×24 | 0 | 1e-12 | Pass |
+| Diamond · 64 · 2×2×2 | 59.353 | 46.315 | 1.282× | 1612.37 | 1614.15 | 64 | 256 | 1 | 8 | 2×2×2 | 48×48×48 | 1.02e-12 | 1e-12 | Pass |
 
 </div>
 
