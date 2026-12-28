@@ -25,50 +25,6 @@
 
 #define  measure_time  0
 
-static double nc_occupation(double energy, int state, double beta)
-{
-  double x = (energy-ChemP)*beta;
-  if (x<=-60.0) x = -60.0;
-  if (x>=60.0) x = 60.0;
-  return FermiFunc_NC(x, state);
-}
-
-/* Determine occupations only after all k-point spectra are available. */
-static double band_occupations(int count, int states, double **eigen, int *weights,
-                               double sum_weights, double charge, double *Eele0)
-{
-  double num = 0.0;
-  const double temperatures[] = {1.0/kB/(3000.0/eV2Hartree), Beta};
-  for (int stage=0; stage<2; stage++){
-    double high = 20.0, low = -20.0;
-    for (int iter=0; iter<1000; iter++){
-      if (!stage || iter>0) ChemP = 0.5*(high+low);
-      num = 0.0;
-      for (int k=0; k<count; k++){
-        for (int l=1; l<=states; l++){
-          num += nc_occupation(eigen[k][l], l, temperatures[stage])*(double)weights[k];
-        }
-      }
-      num /= sum_weights;
-      double diff = charge - num - system_charge;
-      if (diff>=0.0) low = ChemP;
-      else high = ChemP;
-      if (fabs(diff)<1.0e-12) break;
-    }
-  }
-
-  if (Solver==4 && TRAN_ChemP_Band==0) ChemP = 0.5*(ChemP_e[0]+ChemP_e[1]);
-  Eele0[0] = Eele0[1] = 0.0;
-  for (int k=0; k<count; k++){
-    for (int l=1; l<=states; l++){
-      Eele0[0] += nc_occupation(eigen[k][l], l, Beta)*eigen[k][l]*(double)weights[k];
-    }
-  }
-  Eele0[0] /= sum_weights;
-  Uele = Eele0[0];
-  return num;
-}
-
 /* Arrays [0,4) hold the Hermitian spin blocks, [4,6) their imaginary
    diagonals and [6,8) the two energy-weighted diagonals. */
 static void accumulate_density(int n, const int *offset, int first, int last,
@@ -84,7 +40,7 @@ static void accumulate_density(int n, const int *offset, int first, int last,
       window[state] = band_window(energy[k]);
     }
     else {
-      double f = nc_occupation(energy[k], k, Beta);
+      double f = band_final_occupation(BAND_NONCOLLINEAR, energy[k], 0, k);
       double weight = sqrt(f);
       for (int orbital=0; orbital<2*n; orbital++){
         dcomplex *v = vectors+(size_t)orbital*stride+state;
@@ -98,42 +54,13 @@ static void accumulate_density(int n, const int *offset, int first, int last,
     }
   }
 
-  BandDensityBlock pair = {0};
-  while (band_next_density_block(&pair)){
-    size_t p = pair.start;
-    const dcomplex *a_vectors = vectors+(size_t)(offset[pair.atom]-1)*stride;
-    const dcomplex *b_vectors = vectors+(size_t)(offset[pair.other]-1)*stride;
-    dcomplex phase = band_density_phase(pair.atom, pair.h, k1, k2, k3);
-    for (int i=0; i<pair.rows; i++){
-      const dcomplex *left = a_vectors+(size_t)i*stride;
-      for (int j=0; j<pair.cols; j++, p++){
-        const dcomplex *right = b_vectors+(size_t)j*stride;
-        double re[5] = {0}, im[5] = {0};
-        for (int k=0; k<occupied; k++){
-          const size_t down = (size_t)n*stride+k;
-          double weight = window ? window[k] : 1.0;
-          for (int spin=0; spin<3; spin++){
-            dcomplex x = left[spin==1 ? down : (size_t)k];
-            dcomplex y = right[spin==0 ? (size_t)k : down];
-            double r = x.r*y.r+x.i*y.i, v = x.r*y.i-x.i*y.r;
-            re[spin] += weight*r;
-            im[spin] += weight*v;
-            if (!window && spin<2){
-              re[3+spin] += r*energy[first+k];
-              im[3+spin] += v*energy[first+k];
-            }
-          }
-        }
-        for (int spin=0; spin<3; spin++){
-          out[spin][p] += phase.r*re[spin]-phase.i*im[spin];
-          out[spin==2 ? 3 : 4+spin][p] += phase.r*im[spin]+phase.i*re[spin];
-        }
-        if (!window){
-          for (int spin=0; spin<2; spin++)
-            out[6+spin][p] += phase.r*re[3+spin]-phase.i*im[3+spin];
-        }
-      }
-    }
+  const dcomplex *down = vectors+(size_t)n*stride;
+  for (int spin=0; spin<3; spin++){
+    BandProjection input = {occupied, stride, spin==1 ? down : vectors,
+                            spin==0 ? vectors : down, NULL, window, energy+first};
+    double *weighted = !window && spin<2 ? out[6+spin] : NULL;
+    band_project_density(&input, offset, k1, k2, k3, 1.0, out[spin],
+                         out[spin==2 ? 3 : 4+spin], weighted);
   }
 }
 
@@ -446,10 +373,8 @@ double Band_DFT_NonCol(struct BandCache *cache,
         times[6] += Etime-Stime;
         Stime = Etime;
       }
-      Num_State = band_occupations(T_knum, MaxN, EIGEN[0], T_k_op, sum_weights, TZ, Eele0);
-      if (2<=level_stdout){
-        printf("myid0=%2d ChemP=%lf, Eele0[0]=%lf, Eele0[1]=%lf\n",myid0,ChemP,Eele0[0],Eele0[1]);
-      }
+      Num_State = band_occupations(BAND_NONCOLLINEAR, T_knum, MaxN, EIGEN, T_k_op,
+                                   sum_weights, TZ, Eele0);
       if (measure_time){
         dtime(&Etime);
         times[7] += Etime-Stime;

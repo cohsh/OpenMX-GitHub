@@ -64,6 +64,9 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
 int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
                     int *owners, int *first, int *local);
 void collinear_bond_energy(double *****density, double *****hamiltonian, double energy[2]);
+double band_occupations(enum BandSpin mode, int points, int states, double ***eigen,
+                        const int *weights, double sum, double charge, double energy[2]);
+double band_final_occupation(enum BandSpin mode, double energy, int spin, int state);
 double band_window(double energy);
 
 static inline int band_orbitals(int atom)
@@ -120,6 +123,18 @@ typedef struct {
   double *****matrix;
   double *values, *scratch;
 } DensityChannel;
+
+/* Column-major eigenstates. The state range starts at zero in all arrays.
+   A real cluster supplies real_vectors instead of the two spin blocks. */
+typedef struct {
+  int states, stride;
+  const dcomplex *left, *right;
+  const double *real_vectors, *window, *energy;
+} BandProjection;
+
+size_t band_project_density(const BandProjection *input, const int *offset,
+                            double k1, double k2, double k3, double weight,
+                            double *density, double *imaginary, double *weighted);
 
 void add_partial_density(PartialDensity partial, int slot, int first, int last,
                          int stride, double k1, double k2, double k3, double weight,

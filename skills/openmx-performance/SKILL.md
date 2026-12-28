@@ -61,6 +61,8 @@ adding or subtracting timings.
    the rank count against the atom count and record explicit solver
    choices. For band calculations, compare overlap and Hamiltonian solve
    counts, matrix assembly, basis transforms and eigenvector exchange.
+   Use the [density matrix timer](../../docs/profiling.md#attribute-a-change)
+   to separate state sums over periodic images from the eigensolve.
    Check the cache budget against the actual k-point distribution.
 3. If forces dominate, inspect [force terms](../../docs/profiling.md#diagnose-force-calculations)
    on individual ranks. Separate endpoint work from projector-center

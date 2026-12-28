@@ -211,8 +211,16 @@ Build `test-band` with the same settings as `test-api`. Run the executable
 with one rank and then four, for example
 `mpirun -np 4 ./openmx4.0/source/test-band`. The checks include a rank
 with no assigned states, an asymmetric memory requirement, a vector
-packing round trip, and the expected mesh weights. No database is needed
-for these checks.
+packing round trip, and the expected mesh weights. The density test
+compares an explicit complex sum over seven periodic images against
+four ordered atom-pair contractions. It includes unequal orbital counts,
+interleaved images, a padded stride and an empty state range. No database
+is needed for these checks.
+
+For a complete calculation, include the magnetic BCC Fe and spin-orbit
+GaAs inputs from the standard suite. Compare site moments and forces
+as well as energies. The collinear band solver rejects `empty.states.flag`
+because it lacks the orbital population arrays required by that option.
 
 ## XMCD spin constraint across ranks
 

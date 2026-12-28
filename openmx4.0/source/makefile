@@ -208,7 +208,7 @@ openmx:	$(OBJS)
 %.o: %.c
 	$(CC) -c $< -o $@
 
-band_solver.o: lapack_prototypes.h
+band_solver.o: lapack_prototypes.h tran_variables.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 

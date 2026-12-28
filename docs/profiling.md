@@ -147,6 +147,12 @@ call counts and rank-local values. Several scopes overlap.
   `Band_Transform` and `Band_BackTransform` to isolate solver work.
   Calls count entries on each process. One distributed solve appears on
   each participating rank. Check the [band reuse cases](../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
+- `Band_DensityMatrix` covers the state sums and their projection onto
+  periodic images. It includes workspace allocation and excludes
+  occupation weighting and MPI reduction. One call projects one spin
+  block, including partial densities for molecular-orbital guides.
+  A spinor projection uses three blocks. Compare ranks with the same
+  state distribution and distinguish this work from `Set_Density_Grid`.
 - `Band_Pack` times local packing and unpacking. `Band_Redistribute`
   includes packing, exchange and reconstruction on a distributed grid.
   `Band_Exchange` is nested in redistribution. Its calls cover a count

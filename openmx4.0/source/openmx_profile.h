@@ -30,7 +30,7 @@ enum ProfileKernel {
 #define FORCE_INDEX(key, label) PROFILE_FORCE_##key,
   OPENMX_FORCE_KERNELS(FORCE_INDEX)
 #undef FORCE_INDEX
-  PROFILE_KERNELS
+  PROFILE_BAND_DENSITY, PROFILE_KERNELS
 };
 
 void OpenMX_ResetTimes(int allow_profile);

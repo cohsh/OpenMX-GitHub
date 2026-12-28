@@ -9,6 +9,7 @@
 #include "band_solver.h"
 #include "openmx_profile.h"
 #include "lapack_prototypes.h"
+#include "tran_variables.h"
 
 void F77_NAME(solve_evp_complex,SOLVE_EVP_COMPLEX)(
   int *, int *, dcomplex *, int *, double *, dcomplex *, int *, int *, int *, int *);
@@ -464,6 +465,93 @@ void collinear_bond_energy(double *****density, double *****hamiltonian, double 
   if (!SpinP_switch) energy[1] = energy[0];
 }
 
+static double occupation(enum BandSpin mode, double energy, int spin, int state,
+                         double mu, double beta)
+{
+  double x = (energy-mu)*beta;
+  if (x<=-60.0) x = -60.0;
+  if (x>=60.0) x = 60.0;
+  if (mode==BAND_NONCOLLINEAR) return FermiFunc_NC(x, state);
+  return FermiFunc(x,spin,state,NULL,NULL);
+}
+
+double band_final_occupation(enum BandSpin mode, double energy, int spin, int state)
+{
+  double mu = mode==BAND_COLLINEAR && xanes_calc==1 ? ChemP_XANES[spin] : ChemP;
+  return occupation(mode, energy, spin, state, mu, Beta);
+}
+
+/* Keep the trial search in k-point order and the final search in spin
+   order. XANES supplies an electron target for each independent spin. */
+double band_occupations(enum BandSpin mode, int points, int states, double ***eigen,
+                        const int *weights, double sum, double charge, double energy[2])
+{
+  const int collinear = mode==BAND_COLLINEAR;
+  const int spins = collinear ? SpinP_switch+1 : 1;
+  const int separate = collinear && xanes_calc==1;
+  const int multiplicity = collinear && spins==1 ? 2 : 1;
+  const double temperatures[] = {1.0/kB/(3000.0/eV2Hartree), Beta};
+  double number = 0.0;
+
+  /* Population filtering requires arrays unavailable in the band solver. */
+  if (collinear && empty_states_flag==1){
+    fprintf(stderr, "empty.states.flag requires orbital populations unavailable in the collinear band solver.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+
+  for (int channel=0; channel<(separate ? spins : 1); channel++){
+    for (int stage=separate ? 1 : 0; stage<2; stage++){
+      int channels = separate ? 1 : spins;
+      double high = 20.0, low = -20.0;
+      for (int iter=0; iter<1000; iter++){
+        if (separate || !stage || iter>0) ChemP = 0.5*(high+low);
+        number = 0.0;
+        for (int outer=0; outer<(stage ? channels : points); outer++){
+          for (int inner=0; inner<(stage ? points : channels); inner++){
+            int spin = channel+(stage ? outer : inner);
+            int k = stage ? inner : outer;
+            for (int l=1; l<=states; l++){
+              double f = occupation(mode,eigen[spin][k][l],spin,l,ChemP,temperatures[stage]);
+              number += f*weights[k];
+            }
+          }
+        }
+        number = multiplicity*number/sum;
+        double diff = separate ? HOMO_XANES[channel]-number : charge-number-system_charge;
+        if (diff>=0.0) low = ChemP;
+        else high = ChemP;
+        if (fabs(diff)<1.0e-12) break;
+      }
+    }
+    if (separate){
+      ChemP_XANES[channel] = ChemP;
+      Cluster_HOMO[channel] = HOMO_XANES[channel];
+    }
+  }
+  if (separate) ChemP = 0.5*(ChemP_XANES[0]+ChemP_XANES[1]);
+  if (Solver==4 && TRAN_ChemP_Band==0) ChemP = 0.5*(ChemP_e[0]+ChemP_e[1]);
+
+  energy[0] = energy[1] = 0.0;
+  for (int spin=0; spin<spins; spin++){
+    for (int k=0; k<points; k++){
+      for (int l=1; l<=states; l++){
+        double value = eigen[spin][k][l];
+        energy[spin] += band_final_occupation(mode,value,spin,l)*value*weights[k];
+      }
+    }
+    energy[spin] /= sum;
+  }
+  if (multiplicity==2) energy[1] = energy[0];
+  Uele = energy[0]+energy[1];
+  if (2<=level_stdout){
+    int rank;
+    MPI_Comm_rank(mpi_comm_level1,&rank);
+    printf("myid0=%2d ChemP=%lf, Eele0[0]=%lf, Eele0[1]=%lf\n",rank,ChemP,energy[0],energy[1]);
+  }
+  return number;
+}
+
 double band_window(double energy)
 {
   const double *range = CWF_disentangling_Erange;
@@ -475,6 +563,113 @@ double band_window(double energy)
   double e0 = range[0]+ChemP, e1 = range[1]+ChemP;
   return (1.0/(exp(b0*(e0-energy))+1.0))*(1.0/(exp(b1*(energy-e1))+1.0))
         +CWF_disentangling_smearing_bound;
+}
+
+typedef struct {
+  size_t start;
+  int next;
+  dcomplex phase;
+} DensityImage;
+
+/* The state sum depends on the ordered pair of basis atoms. Only its
+   Bloch phase and the destination offset depend on the periodic image. */
+static void project_pair(const BandProjection *input, size_t left, size_t right,
+                         int rows, int cols, const DensityImage *images, int head,
+                         double *work, double weight, double *density,
+                         double *imaginary, double *weighted)
+{
+  const size_t count = (size_t)rows*cols;
+  double *re = work, *im = re+count, *er = im+count, *ei = er+count;
+  for (int i=0; i<rows; i++){
+    size_t a = (left+i)*input->stride;
+    for (int j=0; j<cols; j++){
+      size_t b = (right+j)*input->stride, p = (size_t)i*cols+j;
+      double r = 0.0, v = 0.0, e = 0.0, f = 0.0;
+      for (int k=0; k<input->states; k++){
+        if (input->real_vectors){
+          r += input->real_vectors[a+k]*input->real_vectors[b+k]*input->window[k];
+          continue;
+        }
+        dcomplex x = input->left[a+k], y = input->right[b+k];
+        double real = x.r*y.r+x.i*y.i, imag = x.r*y.i-x.i*y.r;
+        double w = input->window ? input->window[k] : 1.0;
+        r += real*w;
+        v += imag*w;
+        if (weighted){
+          e += real*input->energy[k];
+          f += imag*input->energy[k];
+        }
+      }
+      re[p] = r;
+      im[p] = v;
+      if (weighted){
+        er[p] = e;
+        ei[p] = f;
+      }
+    }
+  }
+
+  for (int h=head; h>=0; h=images[h].next){
+    const size_t start = images[h].start;
+    dcomplex phase = images[h].phase;
+#pragma omp simd
+    for (size_t p=0; p<count; p++){
+      density[start+p] += weight*(phase.r*re[p]-phase.i*im[p]);
+      if (imaginary) imaginary[start+p] += phase.r*im[p]+phase.i*re[p];
+      if (weighted) weighted[start+p] += phase.r*er[p]-phase.i*ei[p];
+    }
+  }
+}
+
+/* Return the number of orbital blocks contracted, including on-site blocks.
+   Keep the original packed order and the order of k points within each sum. */
+size_t band_project_density(const BandProjection *input, const int *offset,
+                            double k1, double k2, double k3, double weight,
+                            double *density, double *imaginary, double *weighted)
+{
+  if (input->states<=0) return 0;
+  double start = OpenMX_StartTimer(0);
+  size_t contractions = 0, width = 0, neighbors = 0;
+  for (int a=1; a<=atomnum; a++){
+    size_t cols = band_orbitals(a);
+    if (cols>width) width = cols;
+    if ((size_t)FNAN[a]>neighbors) neighbors = FNAN[a];
+  }
+  int *heads = calloc((size_t)atomnum+1, sizeof(*heads));
+  DensityImage *images = malloc((neighbors+1)*sizeof(*images));
+  double *work = width && SIZE_MAX/sizeof(double)/4/width>=width
+                 ? malloc(4*width*width*sizeof(*work)) : NULL;
+  if (!work || !images || !heads){
+    fprintf(stderr, "Cannot allocate the band density workspace.\n");
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    exit(EXIT_FAILURE);
+  }
+  BandDensityBlock pair = {0};
+  while (band_next_density_block(&pair)){
+    int a = pair.atom, b = pair.other, h = pair.h;
+    images[h].start = pair.start;
+    images[h].phase = input->real_vectors ? (dcomplex){1.0, 0.0}
+                                         : band_density_phase(a, h, k1, k2, k3);
+    images[h].next = heads[b]-1;
+    heads[b] = h+1;
+    if (h!=FNAN[a]) continue;
+
+    /* Neighbor lists can interleave images of different atoms. Reset
+       only the occupied heads before advancing to the next center. */
+    for (int j=0; j<=h; j++){
+      int other = natn[a][j];
+      if (!heads[other]) continue;
+      project_pair(input, offset[a]-1, offset[other]-1, pair.rows, band_orbitals(other),
+                   images, heads[other]-1, work, weight, density, imaginary, weighted);
+      heads[other] = 0;
+      contractions++;
+    }
+  }
+  free(work);
+  free(images);
+  free(heads);
+  OpenMX_StopTimer(PROFILE_BAND_DENSITY, start, 0);
+  return contractions;
 }
 
 /* CWF molecular orbitals use the unweighted eigenvectors and the same
@@ -491,30 +686,9 @@ void add_partial_density(PartialDensity partial, int slot, int first, int last,
   if (last<first) return;
   for (int k=first; k<=last; k++) partial.window[k-first] = band_window(energy[k]);
 
-  BandDensityBlock pair = {0};
-  while (band_next_density_block(&pair)){
-    dcomplex phase = vectors ? band_density_phase(pair.atom, pair.h, k1, k2, k3)
-                             : (dcomplex){1.0, 0.0};
-    size_t p = pair.start;
-    for (int i=0; i<pair.rows; i++){
-      size_t left = (size_t)(partial.offset[pair.atom]+i-1)*stride;
-      for (int j=0; j<pair.cols; j++, p++){
-        size_t right = (size_t)(partial.offset[pair.other]+j-1)*stride;
-        double re = 0.0, im = 0.0;
-        for (int k=first; k<=last; k++){
-          size_t a = left+(k-first), b = right+(k-first);
-          if (real_vectors){
-            re += real_vectors[a]*real_vectors[b]*partial.window[k-first];
-            continue;
-          }
-          dcomplex x = vectors[a], y = vectors[b];
-          re += (x.r*y.r+x.i*y.i)*partial.window[k-first];
-          im += (x.r*y.i-x.i*y.r)*partial.window[k-first];
-        }
-        partial.values[p] += weight*(phase.r*re-phase.i*im);
-      }
-    }
-  }
+  BandProjection input = {last-first+1, stride, vectors, vectors, real_vectors,
+                          partial.window, NULL};
+  band_project_density(&input, partial.offset, k1, k2, k3, weight, partial.values, NULL, NULL);
 }
 
 static void store_density(int spin, int rank, const DensityChannel *channels, int count,

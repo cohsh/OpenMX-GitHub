@@ -5,6 +5,60 @@
 #include <stdlib.h>
 #include "../source/openmx_common.h"
 #include "../source/band_solver.h"
+#include <complex.h>
+
+/* Independent reference: sum every image explicitly with complex arithmetic.
+   Two orbital counts, interleaved translations and padded state columns
+   distinguish a repeated atom from a repeated packed matrix position. */
+static int projection_check(void)
+{
+  int species[] = {0,0,1}, widths[] = {2,1}, offsets[] = {0,1,3};
+  int counts[] = {0,3,2}, a[] = {1,2,1,2}, b[] = {2,1,2};
+  int *neighbors[] = {NULL,a,b};
+  int u[] = {0,1,2,2}, v[] = {0,2,1}, *images[] = {NULL,u,v};
+  int zero[4] = {0}, plus[4] = {0,1}, minus[4] = {0,-1};
+  int *cells[] = {zero,plus,minus};
+  atomnum = 2;
+  WhatSpecies = species;
+  Spe_Total_CNO = widths;
+  FNAN = counts;
+  natn = neighbors;
+  ncn = images;
+  atv_ijk = cells;
+  dcomplex x[9], y[9];
+  double re[16] = {0}, im[16] = {0}, ed[16] = {0}, energy[] = {-1.5,0.25};
+  for (int i=0; i<9; i++){
+    x[i] = (dcomplex){i+1, 3-i};
+    y[i] = (dcomplex){4-i, 2*i};
+  }
+  BandProjection input = {2,3,x,y,NULL,NULL,energy};
+  int failed = band_project_density(&input, offsets, 0.25, 0, 0, 1, re, im, ed)!=4;
+  int p = 0;
+  for (int atom=1; atom<=2; atom++){
+    for (int h=0; h<=counts[atom]; h++){
+      int other = neighbors[atom][h];
+      double complex phase = cexp(I*0.5*acos(-1.0)*cells[images[atom][h]][1]);
+      for (int i=0; i<widths[species[atom]]; i++){
+        for (int j=0; j<widths[species[other]]; j++, p++){
+          double complex sum = 0, weighted = 0;
+          for (int k=0; k<2; k++){
+            dcomplex l = x[(offsets[atom]+i-1)*3+k], r = y[(offsets[other]+j-1)*3+k];
+            double complex product = phase*conj(l.r+I*l.i)*(r.r+I*r.i);
+            sum += product;
+            weighted += product*energy[k];
+          }
+          failed |= !(cabs(re[p]+I*im[p]-sum)<1e-12 && fabs(ed[p]-creal(weighted))<1e-12);
+        }
+      }
+    }
+  }
+  input.states = 0;
+  failed |= band_project_density(&input, offsets, 0, 0, 0, 1, NULL, NULL, NULL)!=0;
+  atomnum = 0;
+  WhatSpecies = Spe_Total_CNO = FNAN = NULL;
+  natn = ncn = atv_ijk = NULL;
+  return failed || p!=16;
+}
 
 static int mesh_check(void)
 {
@@ -113,6 +167,7 @@ int main(int argc, char **argv)
   int failed = mesh_check();
   failed |= cache_check(rank);
   failed |= distribution_check(rank, ranks);
+  failed |= projection_check();
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (rank==0) printf("Band checks on %d ranks %s\n", ranks, failed ? "failed" : "passed");
   MPI_Finalize();

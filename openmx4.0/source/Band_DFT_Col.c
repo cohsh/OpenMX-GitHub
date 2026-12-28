@@ -91,6 +91,39 @@ static void back_transform(CollinearBand *band, dcomplex *saved_s)
                       band->hamiltonian, descC, descS, descH);
 }
 
+static void project_occupied(const int *offset, int n, int spin, int first, int last,
+                             int stride, int distributed, double k1, double k2, double k3,
+                             double weight, const double *energy, dcomplex *vectors,
+                             double *density, double *weighted, double *start,
+                             double *weight_time, double *project_time)
+{
+  if (last<first) return;
+  int count = last-first+1;
+  for (int k=first; k<=last; k++){
+    double f = band_final_occupation(BAND_COLLINEAR, energy[k], spin, k);
+    double factor = sqrt(weight*f);
+    for (int i=0; i<n; i++){
+      dcomplex *v = vectors+(size_t)i*stride+(k-first);
+      v->r *= factor;
+      v->i *= factor;
+    }
+    /* Preserve the inclusive cutoff of the distributed single-point path.
+       The multiple-point path sums all computed states. */
+    if (distributed && f<1.0e-13 && count==last-first+1) count = k-first+1;
+  }
+  double middle, end;
+  if (measure_time){
+    dtime(&middle);
+    *weight_time += middle-*start;
+  }
+  BandProjection input = {count, stride, vectors, vectors, NULL, NULL, energy+first};
+  band_project_density(&input, offset, k1, k2, k3, 1.0, density, NULL, weighted);
+  if (measure_time){
+    dtime(&end);
+    *project_time += end-middle;
+  }
+}
+
 double Band_DFT_Col(struct BandCache *cache,
                     int SCF_iter,
                     int knum_i, int knum_j, int knum_k,
@@ -137,9 +170,7 @@ double Band_DFT_Col(struct BandCache *cache,
   static int firsttime=1;
   BandGrid grid;
   int n, MaxN;
-  int i,j,k,l,p;
-  int i1,j1,kmin,kmax,po,spin;
-  int l1,l2,l3,loop_num;
+  int i,j,k,l,i1,spin;
   int wanA,tnoA,wanB,tnoB;
   int MA_AN,GA_AN,Anum,num_kloop0;
   int T_knum,S_knum,kloop,kloop0;
@@ -149,59 +180,29 @@ double Band_DFT_Col(struct BandCache *cache,
   double k1,k2,k3;
   double sum,sum_weights;
   double Num_State;
-  double FermiF,tmp1;
-  double eig,kw;
-  double x,Dnum,ChemP_MAX,ChemP_MIN;
   int *is2,*ie2;
   int *My_NZeros;
   int *SP_NZeros;
   int *SP_Atoms;
 
   int all_knum; 
-  double d1,d2,d3,d4,ReA,ImA;
-  double TZ,dum,kRn,si,co;
+  double TZ,dum;
   double TStime,TEtime,SiloopTime,EiloopTime;
-  double Stime,Etime,Stime0,Etime0;
-  double Stime1,Etime1;
-  double FermiEps=1.0e-13;
-  double x_cut=60.0;
+  double Stime,Etime,Stime0;
 
   char file_EV[YOUSO10];
   FILE *fp_EV;
   char buf[fp_bsize];          /* setvbuf */
-  int Rn,size_H1;
+  int size_H1;
   int numprocs0,myid0;
   int ID;
   int numprocs2,myid2;
 
-  double time1,time2,time3;
-  double time4,time5,time6;
-  double time7,time8,time9;
-  double time10,time11,time12;
-  double time81,time82;
-  double density_time[3] = {0};
-  double time51,time11A,time11B;
-
-  double *TmpEIGEN,**ReEVec0,**ImEVec0,**ReEVec1,**ImEVec1;
-
-  /* for time */
+  double time1=0, time2=0, time3=0, time4=0, time5=0, time6=0;
+  double time7=0, time8=0, time9=0, time10=0, time11=0, time12=0;
+  double time81=0, time82=0, density_time[3] = {0};
+  double time11A=0, time11B=0;
   dtime(&TStime);
-
-  time1 = 0.0;
-  time2 = 0.0;
-  time3 = 0.0;
-  time4 = 0.0;
-  time5 = 0.0;
-  time6 = 0.0;
-  time7 = 0.0;
-  time8 = 0.0;
-  time9 = 0.0;
-  time10 = 0.0;
-  time11 = 0.0;
-  time12 = 0.0;
-  time81 = 0.0;
-  time82 = 0.0;
-  time51 = time11A = time11B = 0.0;
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs0);
@@ -245,28 +246,6 @@ double Band_DFT_Col(struct BandCache *cache,
   My_NZeros = (int*)malloc(sizeof(int)*numprocs0);
   SP_NZeros = (int*)malloc(sizeof(int)*numprocs0);
   SP_Atoms = (int*)malloc(sizeof(int)*numprocs0);
-
-  TmpEIGEN = (double*)malloc(sizeof(double)*(MaxN+1));
-
-  ReEVec0 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ReEVec0[i] = (double*)malloc(sizeof(double)*(MaxN+1));
-  }
-
-  ImEVec0 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ImEVec0[i] = (double*)malloc(sizeof(double)*(MaxN+1));
-  }
-
-  ReEVec1 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ReEVec1[i] = (double*)malloc(sizeof(double)*(MaxN+1));
-  }
-
-  ImEVec1 = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ImEVec1[i] = (double*)malloc(sizeof(double)*(MaxN+1));
-  }
 
   double *axes[] = {T_KGrids1, T_KGrids2, T_KGrids3};
   T_knum = band_mesh(BAND_COLLINEAR, knum_i, knum_j, knum_k, k_op, T_k_op, axes, &sum_weights);
@@ -432,204 +411,9 @@ diagonalize1:
          find chemical potential
   **************************************/
 
-  /* for XANES */
-  if (xanes_calc==1){
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-
-      po = 0;
-      loop_num = 0;
-      ChemP_MAX = 20.0;  
-      ChemP_MIN =-20.0;
-
-      do {
-
-	loop_num++;
-
-	ChemP = 0.50*(ChemP_MAX + ChemP_MIN);
-	Num_State = 0.0;
-
-	for (kloop=0; kloop<T_knum; kloop++){
-
-	  for (l=1; l<=MaxN; l++){
-
-	    x = (EIGEN[spin][kloop][l] - ChemP)*Beta;
-
-	    if (x<=-x_cut) x = -x_cut;
-	    if (x_cut<=x)  x =  x_cut;
-	    FermiF = FermiFunc(x,spin,l,&l,&x);
-	    Num_State += FermiF*(double)T_k_op[kloop];
-	  } 
-	}  
-
-	if (SpinP_switch==0)  Num_State = 2.0*Num_State/sum_weights;
-	else                  Num_State = Num_State/sum_weights;
-	Dnum = HOMO_XANES[spin] - Num_State;
-
-	if (0.0<=Dnum) ChemP_MIN = ChemP;
-	else           ChemP_MAX = ChemP;
-	if (fabs(Dnum)<1.0e-12) po = 1;
-
-      }
-      while (po==0 && loop_num<1000);
-
-      ChemP_XANES[spin] = ChemP;
-      Cluster_HOMO[spin] = HOMO_XANES[spin];
-
-    } /* spin loop */
-
-    /* set ChemP */
-
-    ChemP = 0.5*(ChemP_XANES[0] + ChemP_XANES[1]); 
-
-  } /* end of if (xanes_calc==1) */
-
-  /* start of else for if (xanes_calc==1) */
-
-  else{
-
-    if (measure_time) dtime(&Stime);
-
-    double Beta_trial1;
-  
-    /* first, find ChemP at 3000 K */
-
-    Beta_trial1 = 1.0/kB/(3000.0/eV2Hartree);
-
-    po = 0;
-    loop_num = 0;
-    ChemP_MAX = 20.0;  
-    ChemP_MIN =-20.0;
-
-    do {
-
-      loop_num++;
-
-      ChemP = 0.50*(ChemP_MAX + ChemP_MIN);
-      Num_State = 0.0;
-
-      for (kloop=0; kloop<T_knum; kloop++){
-	for (spin=0; spin<=SpinP_switch; spin++){
-	  for (l=1; l<=MaxN; l++){
-
-	    x = (EIGEN[spin][kloop][l] - ChemP)*Beta_trial1;
-
-	    if (x<=-x_cut) x = -x_cut;
-	    if (x_cut<=x)  x =  x_cut;
-	    FermiF = FermiFunc(x,spin,l,&l,&x);
-
-	    Num_State += FermiF*(double)T_k_op[kloop];
-
-	  } 
-	}  
-      } 
-
-      if (SpinP_switch==0) 
-	Num_State = 2.0*Num_State/sum_weights;
-      else 
-	Num_State = Num_State/sum_weights;
- 
-      Dnum = TZ - Num_State - system_charge;
-
-      if (0.0<=Dnum) ChemP_MIN = ChemP;
-      else           ChemP_MAX = ChemP;
-      if (fabs(Dnum)<1.0e-12) po = 1;
-
-    }
-    while (po==0 && loop_num<1000);
-
-    /* second, find ChemP at the temperatue, starting from the previously found ChemP. */
-
-    po = 0;
-    loop_num = 0;
-    ChemP_MAX = 20.0;  
-    ChemP_MIN =-20.0;
-
-    do {
-
-      loop_num++;
-
-      if (loop_num!=1){
-	ChemP = 0.50*(ChemP_MAX + ChemP_MIN);
-      }
-
-      Num_State = 0.0;
-
-      for (spin=0; spin<=SpinP_switch; spin++){
-        for (kloop=0; kloop<T_knum; kloop++){
-	  for (l=1; l<=MaxN; l++){
-
-	    x = (EIGEN[spin][kloop][l] - ChemP)*Beta;
-
-	    if (x<=-x_cut) x = -x_cut;
-	    if (x_cut<=x)  x =  x_cut;
-	    FermiF = FermiFunc(x,spin,l,&l,&x);
-
-	    Num_State += FermiF*(double)T_k_op[kloop];
-
-	  } 
-	}  
-      } 
-
-      if (SpinP_switch==0) 
-	Num_State = 2.0*Num_State/sum_weights;
-      else 
-	Num_State = Num_State/sum_weights;
- 
-      Dnum = TZ - Num_State - system_charge;
-
-      if (0.0<=Dnum) ChemP_MIN = ChemP;
-      else           ChemP_MAX = ChemP;
-      if (fabs(Dnum)<1.0e-12) po = 1;
-
-    }
-    while (po==0 && loop_num<1000);
-
-  } /* end of else of "if (xanes_calc==1)" */
-
-  /* for the NEGF calculation */
-  if (Solver==4 && TRAN_ChemP_Band==0) ChemP = 0.5*(ChemP_e[0]+ChemP_e[1]);
-
-  /****************************************************
-        band energy under the finite temperature
-  ****************************************************/
-
-  Eele0[0] = 0.0;
-  Eele0[1] = 0.0;
-
-  for (kloop=0; kloop<T_knum; kloop++){
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (l=1; l<=MaxN; l++){
-
-	if (xanes_calc==1) 
-          x = (EIGEN[spin][kloop][l] - ChemP_XANES[spin])*Beta;
-        else 
-          x = (EIGEN[spin][kloop][l] - ChemP)*Beta;
-
-        if (x<=-x_cut) x = -x_cut;
-	if (x_cut<=x)  x = x_cut;
-	FermiF = FermiFunc(x,spin,l,&l,&x);
-
-	Eele0[spin] += FermiF*EIGEN[spin][kloop][l]*(double)T_k_op[kloop];
-
-      }
-    }
-  } 
-
-  if (SpinP_switch==0){
-    Eele0[0] = Eele0[0]/sum_weights;
-    Eele0[1] = Eele0[0];
-  }
-  else {
-    Eele0[0] = Eele0[0]/sum_weights;
-    Eele0[1] = Eele0[1]/sum_weights;
-  }
-
-  Uele = Eele0[0] + Eele0[1];
-
-  if (2<=level_stdout){
-    printf("myid0=%2d ChemP=%lf, Eele0[0]=%lf, Eele0[1]=%lf\n",myid0,ChemP,Eele0[0],Eele0[1]);
-  }
+  if (measure_time) dtime(&Stime);
+  Num_State = band_occupations(BAND_COLLINEAR, T_knum, MaxN, EIGEN, T_k_op,
+                               sum_weights, TZ, Eele0);
 
   if (measure_time){
     dtime(&Etime);
@@ -642,12 +426,13 @@ diagonalize1:
 
   if (measure_time) dtime(&Stime);
 
-  /* Reuse the energy scratch for the window and, when the rank owns
-     a single point, the density buffer before occupation weighting. */
-  PartialDensity partial = {size_H1, CDM1, TmpEIGEN, MP};
-  if (ParDM_flag==1 && all_knum!=1){
-    partial.values = malloc((size_t)size_H1*sizeof(double));
-    if (!partial.values){
+  /* At a single point the partial density can borrow CDM1 before
+     occupation weighting. Multiple points require a separate sum. */
+  PartialDensity partial = {size_H1, CDM1, NULL, MP};
+  if (ParDM_flag==1){
+    partial.window = malloc((size_t)MaxN*sizeof(*partial.window));
+    if (all_knum!=1) partial.values = malloc((size_t)size_H1*sizeof(*partial.values));
+    if (!partial.window || !partial.values){
       fprintf(stderr, "Cannot allocate the CWF partial density matrix.\n");
       MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
       exit(EXIT_FAILURE);
@@ -670,159 +455,19 @@ diagonalize1:
     k2 = T_KGrids2[kloop];
     k3 = T_KGrids3[kloop];
 
-    /* weight of k-point */ 
-
-    kw = (double)T_k_op[kloop];
-
-    /* pre-calculation of the Fermi function */
-
-    po = 0;
-    kmin = is2[myid2];
-    kmax = ie2[myid2];
-
+    int first = is2[myid2], last = ie2[myid2];
+    int stride = last-first+1;
+    double weight = T_k_op[kloop];
     if (ParDM_flag==1){
-      add_partial_density(partial, 0, kmin, kmax, kmax-kmin+1, k1, k2, k3, kw,
+      add_partial_density(partial, 0, first, last, stride, k1, k2, k3, weight,
                           EIGEN[spin][kloop], EVec1[spin], NULL);
       finish_density(density, spin, &cwf, 1, NULL);
     }
-
-    for (i=0; i<size_H1; i++){
-      CDM1[i] = 0.0;
-      EDM1[i] = 0.0;
-    }
-
-    for (k=is2[myid2]; k<=ie2[myid2]; k++){
-
-      eig = EIGEN[spin][kloop][k];
-
-      if (xanes_calc==1) 
-        x = (eig - ChemP_XANES[spin])*Beta;
-      else 
-        x = (eig - ChemP)*Beta;
-
-      if (x<=-x_cut) x = -x_cut;
-      if (x_cut<=x)  x = x_cut;
-      FermiF = FermiFunc(x,spin,k,&k,&x);
-
-      tmp1 = sqrt(kw*FermiF);
-
-      for (i1=1; i1<=n; i1++){
-	i = (i1-1)*(ie2[myid2]-is2[myid2]+1) + k - is2[myid2];
-	EVec1[spin][i].r *= tmp1;
-	EVec1[spin][i].i *= tmp1;
-      }
-
-      /* find kmax */
-
-      if ( FermiF<FermiEps && po==0 ) {
-        kmax = k;
-        po = 1;         
-      }
-    }    
-
-    if (measure_time){
-      dtime(&Etime0);
-      time81 += Etime0 - Stime0;
-      dtime(&Stime0);
-    }
-
-    /* store EIGEN to a temporary array */
-
-    for (k=1; k<=MaxN; k++){
-      TmpEIGEN[k] = EIGEN[spin][kloop][k];
-    }
-	
-    /* calculation of CDM1 and EDM1 */ 
-
-    p = 0;
-    for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-      wanA = WhatSpecies[GA_AN];
-      tnoA = Spe_Total_CNO[wanA];
-      Anum = MP[GA_AN];
-
-      /* store EVec1 to temporary arrays */
-
-      for (i=0; i<tnoA; i++){
-        i1 = (Anum + i - 1)*(ie2[myid2]-is2[myid2]+1) - is2[myid2];
-	for (k=kmin; k<=kmax; k++){
-	  ReEVec0[i][k] = EVec1[spin][i1+k].r;
-	  ImEVec0[i][k] = EVec1[spin][i1+k].i;
-	}
-      }
-
-      for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	GB_AN = natn[GA_AN][LB_AN];
-	Rn = ncn[GA_AN][LB_AN];
-	wanB = WhatSpecies[GB_AN];
-	tnoB = Spe_Total_CNO[wanB];
-	Bnum = MP[GB_AN];
-
-	l1 = atv_ijk[Rn][1];
-	l2 = atv_ijk[Rn][2];
-	l3 = atv_ijk[Rn][3];
-	kRn = k1*(double)l1 + k2*(double)l2 + k3*(double)l3;
-	si = sin(2.0*PI*kRn);
-	co = cos(2.0*PI*kRn);
-
-	/* store EVec1 to temporary arrays */
-
-	for (j=0; j<tnoB; j++){
-          j1 = (Bnum + j - 1)*(ie2[myid2]-is2[myid2]+1) - is2[myid2];
-	  for (k=kmin; k<=kmax; k++){
-	    ReEVec1[j][k] = EVec1[spin][j1+k].r;
-	    ImEVec1[j][k] = EVec1[spin][j1+k].i;
-	  }
-	}
-
-	for (i=0; i<tnoA; i++){
-	  for (j=0; j<tnoB; j++){
-
-	    /***************************************************************
-               Note that the imagiary part is zero, 
-               since
-
-               at k 
-               A = (co + i si)(Re + i Im) = (co*Re - si*Im) + i (co*Im + si*Re) 
-               at -k
-               B = (co - i si)(Re - i Im) = (co*Re - si*Im) - i (co*Im + si*Re) 
-               Thus, Re(A+B) = 2*(co*Re - si*Im)
-                     Im(A+B) = 0
-	    ***************************************************************/
-
-	    d1 = 0.0;
-	    d2 = 0.0;
-	    d3 = 0.0;
-	    d4 = 0.0;
-
-	    for (k=kmin; k<=kmax; k++){
-
-	      ReA = ReEVec0[i][k]*ReEVec1[j][k] + ImEVec0[i][k]*ImEVec1[j][k];
-	      ImA = ReEVec0[i][k]*ImEVec1[j][k] - ImEVec0[i][k]*ReEVec1[j][k];
-
-	      d1 += ReA;
-	      d2 += ImA;
-	      d3 += ReA*TmpEIGEN[k];
-	      d4 += ImA*TmpEIGEN[k];
-	    }
-
-	    CDM1[p] += co*d1 - si*d2;
-	    EDM1[p] += co*d3 - si*d4;
-
-	    /* increment of p */
-	    p++;  
-
-	  }
-	}
-      }
-    } /* GA_AN */
-
-    if (measure_time){
-      dtime(&Etime0);
-      time82 += Etime0 - Stime0;
-    }
-
+    memset(CDM1, 0, (size_t)size_H1*sizeof(*CDM1));
+    memset(EDM1, 0, (size_t)size_H1*sizeof(*EDM1));
+    project_occupied(MP, n, spin, first, last, stride, 1, k1, k2, k3, weight,
+                     EIGEN[spin][kloop], EVec1[spin], CDM1, EDM1,
+                     &Stime0, &time81, &time82);
     finish_density(density, spin, matrices, 2, measure_time ? density_time : NULL);
   } /* if (all_knum==1) */
 
@@ -914,150 +559,17 @@ diagonalize1:
 
       if (measure_time) dtime(&Stime);
 
-      /* weight of k-point */ 
-
-      kw = (double)T_k_op[kloop];
-
-      po = 0;
-      kmin = 1;
-      kmax = MaxN;
+      double weight = T_k_op[kloop];
       if (ParDM_flag==1)
-        add_partial_density(partial, kloop0, kmin, kmax, n, k1, k2, k3, kw,
+        add_partial_density(partial, kloop0, 1, MaxN, n, k1, k2, k3, weight,
                             EIGEN[spin][kloop], EVec1[spin], NULL);
 
-      if (measure_time) dtime(&Stime1);
-
-      for (k=1; k<=MaxN; k++){
-
-	eig = EIGEN[spin][kloop][k];
-
-        if (xanes_calc==1) 
-  	  x = (eig - ChemP_XANES[spin])*Beta;
-        else 
-  	  x = (eig - ChemP)*Beta;
-
-	if (x<=-x_cut) x = -x_cut;
-	if (x_cut<=x)  x = x_cut;
-	FermiF = FermiFunc(x,spin,k,&k,&x);
-
-	tmp1 = sqrt(kw*FermiF);
-
-	for (i1=1; i1<=n; i1++){
-	  i = (i1-1)*n + k - 1;
-	  EVec1[spin][i].r *= tmp1;
-	  EVec1[spin][i].i *= tmp1;
-	}
-
-	/* find kmax */
-
-	if ( FermiF<FermiEps && po==0 ) {
-	  kmax = k;
-	  po = 1;         
-	}
-      }    
-
+      double start;
+      if (measure_time) dtime(&start);
+      project_occupied(MP, n, spin, 1, MaxN, n, 0, k1, k2, k3, weight,
+                       EIGEN[spin][kloop], EVec1[spin], CDM1, EDM1,
+                       &start, &time11A, &time11B);
       if (measure_time){
-        dtime(&Etime1);
-        time11A += Etime1 - Stime1;
-        dtime(&Stime1);
-      }
-
-      /* store EIGEN to a temporary array */
-
-      for (k=1; k<=MaxN; k++){
-        TmpEIGEN[k] = EIGEN[spin][kloop][k];
-      }
-
-      /* calculation of CDM1 and EDM1 */ 
-
-      p = 0;
-      for (GA_AN=1; GA_AN<=atomnum; GA_AN++){
-
-	wanA = WhatSpecies[GA_AN];
-	tnoA = Spe_Total_CNO[wanA];
-	Anum = MP[GA_AN];
-
-        /* store EVec1 to temporary arrays */
-
-        for (i=0; i<tnoA; i++){
-          i1 = (Anum + i - 1)*n - 1;
-          for (k=1; k<=MaxN; k++){
-            ReEVec0[i][k] = EVec1[spin][i1+k].r;
-            ImEVec0[i][k] = EVec1[spin][i1+k].i;
-          }
-        }
-
-	for (LB_AN=0; LB_AN<=FNAN[GA_AN]; LB_AN++){
-
-	  GB_AN = natn[GA_AN][LB_AN];
-	  Rn = ncn[GA_AN][LB_AN];
-	  wanB = WhatSpecies[GB_AN];
-	  tnoB = Spe_Total_CNO[wanB];
-	  Bnum = MP[GB_AN];
-
-	  l1 = atv_ijk[Rn][1];
-	  l2 = atv_ijk[Rn][2];
-	  l3 = atv_ijk[Rn][3];
-	  kRn = k1*(double)l1 + k2*(double)l2 + k3*(double)l3;
-	  si = sin(2.0*PI*kRn);
-	  co = cos(2.0*PI*kRn);
-
-          /* store EVec1 to temporary arrays */
-
-          for (j=0; j<tnoB; j++){
-            j1 = (Bnum + j - 1)*n - 1;
-            for (k=1; k<=MaxN; k++){
-              ReEVec1[j][k] = EVec1[spin][j1+k].r;
-              ImEVec1[j][k] = EVec1[spin][j1+k].i;
-            }
-          }
-
-	  for (i=0; i<tnoA; i++){
-	    for (j=0; j<tnoB; j++){
-
-	      /***************************************************************
-               Note that the imaginary part is zero, 
-               since
-
-               at k 
-               A = (co + i si)(Re + i Im) = (co*Re - si*Im) + i (co*Im + si*Re) 
-               at -k
-               B = (co - i si)(Re - i Im) = (co*Re - si*Im) - i (co*Im + si*Re) 
-               Thus, Re(A+B) = 2*(co*Re - si*Im)
-                     Im(A+B) = 0
-	      ***************************************************************/
-
-	      d1 = 0.0;
-	      d2 = 0.0;
-	      d3 = 0.0;
-	      d4 = 0.0;
-
-	      for (k=1; k<=MaxN; k++){
-
-                ReA = ReEVec0[i][k]*ReEVec1[j][k] + ImEVec0[i][k]*ImEVec1[j][k];
-                ImA = ReEVec0[i][k]*ImEVec1[j][k] - ImEVec0[i][k]*ReEVec1[j][k];
-
-                d1 += ReA;
-                d2 += ImA;
-                d3 += ReA*TmpEIGEN[k];
-                d4 += ImA*TmpEIGEN[k];
-	      }
-
-              CDM1[p] += co*d1 - si*d2;
-              EDM1[p] += co*d3 - si*d4;
-
-              /* increment of p */
-	      p++;  
-
-	    }
-	  }
-	}
-      } /* GA_AN */
-
-      if (measure_time){
-        dtime(&Etime1);
-        time11B += Etime1 - Stime1;
-
         dtime(&Etime);
         time11 += Etime - Stime;
       }
@@ -1205,28 +717,7 @@ diagonalize1:
   free(SP_NZeros);
   free(My_NZeros);
 
-  free(TmpEIGEN);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ReEVec0[i]);
-  }
-  free(ReEVec0);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ImEVec0[i]);
-  }
-  free(ImEVec0);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ReEVec1[i]);
-  }
-  free(ReEVec1);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ImEVec1[i]);
-  }
-  free(ImEVec1);
-
+  free(partial.window);
   if (partial.values!=CDM1) free(partial.values);
 
   /* for PrintMemory and allocation */
