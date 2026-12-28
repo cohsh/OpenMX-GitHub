@@ -335,6 +335,7 @@ test-lno test-pulay test-api test-fft test-force-density test-profile test-band 
 REPLAY_NAMES = Force dampingF deri_dampingF force_grid
 REPLAY_OBJECTS = $(addprefix reference-,$(addsuffix .o,$(REPLAY_NAMES)))
 REPLAY_DEFINES = -DForce=reference_force -DForce_With_VNA=reference_force_with_vna -DdampingF=reference_weight \
+                 -DCore_Gradient=reference_core_gradient -DPrepare_Reference_Grid=reference_prepare_grid \
                  -Dderi_dampingF=reference_slope -DIntegrate_Grid_Gradient=reference_grid
 
 .PHONY: test-force-replay
