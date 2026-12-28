@@ -7,8 +7,9 @@ import sys
 
 import openmx_performance as performance
 import openmx_results as results
+from openmx_catalog import load_environment, normalized_input
 from openmx_cli import actions, file_digest, finite, json_main, require
-from openmx_input import OpenMXInput, database_file, database_root
+from openmx_input import OpenMXInput, database_names, database_root
 
 
 SIDES = ("baseline", "candidate")
@@ -33,7 +34,7 @@ def evidence(folder):
                 stdout=file_digest(folder / "run.std"), output=file_digest(results.unique(folder, "*.out")))
 
 
-def evaluate(directory, plan, launch=None, *, records=None):
+def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None):
     """Run and replay use the same order, acceptance checks and summary."""
     require(plan["version"] == 1 and type(plan["profile"]) is bool, "invalid benchmark manifest")
     for field in ("pairs", "warmup_pairs", "threads", "top"):
@@ -60,6 +61,7 @@ def evaluate(directory, plan, launch=None, *, records=None):
     records = {} if records is None else records
     pairs = []
     input_hash = reference = None
+    environment_id = plan.get("environment_id")
     for phase, index, order in schedule(plan):
         folders = {side: directory / f"{index:03d}-{side}" for side in SIDES}
         for side in order:
@@ -89,7 +91,15 @@ def evaluate(directory, plan, launch=None, *, records=None):
                 require(record["cell_bohr"] and record["wall_seconds"] and record["peak_rss_kib"],
                         "missing measurement")
                 require(not plan["profile"] or record.get("profile"), "missing profile")
+                if "environment_id" in record or environment_id:
+                    environment_id = environment_id or record["environment_id"]
+                    require(record.get("environment_id") == environment_id, "measurement environment differs")
+                    load_environment(environment_dir or directory/"environments", environment_id)
+                    output["environment_id"] = environment_id
                 if state is not None:
+                    if "normalized" in state:
+                        actual = OpenMXInput((folder/"input.dat").read_text(encoding="utf-8"))
+                        require(normalized_input(actual) == state["normalized"], "different numerical input")
                     results.check_state(record, state)
                     if reference is None:
                         reference = record
@@ -136,8 +146,7 @@ def evaluate(directory, plan, launch=None, *, records=None):
 
 
 def database_files(doc, data):
-    return sorted({database_file(data, key.upper(), info[key])
-                   for info in doc.check(data)["species"].values() for key in ("pao", "vps")})
+    return [data / name for name in database_names(doc.check(data)["species"])]
 
 
 def run(args):
@@ -150,7 +159,8 @@ def run(args):
 
 
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
-             tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None):
+             tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
+             environment_id=None, environment_dir=None):
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
@@ -165,26 +175,28 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
 
     plan = dict(version=1, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
                 top=top, profile=profile, tolerances=tolerances, state=state,
-                sha256=fingerprints(), runs={}, max_ratios=ceilings)
+                sha256=fingerprints(), runs={}, max_ratios=ceilings, environment_id=environment_id)
+    environment_dir = environment_dir or directory/"environments"
 
     def launch(folder, side):
         metrics = performance.measure(folder, binaries[side], source, threads, data, profile=profile,
-                                      ranks=ranks, launcher=launcher, environment=environment)
+                                      ranks=ranks, launcher=launcher, environment=environment,
+                                      environment_dir=environment_dir)
         if metrics["returncode"]:
             return dict(status="process_failed", returncode=metrics["returncode"])
         if fingerprints() != plan["sha256"]:
             return dict(status="inputs_changed", returncode=0)
         return dict(status="recorded", returncode=0, sha256=evidence(folder))
 
-    return evaluate(directory, plan, launch)
+    return evaluate(directory, plan, launch, environment_dir=environment_dir)
 
 
-def report(directory, *, expected=None, records=None):
+def report(directory, *, expected=None, records=None, environment_dir=None):
     plan = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     try:
         if expected:
             require(all(plan[k] == value for k, value in expected.items()), "case manifest mismatch")
-        return evaluate(directory, plan, records=records)
+        return evaluate(directory, plan, records=records, environment_dir=environment_dir)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("invalid benchmark manifest") from exc
 

@@ -76,8 +76,17 @@ def basis_info(spec, optimize):
     return dict(basis=spec, pao=stem, channels=levels)
 
 
+def database_name(folder, stem):
+    return folder + "/" + stem + "." + folder.lower()
+
+
+def database_names(species):
+    return sorted({database_name(key.upper(), item[key])
+                   for item in species.values() for key in ("pao", "vps")})
+
+
 def database_file(root, folder, stem):
-    path = root / folder / (stem + "." + folder.lower())
+    path = root / database_name(folder, stem)
     require(root in path.resolve().parents, f"{folder} file is outside the selected database")
     require(path.is_file(), f"missing {folder}/{path.name}")
     return path

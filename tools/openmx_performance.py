@@ -10,7 +10,9 @@ import subprocess
 import sys
 import time
 
+from openmx_catalog import build, build_path, save_environment
 from openmx_cli import actions, file_digest, finite, json_main, require
+from openmx_environment import Observation, local_layout, metadata, observed, toolchain
 from openmx_input import OpenMXInput, prepare_case
 from openmx_profile import TOTALS, compact_profile
 
@@ -28,11 +30,15 @@ def timed_process(argv, directory, environment, log, inherit=False):
     start = time.monotonic()
     with subprocess.Popen(argv, cwd=str(directory), env=environment, close_fds=not inherit,
                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT) as child:
-        _, status, usage = os.wait4(child.pid, 0)
-        wall = time.monotonic() - start
+        observation = Observation(child.pid)
+        try:
+            _, status, usage = os.wait4(child.pid, 0)
+            wall = time.monotonic() - start
+        finally:
+            sample = observation.finish()
         child.returncode = (-os.WTERMSIG(status) if os.WIFSIGNALED(status)
                             else os.WEXITSTATUS(status))
-    return child.returncode, wall, peak_kib(usage.ru_maxrss, sys.platform)
+    return child.returncode, wall, peak_kib(usage.ru_maxrss, sys.platform), sample
 
 
 def rank_worker(ranks, executable, threads):
@@ -43,14 +49,16 @@ def rank_worker(ranks, executable, threads):
     require(rank is not None and 0 <= rank < ranks, "missing or invalid MPI rank")
     log = Path("run.std" if not rank else f"worker-{rank}.log")
     with log.open("xb") as stream:
-        code, _, rss = timed_process([executable, "input.dat", "-nt", threads],
+        code, _, rss, observation = timed_process([executable, "input.dat", "-nt", threads],
                                      Path("."), os.environ, stream, inherit=True)
     with Path(f"worker-{rank}.json").open("x") as stream:
-        json.dump(dict(rank=rank, returncode=code, peak_rss_kib=rss), stream)
+        local, size = local_layout()
+        json.dump(dict(rank=rank, returncode=code, peak_rss_kib=rss, local_rank=local,
+                       size=size, **observation), stream)
     return int(code != 0)
 
 
-def rank_peaks(directory, ranks):
+def rank_peaks(directory, ranks, observed_rows=None):
     peaks = []
     for index in range(ranks):
         row = json.loads((directory / f"worker-{index}.json").read_text())
@@ -58,6 +66,8 @@ def rank_peaks(directory, ranks):
                 "missing or unsuccessful MPI process")
         rss = row.get("peak_rss_kib")
         require(type(rss) is int and rss > 0, "invalid rank peak RSS")
+        if observed_rows is not None:
+            observed_rows.append(row)
         peaks.append(rss)
     return peaks
 
@@ -73,7 +83,7 @@ def launcher_args(launcher, ranks):
 
 
 def measure(directory, exe, source, threads=1, data=None, profile=False, *,
-            ranks=1, launcher=None, environment=None):
+            ranks=1, launcher=None, environment=None, environment_dir=None):
     """Launch the solver once, directly or through a specified MPI launcher."""
     prefix = launcher_args(launcher, ranks)
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
@@ -98,17 +108,25 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
                        OPENMX_PROFILE="1" if profile else "0")
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")
+    config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain()
+    meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct")
+    environment_id = save_environment(environment_dir or directory/"environments", meta)
     if prefix:
         argv = prefix + [sys.executable, str(Path(__file__).resolve()), "_rank",
                          str(ranks), str(executable), str(threads)]
     with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
-        code, wall, rss = timed_process(argv, directory, environment, log)
-    metrics = dict(wall_seconds=wall, peak_rss_kib=rss, rss_scope="direct_process", returncode=code,
+        code, wall, rss, sample = timed_process(argv, directory, environment, log)
+    metrics = dict(environment_id=environment_id, wall_seconds=wall, peak_rss_kib=rss, rss_scope="direct_process", returncode=code,
                    mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
     if prefix:
-        peaks = rank_peaks(directory, ranks) if code == 0 else []
+        samples = []
+        peaks = rank_peaks(directory, ranks, samples) if code == 0 else []
         metrics.update(peak_rss_kib=max(peaks) if peaks else None,
                        rank_peak_rss_kib=peaks, rss_scope="max_rank_process")
+    else:
+        samples = [sample]
+    if samples:
+        metrics["observed"] = observed(samples, threads)
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")

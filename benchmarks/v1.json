@@ -1,0 +1,311 @@
+{
+  "version": "v1",
+  "references": {
+    "upstream": "a4a8d4981d53e807b11a252d766d53c5f704ccf8",
+    "stable": "e2fe630d391a089c9780bfdce93aac4aa6cb0646",
+    "before": "f9e1aff96b162e930a0ddf3b2d6866a927ee0835"
+  },
+  "environment": {
+    "OMP_DYNAMIC": "FALSE",
+    "OMP_PROC_BIND": "close",
+    "OMP_PLACES": "cores",
+    "MKL_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "BLIS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "ceilings": {
+    "wall_seconds": 1.1,
+    "peak_rss_kib": 1.05
+  },
+  "tolerances": {
+    "tight": {
+      "energy_hartree": 1e-09,
+      "force_ha_bohr": 1e-09,
+      "spin_moment_muB": 1e-07,
+      "atomic_moment_muB": 1e-06
+    },
+    "metal": {
+      "energy_hartree": 1e-08,
+      "force_ha_bohr": 1e-07,
+      "spin_moment_muB": 1e-05,
+      "atomic_moment_muB": 1e-05
+    },
+    "cell": {
+      "energy_hartree": 1e-07,
+      "force_ha_bohr": 1e-06,
+      "spin_moment_muB": 1e-06,
+      "atomic_moment_muB": 1e-05
+    },
+    "relax": {
+      "energy_hartree": 1e-07,
+      "force_ha_bohr": 1e-05,
+      "spin_moment_muB": 1e-06,
+      "atomic_moment_muB": 1e-05,
+      "position_angstrom": 0.0001
+    }
+  },
+  "cases": {
+    "methane": {
+      "template": "Methane.dat",
+      "source_sha256": "3b57ee7e83019b169a34e3de71a34b6099ece4121d17fe35d4742d07c28efe7a",
+      "settings": {},
+      "generated_sha256": "3b57ee7e83019b169a34e3de71a34b6099ece4121d17fe35d4742d07c28efe7a",
+      "tolerances": "tight",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ],
+      "grid": [
+        64,
+        64,
+        64
+      ]
+    },
+    "diamond": {
+      "template": "Cdia.dat",
+      "source_sha256": "da5bf6796cc05f1e0748dd25dcf8d13e950f47856dcecc4520fd48fbd5775d65",
+      "settings": {
+        "scf.Kgrid": "1 1 2",
+        "scf.Ngrid": "16 16 16",
+        "scf.stress.tensor": "on"
+      },
+      "generated_sha256": "d00888a24dafb64e8ad4a704f41bdad3ffea9ea437392516d23e00106157335a",
+      "tolerances": "tight",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ],
+      "grid": [
+        16,
+        16,
+        16
+      ]
+    },
+    "gaas-soc": {
+      "template": "GaAs.dat",
+      "source_sha256": "b2571de088368e512c9967f770273aa6682563eb4bf77db5973b6d604bea1141",
+      "settings": {
+        "scf.Kgrid": "3 3 3"
+      },
+      "generated_sha256": "f6e6c65b4aec0665086a7d065dea77626634be19d0ebeed02b541a16ed4ecae9",
+      "tolerances": "tight",
+      "spin_range": [
+        -0.0001,
+        0.0001
+      ],
+      "grid": [
+        24,
+        24,
+        24
+      ]
+    },
+    "bcc-fe": {
+      "template": "unfolding_example/BCC_Fe_Perfect.dat",
+      "source_sha256": "e3ea3a9371d297f9487cf0ebef434b11c731e49e1058d2f8bd568035b6e383ca",
+      "settings": {
+        "scf.Kgrid": "5 5 5",
+        "MD.Type": "nomd"
+      },
+      "generated_sha256": "1e84ee979c87bf1a2e42626d6aeadc0421537c823a54c2eaba73c1dbf09d0f24",
+      "tolerances": "metal",
+      "spin_range": [
+        0.5,
+        5.0
+      ],
+      "grid": [
+        27,
+        27,
+        27
+      ]
+    },
+    "hydrogen": {
+      "template": "force_example/H2_GGA.dat",
+      "source_sha256": "d178d5b3a6c49773f93c9535e16deae26060c374c9ebf95bdf08e610559007ad",
+      "settings": {
+        "MD.Type": "nomd",
+        "scf.maxIter": "100"
+      },
+      "generated_sha256": "2c8f4438c7a636df6ba0459f168e1eb8b795a361c292f7b44cc412ee24ab7848",
+      "tolerances": "tight",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "fe-bcc-16": {
+      "template": "large_example/FeBCC.dat",
+      "source_sha256": "2d56ddf2c8a0a62408730f2e35b19f61b14b47441d7f06975dbbea741ba93e76",
+      "settings": {},
+      "generated_sha256": "2d56ddf2c8a0a62408730f2e35b19f61b14b47441d7f06975dbbea741ba93e76",
+      "tolerances": "metal",
+      "spin_range": [
+        8.0,
+        80.0
+      ]
+    },
+    "zrb2": {
+      "template": "large_example/ZrB2_2x2.dat",
+      "source_sha256": "6269cb09d553251bed54f475d3e0790c4554a0a40cc0e125d218399786996a77",
+      "settings": {},
+      "generated_sha256": "6269cb09d553251bed54f475d3e0790c4554a0a40cc0e125d218399786996a77",
+      "tolerances": "cell",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "diamond-dc": {
+      "template": "DIA216_DC.dat",
+      "source_sha256": "b17aba1f03d219cb851117a209e32bb47f0fc53e45362138be389be7c10c39dd",
+      "settings": {},
+      "generated_sha256": "b17aba1f03d219cb851117a209e32bb47f0fc53e45362138be389be7c10c39dd",
+      "tolerances": "cell",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "silicon-lno": {
+      "template": "Si8-LNO.dat",
+      "source_sha256": "0cd7076e90ee6dc6e282b194977f03338c304022d2dbcda0913e63ab2af25a05",
+      "settings": {},
+      "generated_sha256": "0cd7076e90ee6dc6e282b194977f03338c304022d2dbcda0913e63ab2af25a05",
+      "tolerances": "cell",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "diamond-krylov": {
+      "template": "large_example/DIA512-1.dat",
+      "source_sha256": "b667a8aed1b04b6e7468c279ce22c002ba402614894564fe3bd34501bd6cc02f",
+      "settings": {},
+      "generated_sha256": "b667a8aed1b04b6e7468c279ce22c002ba402614894564fe3bd34501bd6cc02f",
+      "tolerances": "cell",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "methane-ef": {
+      "template": "geoopt_example/Methane_EF.dat",
+      "source_sha256": "1301e7ec8d05c6068f7c59f3a37ec77c245655050185ffa8369f5f48dd332270",
+      "settings": {},
+      "generated_sha256": "1301e7ec8d05c6068f7c59f3a37ec77c245655050185ffa8369f5f48dd332270",
+      "tolerances": "relax",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    },
+    "diamond-64": {
+      "template": "DIA64_Band.dat",
+      "source_sha256": "1bbf15596406e130bd2068b187a99b0e29ae45b47c4ae6a91b57ef0db4b99f76",
+      "settings": {},
+      "generated_sha256": "1bbf15596406e130bd2068b187a99b0e29ae45b47c4ae6a91b57ef0db4b99f76",
+      "tolerances": "cell",
+      "spin_range": [
+        -1e-05,
+        1e-05
+      ]
+    }
+  },
+  "sets": {
+    "standard": {
+      "cases": [
+        "methane",
+        "diamond",
+        "gaas-soc",
+        "bcc-fe"
+      ],
+      "layouts": [
+        {
+          "ranks": 1,
+          "threads": 4
+        }
+      ],
+      "warmup_pairs": 1,
+      "pairs": 3
+    },
+    "smoke": {
+      "cases": [
+        "hydrogen"
+      ],
+      "layouts": [
+        {
+          "ranks": 1,
+          "threads": 1
+        }
+      ],
+      "warmup_pairs": 0,
+      "pairs": 1
+    },
+    "large": {
+      "cases": [
+        "fe-bcc-16",
+        "zrb2",
+        "diamond-dc",
+        "silicon-lno",
+        "diamond-krylov",
+        "methane-ef"
+      ],
+      "layouts": [
+        {
+          "ranks": 1,
+          "threads": 8
+        }
+      ],
+      "warmup_pairs": 1,
+      "pairs": 3
+    },
+    "scaling": {
+      "cases": [
+        "gaas-soc",
+        "diamond-64"
+      ],
+      "layouts": [
+        {
+          "ranks": 1,
+          "threads": 1
+        },
+        {
+          "ranks": 1,
+          "threads": 4
+        },
+        {
+          "ranks": 4,
+          "threads": 1
+        },
+        {
+          "ranks": 2,
+          "threads": 2
+        }
+      ],
+      "warmup_pairs": 1,
+      "pairs": 3
+    }
+  },
+  "stress_ha_bohr3": 1e-08,
+  "database": {
+    "PAO/As7.0.pao": "5086cbd85771b1a58aa181cd1e4181b7e865c855ef84e0bc7e7fc1cee69eb4b8",
+    "PAO/B7.0.pao": "be54b87052bf5e94f9878a92e2f66692af13168bdbd83f3d4afd1bf1a9c19db7",
+    "PAO/C5.0.pao": "03f7f3843ea89c87106a861cdee4a87d9324a948e1c41f101cc36c4b0e999934",
+    "PAO/C6.0.pao": "1442a834dbc2b9b55e8f11a20734c7b77765fa4e05ca3e1b1f004da46bfaaef4",
+    "PAO/Fe6.0S.pao": "e42ab5f418dd9f20ead6204843b9ff7495f43ed94b3566376b6e7ba3c5562b5b",
+    "PAO/Ga7.0.pao": "56c7dd5801872438caec84801813a18c91ebc66f3d66beb2872d32d2252a78ea",
+    "PAO/H5.0.pao": "31b4a1bb098e57fdde6c5158596929362f304909132dc9eeb2cc389c08fbbf46",
+    "PAO/H6.0.pao": "53ad2af2e281eef9320500b17176e612e607b01d7aca23cae644fa03965a1639",
+    "PAO/Si7.0.pao": "24c45d323ad0e4f652776791c0dd9a4c1357d7e63b91333503634401352f843f",
+    "PAO/Zr7.0.pao": "091bde9d6f0ad151991da731b36d3d41736bf6840ec6f4c9c88d3ed36116eb7f",
+    "VPS/As_PBE19.vps": "82a13ff8563f308440e63ccd551012c7a06eedab6cef6522a20997c9755dd541",
+    "VPS/B_PBE19.vps": "ceda8e581a2bc1d9eae39d7c7af8a23bb2d40009a14e4a8b0c0c8924e1900fde",
+    "VPS/C_CA19.vps": "1bb1fd54ad8171745b44f3a738c2579f251198f20c777e72d5c35fbc00e49200",
+    "VPS/C_PBE19.vps": "4b9c78eb72be25ca46366b8fd39c74ae7172d7db9e77b29782a42f71901b38a7",
+    "VPS/Fe_PBE19S.vps": "e136a81b91517301f6e4124a8f347487ac4639427d842b15088c9ff99b0061e7",
+    "VPS/Ga_PBE19.vps": "52825d621c3c4d8ea9ecd773630decc85acfa5b1849cb3b3c2a032d3867a3aec",
+    "VPS/H_PBE19.vps": "cdb7685cc3f34bd2bf81f809594bb4371728476d1a624dca291c4b9ff361c6fa",
+    "VPS/Si_PBE19.vps": "9a274b3f50cd247d53e735b8ad1669d491286934b61c295bcd6e8b6ba555d80a",
+    "VPS/Zr_PBE19.vps": "fa1bd0f8c7e304519b6cd4244f20fe1590018013862f627396bccfb2fd5413ba"
+  }
+}

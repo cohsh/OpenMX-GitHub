@@ -9,6 +9,7 @@ from pathlib import Path
 
 from openmx_cli import actions, digest, finite, json_main, number, require
 from openmx_scf import FINISH, summarize
+from openmx_schema import OBSERVED, SHA, check
 from openmx_profile import check_stage_times, read_profile
 
 
@@ -212,6 +213,12 @@ def read_run(path):
         else:
             require(scope == "direct_process", "incompatible peak RSS measurement scope")
         result["rss_scope"] = scope
+        if "environment_id" in meta:
+            result["environment_id"] = check(meta["environment_id"], SHA)
+            sample = check(meta.get("observed"), OBSERVED)
+            require(sample["ranks"] == result["mpi_ranks"] and sample["threads"] == result["omp_threads"],
+                    "observed parallel layout mismatch")
+            result["observed"] = sample
         wall, rss = meta.get("wall_seconds"), meta.get("peak_rss_kib")
         require(type(wall) in (float, int) and finite(wall) > 0
                 and type(rss) is int and rss > 0, "invalid wall time or peak RSS")
