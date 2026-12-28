@@ -59,18 +59,21 @@ td { white-space: nowrap; }
 <line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="299.86" y1="115.37" x2="366.00" y2="96.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="278.51" y1="70.48" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="278.51" cy="70.48" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">CH₄, EF · N=5 · 1 × 8 · 1.160×</text>
+<line x1="299.86" y1="115.37" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="299.86" cy="115.37" r="3.5" />
-<text x="373.00" y="101.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.835×</text>
-<line x1="297.78" y1="126.18" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="117.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.835×</text>
+<line x1="297.78" y1="126.18" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="297.78" cy="126.18" r="3.5" />
-<text x="373.00" y="133.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 3.189×</text>
-<line x1="305.70" y1="134.49" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 3.189×</text>
+<line x1="305.70" y1="134.49" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="305.70" cy="134.49" r="3.5" />
-<text x="373.00" y="165.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 3.969×</text>
-<line x1="180.51" y1="183.23" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="181.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 3.969×</text>
+<line x1="180.51" y1="183.23" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="180.51" cy="183.23" r="3.5" />
-<text x="373.00" y="197.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.415×</text>
+<text x="373.00" y="213.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.415×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -90,6 +93,18 @@ td { white-space: nowrap; }
 | Cdia | 25.378 | 6.393 | 3.969× | 624.72 | 233.39 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
 | GaAs · SOC | 22.808 | 7.152 | 3.189× | 944.92 | 321.75 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.7e-11 | 5e-12 | Pass |
 | BCC Fe | 23.458 | 8.274 | 2.835× | 894.98 | 390.99 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 1e-12 | Pass |
+
+</div>
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [05690d7](https://github.com/cohsh/OpenMX-GitHub/commit/05690d7660ef3226c45328e1dbc8267210da27c4) · 2026-12-28 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-28-large-90192116002f.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane · EF | 17.586 | 15.163 | 1.160× | 1192.95 | 254.48 | 5 | 16 | 1 | 8 | 1×1×1 | 70×63×70 | 2.46e-08 | 4.05e-08 | Pass |
 
 </div>
 

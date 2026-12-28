@@ -43,6 +43,7 @@ The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measur
 - [2026-12-28 · scaling · v1 · ordinary timing · subset · a4a8d49 → 86ac6e2](2026-12-28-scaling-42724252f8ed.json)
 - [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → 3b4937c](2026-12-28-large-c667d7ba94ac.json)
 - [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → c869f0f](2026-12-28-large-c53cd0c9779e.json)
+- [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → 05690d7](2026-12-28-large-90192116002f.json)
 - [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → 16b2bba](2026-12-28-large-8368e2218170.json)
 - [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → a598ec1](2026-12-28-large-53ec78a997ee.json)
 - [2026-12-28 · large · v1 · ordinary timing · subset · a4a8d49 → 33870e4](2026-12-28-large-4e831df68c65.json)
