@@ -9,8 +9,16 @@
 #include "../source/force_density.h"
 #include "../source/force_vna.h"
 
-typedef double CalculateForce(double *****, double ******, double *****, double *****, double *****);
-extern CalculateForce reference_force, __real_Force;
+typedef double CalculateForce(double *****, double ******, double *****, double *****, double *****, double *);
+extern CalculateForce __real_Force_With_VNA;
+extern double reference_force(double *****, double ******, double *****, double *****, double *****);
+
+static double standalone(double *****kinetic, double ******nl, double *****overlap,
+                         double *****density, double *****energy_density, double *unused)
+{
+  (void)unused;
+  return reference_force(kinetic, nl, overlap, density, energy_density);
+}
 
 /* Force weights the local projector derivatives in place. Rebuild the
    receiving slot through normal communication on each pass. */
@@ -45,8 +53,8 @@ static Type_DS_VNA *snapshot(Type_DS_VNA *image)
   return image;
 }
 
-double __wrap_Force(double *****kinetic, double ******nl, double *****overlap,
-                    double *****density, double *****energy_density)
+double __wrap_Force_With_VNA(double *****kinetic, double ******nl, double *****overlap,
+                             double *****density, double *****energy_density, double *vna)
 {
   if (Cnt_switch || Hub_U_switch || MD_switch || !scf_convergence_flag ||
       core_hole_state_flag || Constraint_NCS_switch || Zeeman_NCS_switch || Zeeman_NCO_switch){
@@ -56,7 +64,7 @@ double __wrap_Force(double *****kinetic, double ******nl, double *****overlap,
   }
   static int calls;
   const int reverse = calls++%2;
-  CalculateForce *run[2] = {reference_force, __real_Force};
+  CalculateForce *run[2] = {standalone, __real_Force_With_VNA};
   double elapsed[2], maximum[2];
   double (*saved)[7] = Force_Buffer((size_t)Matomnum+1, sizeof(*saved), 0);
   Type_DS_VNA *image = snapshot(NULL);
@@ -68,7 +76,7 @@ double __wrap_Force(double *****kinetic, double ******nl, double *****overlap,
       saved[a][3+d] = Gxyz[g][41+d];
     }
   }
-  elapsed[reverse] = run[reverse](kinetic, nl, overlap, density, energy_density);
+  elapsed[reverse] = run[reverse](kinetic, nl, overlap, density, energy_density, vna);
   if (image) snapshot(image);
   free(image);
   for (int a=1; a<=Matomnum; a++){
@@ -81,7 +89,7 @@ double __wrap_Force(double *****kinetic, double ******nl, double *****overlap,
       saved[a][d] = value;
     }
   }
-  elapsed[!reverse] = run[!reverse](kinetic, nl, overlap, density, energy_density);
+  elapsed[!reverse] = run[!reverse](kinetic, nl, overlap, density, energy_density, vna);
   double error = 0;
   for (int a=1; a<=Matomnum; a++){
     int g = M2G[a];

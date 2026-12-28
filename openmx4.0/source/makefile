@@ -304,7 +304,8 @@ TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_var
 
 force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force.o Stress.o Total_Energy.o: force_density.h
 force_vna.o force_projector.o: force_vna.h
-Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
+DFT.o: force_density.h
+DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
 Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h force_density.h
 force_projector.o: force_spin.h
 Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
@@ -333,7 +334,7 @@ test-lno test-pulay test-api test-fft test-force-density test-profile test-band 
 # Always rebuild the reference objects when the selected tree changes.
 REPLAY_NAMES = Force dampingF deri_dampingF force_grid
 REPLAY_OBJECTS = $(addprefix reference-,$(addsuffix .o,$(REPLAY_NAMES)))
-REPLAY_DEFINES = -DForce=reference_force -DdampingF=reference_weight \
+REPLAY_DEFINES = -DForce=reference_force -DForce_With_VNA=reference_force_with_vna -DdampingF=reference_weight \
                  -Dderi_dampingF=reference_slope -DIntegrate_Grid_Gradient=reference_grid
 
 .PHONY: test-force-replay
@@ -342,7 +343,7 @@ test-force-replay: $(OBJS) ../tests/force_replay.c
 	set -e; for name in $(REPLAY_NAMES); do \
 	  $(CC) -I. $(REPLAY_DEFINES) -c "$(FORCE_REFERENCE)/$$name.c" -o reference-$$name.o; \
 	done
-	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force $(LIB) -lm -o $@
+	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force_With_VNA $(LIB) -lm -o $@
 
 .PHONY: check
 check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping

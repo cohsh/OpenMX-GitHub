@@ -18,6 +18,7 @@ typedef struct {
   StressPart *stress;
   int spinor;
   double *serial_stress;
+  int forces;
 } ProjectorTask;
 
 typedef struct {
@@ -470,7 +471,7 @@ static void endpoints(void *context, int remote)
           accumulate(task, &w, 0, a, 0, q, 0, force, tensor);
           if (task.spinor && q) accumulate(task, &w, 0, a, q, 0, 0, force, tensor);
         }
-        if (!tensor)
+        if (task.forces)
           for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
         dtime(&end);
         time_per_atom[g] += end-begin;
@@ -661,9 +662,9 @@ static void center_terms(ProjectorTask task, int a, double (*sums)[3])
   free(pairs);
 }
 
-void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor)
+static void derivatives(ProjectorKind kind, ForceDensity density, int forces, double *tensor)
 {
-  if (!tensor){
+  if (forces){
     for (int a=1; a<=Matomnum; a++)
       for (int d=0; d<3; d++) Gxyz[F_M2G[a]][41+d] = 0.0;
   }
@@ -680,11 +681,11 @@ void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *ten
   int spinor = kind!=NEUTRAL_PROJECTOR && SpinP_switch==3 && density.imag!=NULL;
   if (kind==CORE_PROJECTOR && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]) spinor = 0;
   double local[9] = {0.0};
-  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL, spinor, local};
-  int profile = kind==NEUTRAL_PROJECTOR && !tensor;
+  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL, spinor, local, forces};
+  int profile = kind==NEUTRAL_PROJECTOR && forces;
   double start = OpenMX_StartTimer(0);
   /* Only the force calculation weights the neutral-atom overlaps. */
-  if (kind==NEUTRAL_PROJECTOR && !tensor) VNA_Prepare();
+  if (kind==NEUTRAL_PROJECTOR && forces) VNA_Prepare();
   if (kind==NONLOCAL_PROJECTOR && Cnt_switch){
     for (int s=0; s<=SO_switch; s++)
       for (int d=0; d<4; d++) Cont_Matrix1(DS_NL[s][d], CntDS_NL[s][d]);
@@ -703,7 +704,8 @@ void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *ten
     Sum_Thread_Stress(task.stress, capacity, 1.0, local);
     free(task.stress);
     MPI_Allreduce(local, tensor, 9, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    return;
+    if (!forces) return;
+    task.stress = NULL;
   }
 
   MPI_Barrier(mpi_comm_level1);
@@ -732,4 +734,14 @@ void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *ten
     Report_Force_Term(label, rank, a, Gxyz[g][41], Gxyz[g][42], Gxyz[g][43]);
     for (int d=0; d<3; d++) Gxyz[g][17+d] += Gxyz[g][41+d];
   }
+}
+
+void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor)
+{
+  derivatives(kind,density,tensor==NULL,tensor);
+}
+
+void Neutral_Force(ForceDensity density, double *tensor)
+{
+  derivatives(NEUTRAL_PROJECTOR,density,1,tensor);
 }

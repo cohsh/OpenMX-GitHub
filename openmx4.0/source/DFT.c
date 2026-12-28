@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include "openmx_common.h"
 #include "openmx_profile.h"
+#include "force_projector.h"
 #include "mixing_grid.h"
 #include "band_solver.h"
 #include "Inputtools.h"
@@ -2079,10 +2080,15 @@ double DFT(int MD_iter, int Cnt_Now)
                calculation of forces
   ****************************************************/
 
-  if (!orbitalOpt_Force_Skip) time7 += Force(H0,DS_NL,OLP,DM[0],EDM);
-  
+  /* Both terms use the same endpoint gradients at the converged density.
+     Keep stress-only and contracted-orbital paths independent. */
+  StressPart vna_tensor;
+  double *vna = scf_stress_flag && !orbitalOpt_Force_Skip && ProExpn_VNA==1 &&
+                F_VNA_flag==1 && SpinP_switch<=1 && !Cnt_switch ? vna_tensor : NULL;
+  if (!orbitalOpt_Force_Skip) time7 += Force_With_VNA(H0,DS_NL,OLP,DM[0],EDM,vna);
+
   double stress_time = 0.0;
-  if (scf_stress_flag) stress_time = Stress(H0,DS_NL,OLP,DM[0],EDM);
+  if (scf_stress_flag) stress_time = Stress_With_VNA(H0,DS_NL,OLP,DM[0],EDM,vna);
 
   /****************************************************
      set Pulay_SCF = Pulay_SCF_original in anycase

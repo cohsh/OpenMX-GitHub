@@ -28,8 +28,23 @@ void Assemble_Projector_Matrix(ProjectorMatrix matrix, int rank, int size,
 void Finish_Spin_Projector(ProjectorMatrix matrix, int rank, int size,
                            int timed, double *remote, double *local);
 
-/* A null tensor selects atomic forces. */
+/* The SCF driver may pass a single stack-owned tensor from Force to Stress.
+   The standalone entry points do not retain state between calls. */
+double Force_With_VNA(double *****h0, double ******nl, double *****olp,
+                      double *****dm, double *****edm, double *vna);
+double Stress_With_VNA(double *****h0, double ******nl, double *****olp,
+                       double *****dm, double *****edm, const double *vna);
+
+/* Retain the five-argument standalone interfaces. */
+#define OPENMX_STANDALONE_DERIVATIVE(name) \
+  double name(double *****h0, double ******nl, double *****olp, \
+              double *****dm, double *****edm) \
+  { \
+    return name ## _With_VNA(h0,nl,olp,dm,edm,NULL); \
+  }
+
 void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor);
+void Neutral_Force(ForceDensity density, double *tensor);
 void Core_Gradient(int center, int atom, int h, int q, double *****overlap,
                    SpinOrbitalBlock x, SpinOrbitalBlock y, SpinOrbitalBlock z);
 

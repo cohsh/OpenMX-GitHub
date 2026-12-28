@@ -61,19 +61,18 @@ static void reduce_thread_stress(int rank, const char *label, StressPart *parts,
   reduce_stress(rank, label, local, enabled);
 }
 
-static void projector_stress(ProjectorKind kind, ForceDensity density, int rank)
+static void projector_stress(ProjectorKind kind, ForceDensity density, int rank, const double *saved)
 {
   double tensor[9];
-  Projector_Derivatives(kind, density, tensor);
+  if (!saved) Projector_Derivatives(kind, density, tensor);
   add_stress(rank, kind==NEUTRAL_PROJECTOR ? "  Stress: projector expansion of VNA "
-                                          : " Components of stress HNL: ", tensor);
+                                          : " Components of stress HNL: ", saved ? saved : tensor);
 }
 
-double Stress(double *****H0,
-	      double ******DS_NL,
-	      double *****OLP,
-	      double *****CDM,
-	      double *****EDM)
+OPENMX_STANDALONE_DERIVATIVE(Stress)
+
+double Stress_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
+                       double *****CDM, double *****EDM, const double *vna)
 {
   /*** variables **/
   int Nc,GNc,GRc,Cwan,s1,s2;
@@ -749,7 +748,7 @@ double Stress(double *****H0,
     Stress4();
   }
   else if (ProExpn_VNA==1 && F_VNA_flag==1){
-    projector_stress(NEUTRAL_PROJECTOR, density, myid);
+    projector_stress(NEUTRAL_PROJECTOR, density, myid, vna);
   }
 
   dtime(&etime);
@@ -789,7 +788,7 @@ double Stress(double *****H0,
             Stress from non-local potentials 
   ****************************************************/
 
-  projector_stress(NONLOCAL_PROJECTOR, density, myid);
+  projector_stress(NONLOCAL_PROJECTOR, density, myid, NULL);
 
   /* begin(yshiihara) */
   /****************************************************

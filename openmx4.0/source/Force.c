@@ -46,11 +46,10 @@ static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy
 
 static void Force4();
 
-double Force(double *****H0,
-             double ******DS_NL,
-             double *****OLP,
-             double *****CDM,
-             double *****EDM)
+OPENMX_STANDALONE_DERIVATIVE(Force)
+
+double Force_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
+                      double *****CDM, double *****EDM, double *vna)
 {
   static int firsttime=1;
   int Nc,GNc,GRc,Cwan,s1,s2;
@@ -339,7 +338,7 @@ double Force(double *****H0,
     Force4();
   }
   else if (ProExpn_VNA==1 && F_VNA_flag==1){
-    Projector_Derivatives(NEUTRAL_PROJECTOR, density, NULL);
+    Neutral_Force(density, vna);
   }
 
   OpenMX_StopTimer(PROFILE_FORCE_VNA, stime, 0);
