@@ -1,24 +1,25 @@
 ---
 name: openmx-performance
-description: Run or replay fixed OpenMX CPU benchmarks, compare timings and peak memory, and diagnose solver or MPI and OpenMP scaling bottlenecks.
+description: Build, resume and analyze fixed OpenMX CPU benchmarks, select cases from changed files, compare wall time and peak memory, and diagnose SCF and parallel bottlenecks.
 ---
 
 # Measure OpenMX CPU performance
 
 ## Choose the comparison
 
-- **Code change.** Start with `python3 tools/openmx_suite.py plan standard`.
-  For cumulative speedup, [record both builds](../../docs/benchmarks.md#record-the-builds)
-  and [measure directly against upstream](../../docs/benchmarks.md#measure-and-replay).
-  [Retain the upstream build and study](../../docs/benchmarks.md#reuse-an-upstream-measurement).
-  Use `--reuse-upstream` for routine checks under identical conditions.
-  Repeat the direct measurement after environment changes and before
-  publishing gains. Run the [publication check](../../docs/benchmarks.md#update-the-public-table).
-  Check the reference and candidate IDs before quoting a ratio. Use a
-  separate pre-change study to attribute an improvement to one edit.
-  Compare profiles separately when both builds support counters.
-  Use `report` for one study. The suite's `compare`
-  pairs the candidates of two studies, so check for drift between them.
+- **Code change.** Use the [CPU workflow](../../docs/benchmarks.md#run-the-cpu-workflow).
+  Start with `python3 tools/openmx_suite.py focus --since "$PREVIOUS"` or
+  `focus --changed FILE...`. Review indirect effects before selecting
+  cases. Run `workflow standard` with verified sources and a private store.
+  For routine work, inspect `build_reuse` and `conditions.reuse`.
+  Resume the original study with `--resume` only under matching conditions.
+  Remeasure both binaries with `--direct` after environment changes and before
+  publishing gains. Apply the [publication checks](../../docs/benchmarks.md#update-the-public-table).
+- **Interpretation.** Inspect the local `summary.md` and JSON analysis.
+  Use `python3 tools/openmx_suite.py analyze` for verified history or
+  supply study directories. Inspect invalid cases and cost alerts first.
+  Use `report` for one study and `compare` for changes between candidates.
+  The primary ratio always compares directly to unmodified 4.0.1.
 - **Workload dependence.** Start with v1 large and scaling. Use the
   [v2 series](../../docs/benchmarks.md#separate-size-sampling-and-parallelism)
   to vary one factor at a time. Report wall time, peak process RSS, SCF

@@ -69,6 +69,75 @@ timers can overlap. The development speedup over upstream uses the same
 layout. Strong-scaling efficiency uses one build and a fixed input,
 dividing the wall-time ratio by the worker-count ratio.
 
+## Run the CPU workflow
+
+Start with two **already obtained** source trees. Match the unmodified
+4.0.1 source and candidate to the [registered source IDs](../benchmarks/published.json).
+Set `REF` and `NEW` to the checkout roots, `REVISION` to the full registered
+candidate commit, `DATA` to DFT_DATA19, and `STORE` to a persistent private
+directory outside both trees. Use a separate working directory for each
+study. Export the actual `CC` and `FC` commands including flags. Set `LIB`
+and `MKLROOT` if needed. Use expanded options without shell substitutions.
+Run both builds in the same CPU allocation and software environment.
+Set `PREVIOUS` to the full commit ID from which to inspect source changes.
+
+```sh
+python3 tools/openmx_suite.py focus --since "$PREVIOUS"
+python3 tools/openmx_suite.py plan standard --data "$DATA"
+
+run_study() {
+  python3 tools/openmx_suite.py workflow "$@" \
+    --upstream-source "$REF/openmx4.0/source" \
+    --candidate-source "$NEW/openmx4.0/source" \
+    --revision "$REVISION" --store "$STORE" --data "$DATA"
+}
+
+run_study standard paired --direct --export records > paired.json
+run_study standard daily > daily.json
+```
+
+`focus` compares tracked CPU filenames to a full commit in the checkout
+containing the tools. With a source archive, pass `--changed Force.c` or
+another list of affected files. The suggestions always include standard.
+Review indirect dependencies, then run selected cases with the same
+function, for example `run_study size carbon --version v2 --case d64-k2`.
+For MPI layouts, supply the [launcher](#measure-and-replay) as for `run`.
+
+The workflow checks both source digests and stages only the corresponding
+build inputs. It looks up each build by source, revision, build variables,
+compiler information and CPU. It checks the binary digest and observed
+toolchain again on reuse. A changed runtime dependency can invalidate a
+recipe. Investigate the change and use a separate store for a new stack.
+To adopt a pre-existing verified upstream binary in this store, supply
+`--upstream-build "$STORE/builds/$DIGEST/openmx"` on the first invocation.
+
+- **Direct.** `--direct` measures both executables and retains the reference.
+  Only a direct study can use `--export`. It writes compact records for
+  [review and table generation](#update-the-public-table).
+- **Daily.** Without `--direct`, the workflow looks for a compatible direct
+  study. When one is available it runs only the candidate and records the
+  original date and manifest digest. Otherwise it measures both builds.
+- **Interrupted.** Repeat the same command with `--resume` and the original
+  study directory. Keep the same arguments and environment. Completed
+  measurements are checked before the next launch. Unrecorded attempts
+  and interrupted processes can be retried. A changed input, modified
+  record or failed scientific comparison requires investigation. Keep
+  failed studies separate from new trials. `run` also accepts `--resume`
+  with the original baseline arguments.
+
+Each workflow produces JSON on standard output and a local `summary.md`
+with links to the study manifest and environment. Check the exit status
+and inspect the checks for each case. Keep these outputs private. Use
+`python3 tools/openmx_suite.py analyze paired` to reanalyze direct studies,
+adding `--reuse-upstream "$SAVED"` for a candidate-only study. Omit all
+arguments to `analyze` to read the verified fixed-suite history.
+
+The analysis separates atom count, basis dimension, full mesh size and
+parallel layout. It reports SCF samples for each run and DFT seconds per
+sample. Ranked stage times are maxima over ranks and can overlap. The
+band exchange timer includes waiting and covers only that exchange when
+a local profile provides it. An unknown timer carries no cost estimate.
+
 ## Record the builds
 
 Use clean source trees at the two public revisions and the same
@@ -253,6 +322,12 @@ study. Atom counts and orbital counts describe the input basis before
 spin multiplicity. The memory capacity is the operating system's
 reported total. Only identified library providers are listed alongside
 the table. The linked environment record includes unknown fields.
+
+Each scatter plot uses the same wall-time medians as the direct tables
+for a single environment, date and binary pair. Both logarithmic axes use
+the same scale. A point on the line marked 2× represents a development
+time of half the upstream time. Cases without a valid ratio remain in
+the table and have no plotted point.
 
 Ties on the latest date are shown together. If a processor has no direct
 measurement for the current CPU sources, its last measured revision
