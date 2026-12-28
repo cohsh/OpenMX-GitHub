@@ -1,4 +1,4 @@
-"""Collect selected CPU benchmark facts without keeping raw discovery output."""
+"""Collect selected benchmark facts without keeping raw discovery output."""
 
 import os
 from pathlib import Path
@@ -9,7 +9,7 @@ import sys
 import threading
 
 from openmx_cli import require
-from openmx_schema import (BINDING, BUILD, CPU, FLAGS, LIBRARIES, OBSERVATION_MS, PLATFORM,
+from openmx_schema import (BINDING, BUILD, CPU, FLAGS, GPU, LIBRARIES, OBSERVATION_MS, PLATFORM,
                            THREAD_KEYS, UNKNOWN, VERSION, check, check_environment, check_observed,
                            known, positive)
 
@@ -74,10 +74,27 @@ def binding(env, launcher):
                 transport=known(env.get("I_MPI_FABRICS"), BINDING["transport"]))
 
 
-def metadata(toolchain, env, launcher="direct"):
+def single_cuda_device():
+    """Only associate inventory with the solver on a single-device host."""
+    rows = probe(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
+                  "--format=csv,noheader,nounits"]).splitlines()
+    fields = [v.strip() for v in rows[0].split(",")] if len(rows) == 1 else []
+    if len(fields) != 3:
+        return dict(model=UNKNOWN, vram_mib=UNKNOWN), UNKNOWN
+    name, memory, driver = fields
+    model = known(re.sub(r" [0-9]{1,3}GB(?: HBM[0-9]e?)?$", "", name), GPU)
+    return dict(model=model, vram_mib=count(memory)), known(driver, VERSION)
+
+
+def metadata(toolchain, env, launcher="direct", *, single_cuda=False):
     system = dict(os=known(sys.platform, PLATFORM["os"]), release=release(os.uname().release),
                   architecture=known(os.uname().machine, PLATFORM["architecture"]))
     hardware, _ = topology()
+    if single_cuda:
+        device, version = single_cuda_device()
+        hardware.update(gpu_count=1, gpus=[device])
+        driver = dict(provider="NVIDIA", version=version, evidence="runtime" if version != UNKNOWN else UNKNOWN)
+        toolchain = dict(toolchain, libraries=dict(toolchain["libraries"], gpu_driver=driver))
     return check_environment(dict(schema=1, hardware=hardware, platform=system, build=toolchain,
                                   binding=binding(env, launcher)))
 
@@ -278,7 +295,7 @@ def local_layout():
     return None, None
 
 
-def observed(samples, threads):
+def observed(samples, threads, *, single_cuda=False):
     ranks = len(samples)
     per_node = sorted(s["size"] for s in samples if s.get("local_rank") == 0)
     if ranks == 1:
@@ -300,6 +317,6 @@ def observed(samples, threads):
         cpu_masks=masks if all(masks) else UNKNOWN,
         affinity_width=[len(mask) for mask in masks] if all(masks) else UNKNOWN,
         active_cores=cores, max_tasks_per_rank=tasks or UNKNOWN,
-        transport="none" if ranks == 1 else UNKNOWN, gpu_count=0,
-        gpus_per_rank=[0]*ranks, thread_runtime=UNKNOWN,
+        transport="none" if ranks == 1 else UNKNOWN, gpu_count=int(single_cuda),
+        gpus_per_rank=[int(single_cuda)]*ranks, thread_runtime=UNKNOWN,
         libraries=sorted({lib for s in samples for lib in s["libraries"]})))

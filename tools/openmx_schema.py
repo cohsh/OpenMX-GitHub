@@ -25,6 +25,7 @@ FLAGS = {"-O0", "-O1", "-O2", "-O3", "-Os", "-Og", "-Ofast", "-Oz", "-g", "-fcom
          "-fp-model=precise", "-fp-model=strict", "-fp-model=fast", "-fp-model=fast=1",
          "-fp-model=fast=2", "-no-prec-div", "-prec-div", "-fno-math-errno", "-fPIC",
          "-fno-strict-aliasing", "-funroll-loops", "-ftree-vectorize", "-fno-tree-vectorize",
+         "-Dnosse", "-DOPENMX_USE_CUDA",
          "-fgnu89-inline", "-fallow-argument-mismatch", "-fdefault-real-8", "-fdefault-integer-8",
          "-march=native", "-mtune=native", "-xHost", "-xHOST", "-xCORE-AVX2", "-xCORE-AVX512",
          "-mavx", "-mavx2", "-mfma", "-mno-fma", "-mavx512f", "-march=core-avx2",

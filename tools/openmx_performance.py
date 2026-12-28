@@ -1,8 +1,9 @@
-"""Measure a direct OpenMX CPU run or compare paired run directories."""
+"""Measure a direct OpenMX run or compare paired run directories."""
 
 import argparse
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 from statistics import median
@@ -10,12 +11,12 @@ import subprocess
 import sys
 import time
 
-from openmx_catalog import build, build_path, load_environment, save_environment
+from openmx_catalog import build, build_path, load_environment, save_environment, save_json
 from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_environment import Observation, local_layout, metadata, observed, toolchain
 from openmx_input import OpenMXInput, prepare_case
 from openmx_profile import TOTALS, compact_profile
-from openmx_schema import TIMING
+from openmx_schema import TIMING, UNKNOWN
 
 
 def peak_kib(rss, platform):
@@ -95,10 +96,15 @@ def launcher_args(launcher, ranks):
 
 
 def measure(directory, exe, source, threads=1, data=None, profile=False, *,
-            ranks=1, launcher=None, environment=None, environment_dir=None):
+            ranks=1, launcher=None, environment=None, environment_dir=None, lno_cuda=False):
     """Launch the solver once, directly or through a specified MPI launcher."""
-    environment = cpu_environment(os.environ if environment is None else environment)
+    environment = os.environ if environment is None else environment
     prefix = launcher_args(launcher, ranks)
+    if lno_cuda:
+        require(not prefix and ranks == 1, "CUDA measurements require a single direct rank")
+        environment = dict(environment, OPENMX_LNO_BACKEND="cuda")
+    else:
+        cpu_environment(environment)
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
             "direct measurement requires Linux or macOS")
     require(threads > 0, "threads must be positive")
@@ -122,13 +128,23 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")
     config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain(executable)
-    meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct")
-    environment_id = save_environment(environment_dir or directory/"environments", meta)
+    meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct",
+                    single_cuda=lno_cuda)
     if prefix:
         argv = prefix + [sys.executable, str(Path(__file__).resolve()), "_rank",
                          str(ranks), str(executable), str(threads)]
     with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
         code, wall, rss, sample = timed_process(argv, directory, environment, log)
+    if lno_cuda:
+        # Never label a CPU fallback, an ineligible path or a mixed run as a GPU measurement.
+        with (directory / "run.std").open(encoding="utf-8", errors="replace") as stream:
+            solves = [line.strip() for line in stream if line.startswith("<DC-LNO> rank=")]
+        if code or not solves or not all(re.fullmatch(
+                r"<DC-LNO> rank=0 cuda=[1-9][0-9]* lapack=0 spectral=0", line) for line in solves):
+            # Exclude these files from the reader for historical, uninstrumented runs.
+            save_json(directory/"metrics.json", dict(status="unconfirmed_cuda", process_returncode=code))
+            raise ValueError("expected successful DC-LNO CUDA solves without fallback")
+    environment_id = save_environment(environment_dir or directory/"environments", meta)
     metrics = dict(environment_id=environment_id, timing=TIMING.copy(), wall_seconds=wall, peak_rss_kib=rss,
                    rss_scope="direct_process", returncode=code,
                    mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
@@ -140,7 +156,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     else:
         samples = [sample]
     if samples:
-        metrics["observed"] = observed(samples, threads)
+        metrics["observed"] = observed(samples, threads, single_cuda=lno_cuda)
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")
@@ -234,6 +250,13 @@ def check_conditions(first, other, *, scaling=False):
     if not old and not new:
         return  # Historical runs have no machine record.
     require(old and new, "missing environment on one side")
+    for row in (first, other):
+        if row["observed"]["gpu_count"]:
+            context = row.get("context", {})
+            devices = context.get("hardware", {}).get("gpus", [])
+            require(len(devices) == row["observed"]["gpu_count"] and
+                    all(UNKNOWN not in device.values() for device in devices),
+                    "incomplete GPU inventory")
     changed = []
     if old != new:
         if first.get("context") and other.get("context"):
@@ -365,6 +388,7 @@ def main():
     single.add_argument("--threads", type=int, default=1)
     single.add_argument("--data", type=Path)
     single.add_argument("--profile", action="store_true", help="request and verify detailed rank data")
+    single.add_argument("--lno-cuda", action="store_true", help="require CUDA for local DC-LNO solves")
     inspect = commands.add_parser("profile", help="summarize one detailed OpenMX profile")
     inspect.add_argument("run", type=Path)
     inspect.add_argument("--top", type=int, metavar="N")
@@ -385,7 +409,8 @@ def main():
                        elapsed_seconds=record["elapsed_seconds"], scf_samples=record["scf_samples"])
         return summary, int(not has_energy(record))
     if args.action == "measure":
-        report = measure(args.directory, args.exe, args.input, args.threads, args.data, args.profile)
+        report = measure(args.directory, args.exe, args.input, args.threads, args.data, args.profile,
+                         lno_cuda=args.lno_cuda)
         if report["returncode"]:
             return dict(report, status="process_failed"), 1
         record = read_run(args.directory)

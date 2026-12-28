@@ -273,6 +273,11 @@ class PerformanceTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     measure(directory, exe, source, 3)
                 self.assertEqual(launch.call_count, 1)
+                # A clean exit alone supplies no evidence of device use.
+                with patch("os.wait4", return_value=(1, 0, usage)), self.assertRaisesRegex(
+                        ValueError, "without fallback"):
+                    measure(Path(root) / "empty", exe, source, 3, lno_cuda=True)
+                self.assertTrue((Path(root) / "empty" / "metrics.json").is_file())
 
 
 if __name__ == "__main__":
