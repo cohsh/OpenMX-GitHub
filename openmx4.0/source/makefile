@@ -209,6 +209,7 @@ openmx:	$(OBJS)
 	$(CC) -c $< -o $@
 
 band_solver.o: lapack_prototypes.h
+Divide_Conquer_LNO.o: band_solver.h lno_solver.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
 openmx.o openmx_api.o openmx_run.o neb_run.o Runtest.o Maketest.o init.o Force_test.o Stress_test.o: openmx_run.h
@@ -311,6 +312,7 @@ $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
 TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
+test-lno: ../tests/lno.c lno_solver.h openmx_common.h lapack_prototypes.h
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
@@ -323,7 +325,7 @@ test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping:
+test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -342,7 +344,8 @@ test-force-replay: $(OBJS) ../tests/force_replay.c
 	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping
+check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping
+	./test-lno
 	./test-spin
 	./test-damping
 	./test-cell
@@ -486,7 +489,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping *.o *.mod *.dbg
 
 #
 #

@@ -19,12 +19,71 @@
 #include "mpi.h"
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
+#include "band_solver.h"
+#include "lno_solver.h"
 #include <omp.h>
 
 #define  measure_time   0
 
 
 void Eigen_lapack_d(double **a, double *ko, int n, int EVmax);
+
+/* The projected overlap depends on the LNO basis at each iteration. */
+static const int LNO_recalc_flag = 1;
+
+/* Sum over the original atom owners before splitting eigensolver groups. */
+static double cluster_charge(void)
+{
+  double local = 0.0, total;
+  for (int i=1; i<=Matomnum; ++i)
+    local += Spe_Core_Charge[WhatSpecies[M2G[i]]];
+  MPI_Allreduce(&local, &total, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  return total;
+}
+
+/* Set up both spin layouts from the same atom and eigenvector groups. */
+static int prepare_clusters(char *mode, int iteration, double ****overlap,
+                            double *****h, double *****dm, double *charge, double *seconds,
+                            int ranks, int *atom_size, int *atom_rank, int *size, int *rank)
+{
+  *charge = cluster_charge();
+  *seconds = LNO(mode,iteration,overlap,h,dm);
+  *atom_size = *size = 1;
+  *atom_rank = *rank = 0;
+  if (atomnum>ranks) return 0;
+
+  MPI_Comm atoms = MPI_CommWD1_DCLNO[myworld1_DCLNO];
+  MPI_Comm spin = MPI_CommWD2_DCLNO[myworld2_DCLNO];
+  MPI_Comm_size(atoms,atom_size);
+  MPI_Comm_rank(atoms,atom_rank);
+  MPI_Comm_size(spin,size);
+  MPI_Comm_rank(spin,rank);
+  Matomnum = 1;
+  MPI_Bcast(M2G,Matomnum+1,MPI_INT,0,atoms);
+  return 1;
+}
+
+/* The inner cluster uses the full basis and the buffer uses LNOs.
+   Offsets and the local matrix dimension must follow the same ordering. */
+static int cluster_basis(int center, int *offset)
+{
+  int first = FNAN_DCLNO[center], size = 0;
+  for (int i=0; i<=first+SNAN_DCLNO[center]; ++i){
+    int atom = natn[center][i];
+    if (offset) offset[i] = size+1;
+    size += i<=first ? Spe_Total_CNO[WhatSpecies[atom]] : LNO_Num[atom];
+  }
+  return size;
+}
+
+/* Retain the full spectrum for the first two iterations. */
+static int cluster_states(int n, int iteration, int distributed, int *highest)
+{
+  if (iteration<=2) return n;
+  if (distributed)
+    MPI_Bcast(highest, 1, MPI_INT, 0, MPI_CommWD2_DCLNO[myworld2_DCLNO]);
+  return *highest>=n-100 ? n : *highest+100;
+}
 
 static double DC_Col(char *mode,
                      int MD_iter,
@@ -98,17 +157,18 @@ static double DC_Col(char *mode,
 		     double Eele0[2], double Eele1[2])
 {
   static int firsttime=1;
-  int Mc_AN,Gc_AN,i,Gi,wan,wanA,wanB,Anum;
-  int size1,size2,num,NUM,NUM2,n2,Cwan,Hwan;
+  int Mc_AN,Gc_AN,wanA,wanB,i,Anum;
+  int size1,size2,num,Cwan,Hwan;
+  int NUM,NUM2,n2;
   static int BLAS_allocate_flag=0;
   static double *BLAS_OLP;
   double *BLAS_H,*BLAS_C;
-  int LNO_recalc_flag;
-  int Mi,Mj,ig,ian,j,kl,jg,jan,Bnum,m,n,spin;
+  int Mi,Mj,ig,jg,kl;
+  int ian,jan,j,Bnum,m,n,spin;
   int l,i1,j1,i2,ip,po1,m_size,ns,ne,BM,BN,BK,ni,nj;
   int po,loopN,tno1,tno2,h_AN,Gh_AN,iwan,jwan;
   int MA_AN,GA_AN,GB_AN,tnoA,tnoB,k,ino,jno,size_Residues;
-  double My_TZ,TZ,sum,sumS,sumH,FermiF;
+  double sumS,sumH,FermiF;
   double tmp1,tmp2,tmp3,x;
   double My_Num_State,Num_State;
   double My_Num_State_1d,Num_State_1d;
@@ -167,7 +227,6 @@ static double DC_Col(char *mode,
     time3 = 0.0;
     time4 = 0.0;
     time5 = 0.0;
-    time5 = 0.0;
     time6 = 0.0;
     time7 = 0.0;
     time8 = 0.0;
@@ -198,87 +257,10 @@ static double DC_Col(char *mode,
     return 0.0;
   }  
   
-  /****************************************************
-            find the total number of electrons 
-  ****************************************************/
-
-  My_TZ = 0.0;
-  for (i=1; i<=Matomnum; i++){
-    Gc_AN = M2G[i];
-    wan = WhatSpecies[Gc_AN];
-    My_TZ += Spe_Core_Charge[wan];
-  }
-
-  /* MPI, My_TZ */
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_TZ, &TZ, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /****************************************************
-                  calculaiton of LNOs
-  ****************************************************/
-
-  /*
-  if (MD_iter==1){
-    LNO_recalc_flag = 1;   
-  }
-  else if (SCF_iter==1 && SucceedReadingDMfile==1){
-    LNO_recalc_flag = 1;   
-  }
-  else if (SucceedReadingDMfile==0){
-    LNO_recalc_flag = 1;   
-  }
-  else{
-    LNO_recalc_flag = 0;   
-  }
-  */
-
-  LNO_recalc_flag = 1;   
-
-  if (LNO_recalc_flag==1){
-    time0 = LNO(mode,SCF_iter,OLP0,Hks,CDM);
-  }
-
-  /****************************************************
-     get information of MPI for eigenvalue problems                                            
-  ****************************************************/
-
-  if ( atomnum<=numprocs0 ){ 
-
-    MPI_Comm_size(MPI_CommWD1_DCLNO[myworld1_DCLNO],&numprocs1);
-    MPI_Comm_rank(MPI_CommWD1_DCLNO[myworld1_DCLNO],&myid1);
-
-    MPI_Comm_size(MPI_CommWD2_DCLNO[myworld2_DCLNO],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2_DCLNO[myworld2_DCLNO],&myid2);
-
-    Eigen_MPI_flag = 1;
-
-    if (SpinP_switch==0){
-      Spin_MPI_flag = 0;
-    }
-    else if (SpinP_switch==1){
-
-      if (numprocs1==1) Spin_MPI_flag = 0;
-      else              Spin_MPI_flag = 1;
-    }
-  }
-  else {
-
-    numprocs1 = 1;
-    myid1 = 0;
-
-    numprocs2 = 1;
-    myid2 = 0;
-
-    Eigen_MPI_flag = 0;
-    Spin_MPI_flag = 0;
-  }
-
-  if (Eigen_MPI_flag==1){
-
-    Matomnum = 1;     
-    MPI_Bcast(&M2G[0], Matomnum+1, MPI_INT, 0, MPI_CommWD1_DCLNO[myworld1_DCLNO]);
-  }
+  double TZ;
+  Eigen_MPI_flag = prepare_clusters(mode,SCF_iter,OLP0,Hks,CDM,&TZ,&time0,
+                                    numprocs0,&numprocs1,&myid1,&numprocs2,&myid2);
+  Spin_MPI_flag = SpinP_switch==1 && numprocs1>1;
 
   /* allocation of CDM_1 and EDM_1 */
 
@@ -382,20 +364,7 @@ static double DC_Col(char *mode,
       else{
 
         Gc_AN = M2G[Mc_AN];
-        Anum = 1;
-
-	for (i=0; i<=FNAN_DCLNO[Gc_AN]; i++){
-	  Gi = natn[Gc_AN][i];
-	  wanA = WhatSpecies[Gi];
-	  Anum += Spe_Total_CNO[wanA];
-	}
-
-	for (i=(FNAN_DCLNO[Gc_AN]+1); i<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); i++){
-	  Gi = natn[Gc_AN][i];
-	  Anum += LNO_Num[Gi];
-	}
-
-        NUM = Anum - 1;
+        NUM = cluster_basis(Gc_AN,NULL);
         Msize[Mc_AN] = NUM;
         n2 = NUM + 3;
       }
@@ -427,10 +396,16 @@ static double DC_Col(char *mode,
 
   ko = (double*)malloc(sizeof(double)*(Max_Msize+2));
 
-  C = (double**)malloc(sizeof(double*)*(Max_Msize+2));
-  for (i=0; i<(Max_Msize+2); i++){
-    C[i] = (double*)malloc(sizeof(double)*(Max_Msize+2));
+  /* Use the same storage for the local overlap factor or spectral work. */
+  size_t stride = (size_t)Max_Msize+2;
+  C = malloc(sizeof(*C)*stride);
+  if (!C || stride > SIZE_MAX/sizeof(**C)/stride ||
+      !(C[0] = malloc(sizeof(**C)*stride*stride))){
+    fprintf(stderr,"Unable to allocate the DC-LNO matrix workspace.\n");
+    MPI_Abort(mpi_comm_level1,EXIT_FAILURE);
+    exit(EXIT_FAILURE);
   }
+  for (size_t row=1; row<stride; ++row) C[row] = C[row-1]+stride;
 
   if (firsttime){
   PrintMemory("Divide_Conquer_LNO: EVal",sizeof(double)*m_size,NULL);
@@ -975,24 +950,7 @@ static double DC_Col(char *mode,
     ***********************************************/
 
     Gc_AN = M2G[Mc_AN];
-    wan = WhatSpecies[Gc_AN];
-    
-    Anum = 1;
-    for (i=0; i<=FNAN_DCLNO[Gc_AN]; i++){
-      MP[i] = Anum;
-      Gi = natn[Gc_AN][i];
-      wanA = WhatSpecies[Gi];
-      Anum += Spe_Total_CNO[wanA];
-    }
-
-    for (i=(FNAN_DCLNO[Gc_AN]+1); i<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); i++){
-      MP[i] = Anum;
-      Gi = natn[Gc_AN][i];
-      Anum += LNO_Num[Gi];
-    }
-
-    NUM = Anum - 1;
-    n2 = NUM + 3;
+    NUM = cluster_basis(Gc_AN,MP);
 
     /*
     if (myid0==0){
@@ -1007,27 +965,7 @@ static double DC_Col(char *mode,
 #define S_ref(k,i,j) BLAS_OLP[k*NUM*NUM+(j-1)*NUM+(i-1)]
 #define H_ref(k,i,j) BLAS_H[k*NUM*NUM+(j-1)*NUM+(i-1)]
 
-    /* making is1 and ie1 */
-
-    if ( numprocs2<=NUM ){
-
-      for (ID=0; ID<numprocs2; ID++){
-	is1[ID] = (int)((NUM*ID)/numprocs2) + 1; 
-	ie1[ID] = (int)((NUM*(ID+1))/numprocs2);
-      }
-    }
-
-    else{
-
-      for (ID=0; ID<NUM; ID++){
-	is1[ID] = ID + 1;
-	ie1[ID] = ID + 1;
-      }
-      for (ID=NUM; ID<numprocs2; ID++){
-	is1[ID] =  1;
-	ie1[ID] = -2;
-      }
-    }
+    band_partition(NUM,numprocs2,is1,ie1);
 
     /*****************************************************
         construct cluster full matrices of Hamiltonian
@@ -1268,6 +1206,16 @@ static double DC_Col(char *mode,
 
     if (measure_time) dtime(&stime);
 
+    NUM2 = cluster_states(NUM,SCF_iter,Eigen_MPI_flag,&HO_TC[spin][Mc_AN]);
+
+    if (!Eigen_MPI_flag && scf_dclno_threading < 0 &&
+        lno_local_solve(NUM,&H_ref(spin,1,1),&S_ref(spin,1,1),ko+1,
+                        BLAS_C,C[0],Threshold_OLP_Eigen)){
+      ns = 1;
+      ne = NUM2;
+      goto local_vectors;
+    }
+
     /* if (LNO_recalc_flag==1) */
 
     if (LNO_recalc_flag==1){
@@ -1376,44 +1324,7 @@ static double DC_Col(char *mode,
 			  stat_send, request_send, request_recv );
     }
 
-    /***************************************************
-      estimate the number of orbitals to be calculated
-    ***************************************************/
-    
-    if (Eigen_MPI_flag==1){
-      MPI_Bcast(&HO_TC[spin][Mc_AN], 1, MPI_INT, 0, MPI_CommWD2_DCLNO[myworld2_DCLNO]);
-    }
-    
-    if (SCF_iter<=2){
-      NUM2 = NUM;         
-    }
-    else{
-      NUM2 = HO_TC[spin][Mc_AN] + 100;
-    }
-
-    if (NUM<NUM2) NUM2 = NUM;
-
-    /* making is2 and ie2 */
-
-    if ( numprocs2<=NUM2 ){
-
-      for (ID=0; ID<numprocs2; ID++){
-	is2[ID] = (int)((NUM2*ID)/numprocs2) + 1; 
-	ie2[ID] = (int)((NUM2*(ID+1))/numprocs2);
-      }
-    }
-
-    else{
-
-      for (ID=0; ID<NUM2; ID++){
-	is2[ID] = ID + 1;
-	ie2[ID] = ID + 1;
-      }
-      for (ID=NUM2; ID<numprocs2; ID++){
-	is2[ID] =  1;
-	ie2[ID] = -2;
-      }
-    }
+    band_partition(NUM2,numprocs2,is2,ie2);
 
     if (measure_time){
       dtime(&etime);
@@ -1469,6 +1380,7 @@ static double DC_Col(char *mode,
 			    &BLAS_C[(ns-1)*NUM], &BM);
     }
 
+  local_vectors:
     for (j1=ns; j1<=ne; j1++){
       for (i1=1; i1<=NUM; i1++){
 	C[j1][i1] = BLAS_C[(j1-1)*NUM+i1-1];            
@@ -2104,9 +2016,7 @@ static double DC_Col(char *mode,
 
   free(ko);
 
-  for (i=0; i<(Max_Msize+2); i++){
-    free(C[i]);
-  }
+  free(C[0]);
   free(C);
 
   for (spin=0; spin<=SpinP_switch; spin++){
@@ -2217,18 +2127,20 @@ static double DC_NonCol(char *mode,
 			double Eele0[2], double Eele1[2])
 {
   static int firsttime=1;
-  int Mc_AN,Gc_AN,i,Gi,wan,wanA,wanB,Anum;
-  int size1,size2,num,NUM,NUMH,NUM2,n2,Cwan,Hwan;
+  int NUMH,NUM,NUM2,n2;
+  int Mc_AN,Gc_AN,i,wanA,wanB,Anum;
+  int size1,size2,num,Cwan,Hwan;
   static int BLAS_allocate_flag=0;
   static dcomplex *BLAS_OLP;
   dcomplex *BLAS_H,*BLAS_C;
   dcomplex **C;
-  int LNO_recalc_flag,so;
-  int Mi,Mj,ig,ian,j,kl,jg,jan,Bnum,m,n,spin;
+  int so,spin,ig,jg;
+  int ian,jan,Bnum;
+  int Mi,Mj,j,kl,m,n;
   int l,i1,j1,i2,ip,po1,m_size,ns,ne,BM,BN,BK,ni,nj;
   int po,loopN,tno1,tno2,h_AN,Gh_AN,iwan,jwan;
   int MA_AN,GA_AN,GB_AN,tnoA,tnoB,k,ino,jno,size_Residues;
-  double My_TZ,TZ,sum,sumS,sumH,FermiF;
+  double sumS,FermiF;
   double tmp1,tmp2,tmp3,x;
   dcomplex ctmp1,ctmp2;
   double My_Num_State,Num_State;
@@ -2293,7 +2205,6 @@ static double DC_NonCol(char *mode,
     time3 = 0.0;
     time4 = 0.0;
     time5 = 0.0;
-    time5 = 0.0;
     time6 = 0.0;
     time7 = 0.0;
     time8 = 0.0;
@@ -2313,77 +2224,9 @@ static double DC_NonCol(char *mode,
     return 0.0;
   }  
   
-  /****************************************************
-            find the total number of electrons 
-  ****************************************************/
-
-  My_TZ = 0.0;
-  for (i=1; i<=Matomnum; i++){
-    Gc_AN = M2G[i];
-    wan = WhatSpecies[Gc_AN];
-    My_TZ += Spe_Core_Charge[wan];
-  }
-
-  /* MPI, My_TZ */
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_TZ, &TZ, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /****************************************************
-                 calculaiton of LNOs
-  ****************************************************/
-
-  /*
-  if (MD_iter==1){
-    LNO_recalc_flag = 1;   
-  }
-  else if (SCF_iter==1 && SucceedReadingDMfile==1){
-    LNO_recalc_flag = 1;   
-  }
-  else if (SCF_iter==2 && SucceedReadingDMfile==0){
-    LNO_recalc_flag = 1;   
-  }
-  else{
-    LNO_recalc_flag = 0;   
-  }
-  */
-
-  LNO_recalc_flag = 1;   
-
-  if (LNO_recalc_flag==1){
-    time0 = LNO(mode,SCF_iter,OLP0,Hks,CDM);
-  }
-
-  /****************************************************
-     get information of MPI for eigenvalue problems                                            
-  ****************************************************/
-
-  if ( atomnum<=numprocs0 ){ 
-
-    MPI_Comm_size(MPI_CommWD1_DCLNO[myworld1_DCLNO],&numprocs1);
-    MPI_Comm_rank(MPI_CommWD1_DCLNO[myworld1_DCLNO],&myid1);
-
-    MPI_Comm_size(MPI_CommWD2_DCLNO[myworld2_DCLNO],&numprocs2);
-    MPI_Comm_rank(MPI_CommWD2_DCLNO[myworld2_DCLNO],&myid2);
-
-    Eigen_MPI_flag = 1;
-  }
-  else {
-
-    numprocs1 = 1;
-    myid1 = 0;
-
-    numprocs2 = 1;
-    myid2 = 0;
-
-    Eigen_MPI_flag = 0;
-  }
-
-  if (Eigen_MPI_flag==1){
-
-    Matomnum = 1;     
-    MPI_Bcast(&M2G[0], Matomnum+1, MPI_INT, 0, MPI_CommWD1_DCLNO[myworld1_DCLNO]);
-  }
+  double TZ;
+  Eigen_MPI_flag = prepare_clusters(mode,SCF_iter,OLP0,Hks,CDM,&TZ,&time0,
+                                    numprocs0,&numprocs1,&myid1,&numprocs2,&myid2);
 
   if (LO_HO_allocate_flag==1 && SCF_iter==1){
     free(LO_TC);
@@ -2447,20 +2290,7 @@ static double DC_NonCol(char *mode,
     else{
 
       Gc_AN = M2G[Mc_AN];
-      Anum = 1;
-
-      for (i=0; i<=FNAN_DCLNO[Gc_AN]; i++){
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	Anum += Spe_Total_CNO[wanA];
-      }
-
-      for (i=(FNAN_DCLNO[Gc_AN]+1); i<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); i++){
-	Gi = natn[Gc_AN][i];
-	Anum += LNO_Num[Gi];
-      }
-
-      NUM = 2*(Anum-1);
+      NUM = 2*cluster_basis(Gc_AN,NULL);
       Msize[Mc_AN] = NUM;
       n2 = NUM + 3;
     }
@@ -3107,26 +2937,8 @@ static double DC_NonCol(char *mode,
     ***********************************************/
 
     Gc_AN = M2G[Mc_AN];
-    wan = WhatSpecies[Gc_AN];
-    
-    Anum = 1;
-    for (i=0; i<=FNAN_DCLNO[Gc_AN]; i++){
-      MP[i] = Anum;
-      Gi = natn[Gc_AN][i];
-      wanA = WhatSpecies[Gi];
-      Anum += Spe_Total_CNO[wanA];
-    }
-
-    for (i=(FNAN_DCLNO[Gc_AN]+1); i<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); i++){
-      MP[i] = Anum;
-      Gi = natn[Gc_AN][i];
-      Anum += LNO_Num[Gi];
-    }
-
-    NUM = 2*(Anum-1);
-    NUMH = Anum-1;
-
-    n2 = NUM + 3;
+    NUMH = cluster_basis(Gc_AN,MP);
+    NUM = 2*NUMH;
 
     /*
     if (myid0==0){
@@ -3142,27 +2954,7 @@ static double DC_NonCol(char *mode,
 #define SNC2_ref(i,j) BLAS_OLP[(j-1)*NUM+(i-1)]
 #define HNC_ref(i,j)  BLAS_H[(j-1)*NUM+(i-1)]
 
-    /* making is1 and ie1 */
-
-    if ( numprocs2<=NUM ){
-
-      for (ID=0; ID<numprocs2; ID++){
-	is1[ID] = (int)((NUM*ID)/numprocs2) + 1; 
-	ie1[ID] = (int)((NUM*(ID+1))/numprocs2);
-      }
-    }
-
-    else{
-
-      for (ID=0; ID<NUM; ID++){
-	is1[ID] = ID + 1;
-	ie1[ID] = ID + 1;
-      }
-      for (ID=NUM; ID<numprocs2; ID++){
-	is1[ID] =  1;
-	ie1[ID] = -2;
-      }
-    }
+    band_partition(NUM,numprocs2,is1,ie1);
 
     /*****************************************************
         construct cluster full matrices of Hamiltonian
@@ -3912,22 +3704,7 @@ static double DC_NonCol(char *mode,
     exit(0);
     */
 
-    /***************************************************
-      estimate the number of orbitals to be calculated
-    ***************************************************/
-
-    if (Eigen_MPI_flag==1){
-      MPI_Bcast(&HO_TC[Mc_AN], 1, MPI_INT, 0, MPI_CommWD2_DCLNO[myworld2_DCLNO]);
-    }
-
-    if (SCF_iter<=2){
-      NUM2 = NUM;
-    }
-    else{
-      NUM2 = HO_TC[Mc_AN] + 100;
-    }
-
-    if (NUM<NUM2) NUM2 = NUM;
+    NUM2 = cluster_states(NUM,SCF_iter,Eigen_MPI_flag,&HO_TC[Mc_AN]);
 
     /*
     if (myid0==0){
@@ -3937,27 +3714,7 @@ static double DC_NonCol(char *mode,
 
     /* printf("ABC0 myid0=%2d NUM=%2d NUM2=%2d\n",myid0,NUM,NUM2); */
 
-    /* making is2 and ie2 */
-
-    if ( numprocs2<=NUM2 ){
-
-      for (ID=0; ID<numprocs2; ID++){
-	is2[ID] = (int)((NUM2*ID)/numprocs2) + 1; 
-	ie2[ID] = (int)((NUM2*(ID+1))/numprocs2);
-      }
-    }
-
-    else{
-
-      for (ID=0; ID<NUM2; ID++){
-	is2[ID] = ID + 1;
-	ie2[ID] = ID + 1;
-      }
-      for (ID=NUM2; ID<numprocs2; ID++){
-	is2[ID] =  1;
-	ie2[ID] = -2;
-      }
-    }
+    band_partition(NUM2,numprocs2,is2,ie2);
 
     /***********************************************
      diagonalize the transformed Hamiltonian matrix
