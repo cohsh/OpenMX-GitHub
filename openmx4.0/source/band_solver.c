@@ -475,10 +475,31 @@ static double occupation(enum BandSpin mode, double energy, int spin, int state,
   return FermiFunc(x,spin,state,NULL,NULL);
 }
 
-double band_final_occupation(enum BandSpin mode, double energy, int spin, int state)
+static double band_final_occupation(enum BandSpin mode, double energy, int spin, int state)
 {
   double mu = mode==BAND_COLLINEAR && xanes_calc==1 ? ChemP_XANES[spin] : ChemP;
   return occupation(mode, energy, spin, state, mu, Beta);
+}
+
+/* An explicitly emptied state can precede occupied states. Only a
+   monotone Fermi distribution permits truncation at the first small
+   occupation. Include that state in the sum as in the original solver. */
+int band_weight_vectors(enum BandSpin mode, int spin, int first, int last,
+                        int rows, int stride, int truncate, double weight,
+                        const double *energy, dcomplex *vectors)
+{
+  if (last<first) return 0;
+  for (int k=first; k<=last; k++){
+    double f = band_final_occupation(mode, energy[k], spin, k);
+    double factor = sqrt(weight*f);
+    for (int i=0; i<rows; i++){
+      dcomplex *v = vectors+(size_t)i*stride+(k-first);
+      v->r *= factor;
+      v->i *= factor;
+    }
+    if (truncate && !empty_occupation_flag && f<1.0e-13) return k-first+1;
+  }
+  return last-first+1;
 }
 
 /* Keep the trial search in k-point order and the final search in spin

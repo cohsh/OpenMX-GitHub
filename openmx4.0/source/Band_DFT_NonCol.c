@@ -34,24 +34,13 @@ static void accumulate_density(int n, const int *offset, int first, int last,
   int stride = last-first+1;
   if (stride<=0) return;
   int occupied = stride;
-  for (int state=0; state<stride; state++){
-    int k = first+state;
-    if (window){
-      window[state] = band_window(energy[k]);
-    }
-    else {
-      double f = band_final_occupation(BAND_NONCOLLINEAR, energy[k], 0, k);
-      double weight = sqrt(f);
-      for (int orbital=0; orbital<2*n; orbital++){
-        dcomplex *v = vectors+(size_t)orbital*stride+state;
-        v->r *= weight;
-        v->i *= weight;
-      }
-      if (f<1.0e-13){
-        occupied = state+1;
-        break;
-      }
-    }
+  if (window){
+    for (int state=0; state<stride; state++)
+      window[state] = band_window(energy[first+state]);
+  }
+  else {
+    occupied = band_weight_vectors(BAND_NONCOLLINEAR, 0, first, last, 2*n,
+                                   stride, 1, 1.0, energy, vectors);
   }
 
   const dcomplex *down = vectors+(size_t)n*stride;

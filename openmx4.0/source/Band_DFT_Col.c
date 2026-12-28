@@ -98,19 +98,8 @@ static void project_occupied(const int *offset, int n, int spin, int first, int 
                              double *weight_time, double *project_time)
 {
   if (last<first) return;
-  int count = last-first+1;
-  for (int k=first; k<=last; k++){
-    double f = band_final_occupation(BAND_COLLINEAR, energy[k], spin, k);
-    double factor = sqrt(weight*f);
-    for (int i=0; i<n; i++){
-      dcomplex *v = vectors+(size_t)i*stride+(k-first);
-      v->r *= factor;
-      v->i *= factor;
-    }
-    /* Preserve the inclusive cutoff of the distributed single-point path.
-       The multiple-point path sums all computed states. */
-    if (distributed && f<1.0e-13 && count==last-first+1) count = k-first+1;
-  }
+  int count = band_weight_vectors(BAND_COLLINEAR, spin, first, last, n, stride,
+                                  distributed, weight, energy, vectors);
   double middle, end;
   if (measure_time){
     dtime(&middle);

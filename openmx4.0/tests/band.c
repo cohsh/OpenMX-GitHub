@@ -156,6 +156,37 @@ static int distribution_check(int rank, int ranks)
   return failed || at!=n*states;
 }
 
+/* Local state 2 is deliberately empty. State 3 at the chemical
+   potential has occupation 1/2 and must survive on the same rank. */
+static int occupation_check(void)
+{
+  int spin = 0, hole = 2, failed = 0;
+  double energy[] = {0, -2, -1, 0, 40, 50};
+  ChemP = 0;
+  Beta = 1;
+  empty_occupation_num = 1;
+  empty_occupation_spin = &spin;
+  empty_occupation_orbital = &hole;
+  for (int mode=BAND_COLLINEAR; mode<=BAND_NONCOLLINEAR; mode++){
+    dcomplex v[10];
+    for (int i=0; i<10; i++) v[i] = (dcomplex){1,-2};
+    empty_occupation_flag = 1;
+    failed |= band_weight_vectors(mode, spin, 2, 5, 2, 5, 1, 2, energy, v)!=4;
+    for (int i=0; i<10; i+=5){
+      failed |= v[i].r!=0 || v[i].i!=0;
+      failed |= v[i+1].r!=1 || v[i+1].i!=-2;
+      failed |= v[i+4].r!=1 || v[i+4].i!=-2;
+    }
+    empty_occupation_flag = 0;
+    failed |= band_weight_vectors(mode, spin, 2, 5, 2, 5, 1, 1, energy, v)!=3;
+    failed |= band_weight_vectors(mode, spin, 2, 5, 2, 5, 0, 1, energy, v)!=4;
+    failed |= band_weight_vectors(mode, spin, 2, 1, 2, 0, 1, 1, NULL, NULL)!=0;
+  }
+  empty_occupation_num = 0;
+  empty_occupation_spin = empty_occupation_orbital = NULL;
+  return failed;
+}
+
 int main(int argc, char **argv)
 {
   int rank, ranks;
@@ -168,6 +199,7 @@ int main(int argc, char **argv)
   failed |= cache_check(rank);
   failed |= distribution_check(rank, ranks);
   failed |= projection_check();
+  failed |= occupation_check();
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (rank==0) printf("Band checks on %d ranks %s\n", ranks, failed ? "failed" : "passed");
   MPI_Finalize();

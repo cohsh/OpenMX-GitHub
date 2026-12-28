@@ -66,7 +66,9 @@ int band_distribute(int total, MPI_Comm spins, int group, const int *roots,
 void collinear_bond_energy(double *****density, double *****hamiltonian, double energy[2]);
 double band_occupations(enum BandSpin mode, int points, int states, double ***eigen,
                         const int *weights, double sum, double charge, double energy[2]);
-double band_final_occupation(enum BandSpin mode, double energy, int spin, int state);
+int band_weight_vectors(enum BandSpin mode, int spin, int first, int last,
+                        int rows, int stride, int truncate, double weight,
+                        const double *energy, dcomplex *vectors);
 double band_window(double energy);
 
 static inline int band_orbitals(int atom)

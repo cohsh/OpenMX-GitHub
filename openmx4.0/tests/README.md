@@ -214,8 +214,10 @@ with no assigned states, an asymmetric memory requirement, a vector
 packing round trip, and the expected mesh weights. The density test
 compares an explicit complex sum over seven periodic images against
 four ordered atom-pair contractions. It includes unequal orbital counts,
-interleaved images, a padded stride and an empty state range. No database
-is needed for these checks.
+interleaved images, a padded stride and an empty state range. The
+occupation test sets `empty.occupation.flag` and checks that an explicitly
+emptied state leaves higher occupied states in both collinear and spinor
+density sums. No database is needed for these checks.
 
 For a complete calculation, include the magnetic BCC Fe and spin-orbit
 GaAs inputs from the standard suite. Compare site moments and forces
