@@ -6,9 +6,10 @@ instructions. The skills are optional. Calculations and checks run directly
 from the source tree without an AI client.
 
 Run `python3 tools/check_skill_links.py` from the repository root to
-list the available tasks and check their local links. The checker expects
-single-line name and description fields and inline Markdown links.
-It works offline and does not check external websites.
+list the available tasks and check local files and section links offline.
+Use single-line name and description fields, inline Markdown links and
+plain headings starting with `#`. The checker skips fenced examples and
+external websites.
 
 ## Choose a task
 
