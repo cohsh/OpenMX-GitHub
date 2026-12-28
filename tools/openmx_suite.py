@@ -1,8 +1,8 @@
 """Plan, run and replay fixed OpenMX CPU benchmarks."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
-import json
 import os
 from pathlib import Path
 import sys
@@ -70,6 +70,8 @@ def runtime_settings(plan):
 def check_studies(directory, old, other, new):
     """Require the same workload and measured environment across sessions."""
     changed = [k for k in STUDY_CONDITIONS if old[k] != new[k]]
+    if old.get("launcher_sha256") != new.get("launcher_sha256"):
+        changed.append("launcher")
     if "environments" in changed:
         for label in sorted(old["environments"].keys() & new["environments"].keys()):
             x, y = (catalog.load_environment(root/"environments", record["environments"][label])
@@ -117,7 +119,26 @@ class Upstream:
         return self.records[self.directory/folder.parent.name/folder.name]
 
 
+@contextmanager
+def study_lock(directory, resume):
+    """Exclude a second writer without leaving a stale lock after interruption."""
+    import fcntl
+    if not resume:
+        directory.mkdir(mode=0o700)
+    require(directory.is_dir() and not directory.is_symlink(), "expected a study directory")
+    handle = os.open(directory/".study.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(handle)
+
+
 def run(args):
+    return run_study(args)[0]
+
+
+def run_study(args, *, select_upstream=None):
     directory = args.directory
     source = getattr(args, "reuse_upstream", None)
     require((source is None) != (args.baseline is None), "select one baseline source")
@@ -148,37 +169,65 @@ def run(args):
         prefix = performance.launcher_args(args.launcher, layout["ranks"])
         context = environment.metadata(toolchain, env, Path(prefix[0]).name if prefix else "direct")
         contexts[layout_id(layout)] = context
-    directory.mkdir(mode=0o700)
-    store = directory/"environments"
-    identities = {key: catalog.save_environment(store, value) for key, value in contexts.items()}
-    snapshot = directory/"inputs"
-    snapshot.mkdir(mode=0o700)
-    for key, raw in inputs.items():
-        (snapshot/(key+".dat")).write_bytes(raw)
+    identities = {key: catalog.checksum(value) for key, value in contexts.items()}
     lock = dict(schema=1, version=args.version, set=args.set, selected=chosen,
-                method=REUSE_METHOD if saved else METHOD,
-                date=datetime.now(timezone.utc).date().isoformat(), definition=plan["definition_sha256"],
-                reference=args.reference, profile=args.profile, environments=identities,
-                builds={k: dict(revision=b["revision"], sha256=b["sha256"]) for k, b in builds.items()},
-                manifests={})
+                method=METHOD, date=datetime.now(timezone.utc).date().isoformat(),
+                definition=plan["definition_sha256"], reference=args.reference, profile=args.profile,
+                environments=identities, manifests={},
+                builds={k: dict(revision=b["revision"], sha256=b["sha256"]) for k, b in builds.items()})
     if family != "all":
         lock["family"] = family
-    if saved:
-        lock["reuse"] = saved.origin
-        saved.validate(directory, lock)
-    benchmark.save(directory, lock)
-    for key, case, layout in tasks(plan, chosen):
-        folder = directory/key
-        identity = identities[layout_id(layout)]
-        config = settings(plan, case, layout, builds, identity, args.profile)
-        benchmark.run_pair(folder, snapshot/(case["name"]+".dat"), binaries, data,
-                           layout["threads"], config["pairs"], config["warmup_pairs"],
-                           args.profile, config["tolerances"], config["max_ratios"],
-                           state=config["state"], ranks=layout["ranks"], launcher=args.launcher,
-                           environment=env, environment_id=identity, environment_dir=store, saved=saved)
-        lock["manifests"][key] = file_digest(folder/"manifest.json")
-        benchmark.save(directory, lock)
-    return load(directory, source)[0]
+    if args.launcher:
+        lock["launcher_sha256"] = catalog.checksum(args.launcher)
+    resume = getattr(args, "resume", False)
+    with study_lock(directory, resume):
+        previous = catalog.read_json(directory/"manifest.json") if resume else None
+        if select_upstream:
+            saved = select_upstream(lock, previous)
+            if saved:
+                source = saved.directory
+                del binaries["baseline"]
+        if saved:
+            lock.update(method=REUSE_METHOD, reuse=saved.origin)
+        store = directory/"environments"
+        snapshot = directory/"inputs"
+        if resume:
+            lock.update(date=previous["date"], manifests=previous["manifests"])
+            require(previous == lock, "different study conditions")
+        else:
+            for value in contexts.values():
+                catalog.save_environment(store, value)
+            snapshot.mkdir(mode=0o700)
+            for key, raw in inputs.items():
+                (snapshot/(key+".dat")).write_bytes(raw)
+        if saved:
+            saved.validate(directory, lock)
+        if resume:
+            # Replay all completed work and verify the input snapshots before any new launch.
+            report = load(directory, source)[0]
+            for key in report["invalid"]:
+                if key in lock["manifests"]:
+                    require(report["cases"][key].get("reason") in benchmark.RETRYABLE,
+                            "completed measurement failed verification: "+key)
+                    del lock["manifests"][key]
+        if not resume or report["invalid"]:
+            benchmark.save(directory, lock)
+        for key, case, layout in tasks(plan, chosen):
+            if key in lock["manifests"]:
+                continue
+            folder = directory/key
+            require(not folder.is_symlink(), "unexpected case link")
+            identity = identities[layout_id(layout)]
+            config = settings(plan, case, layout, builds, identity, args.profile)
+            benchmark.run_pair(folder, snapshot/(case["name"]+".dat"), binaries, data,
+                               layout["threads"], config["pairs"], config["warmup_pairs"],
+                               args.profile, config["tolerances"], config["max_ratios"],
+                               state=config["state"], ranks=layout["ranks"], launcher=args.launcher,
+                               environment=env, environment_id=identity, environment_dir=store,
+                               saved=saved, resume=resume)
+            lock["manifests"][key] = file_digest(folder/"manifest.json")
+            benchmark.save(directory, lock)
+        return load(directory, source)
 
 
 def summarize_cases(lock, cases):
@@ -302,7 +351,14 @@ def command():
     stamp.add_argument("--cc", default=os.environ.get("CC"))
     stamp.add_argument("--fc", default=os.environ.get("FC"))
     stamp.add_argument("--source", type=Path)
-    for action in ("plan", "run"):
+    focus = commands.add_parser("focus", help="select studies for changed source files")
+    changes = focus.add_mutually_exclusive_group(required=True)
+    changes.add_argument("--changed", nargs="+")
+    changes.add_argument("--since", type=catalog.revision, help="compare tracked CPU files to this commit")
+    analyze = commands.add_parser("analyze", help="summarize costs and diagnostics")
+    analyze.add_argument("studies", type=Path, nargs="*")
+    analyze.add_argument("--reuse-upstream", type=Path)
+    for action in ("plan", "run", "workflow"):
         sub = commands.add_parser(action)
         sub.add_argument("set")
         sub.add_argument("--version", default="v1")
@@ -312,16 +368,27 @@ def command():
         if action == "plan":
             continue
         sub.add_argument("directory", type=Path)
+        sub.add_argument("--case", help="measure a single named member")
+        sub.add_argument("--launcher", help="MPI launcher with one {ranks} placeholder")
+        sub.add_argument("--resume", action="store_true", help="verify existing evidence and finish the study")
+        if action == "workflow":
+            sub.add_argument("--upstream-source", type=Path, required=True)
+            sub.add_argument("--candidate-source", type=Path, default=catalog.ROOT/"openmx4.0"/"source")
+            sub.add_argument("--revision", required=True, help="registered candidate commit ID")
+            sub.add_argument("--store", type=Path, required=True, help="private reference and build store")
+            sub.add_argument("--direct", action="store_true", help="measure both builds in this study")
+            sub.add_argument("--upstream-build", type=Path, help="adopt a retained upstream executable")
+            sub.add_argument("--export", type=Path, help="write a validated direct record to this archive")
+            sub.set_defaults(reference="upstream", reference_id=None, profile=False)
+            continue
         baseline = sub.add_mutually_exclusive_group(required=True)
         baseline.add_argument("--baseline", type=Path)
         baseline.add_argument("--reuse-upstream", type=Path, metavar="DIR",
                               help="reuse a complete direct upstream study and run only the candidate")
         sub.add_argument("--candidate", type=Path, required=True)
-        sub.add_argument("--case", help="measure a single named member")
         sub.add_argument("--reference", choices=("upstream", "stable", "before"), default="upstream",
                          help="baseline source revision (default: upstream)")
         sub.add_argument("--reference-id", help="pin a different stable or pre-change revision")
-        sub.add_argument("--launcher", help="MPI launcher with one {ranks} placeholder")
         sub.add_argument("--profile", action="store_true")
     for action in ("report", "compare"):
         sub = commands.add_parser(action)
@@ -339,9 +406,19 @@ def command():
             return catalog.record_build(args.executable, args.revision, args.cc, args.fc, args.source), 0
         if args.action == "plan":
             return catalog.plan(args.version, args.set, args.data, family=args.family)[0], 0
-        if args.action == "run":
+        if args.action in ("run", "workflow"):
             args.data = args.data or catalog.ROOT/"openmx4.0"/"DFT_DATA19"
-            report = run(args)
+            if args.action == "workflow":
+                from openmx_workflow import workflow
+                report = workflow(args)
+            else:
+                report = run(args)
+        elif args.action == "focus":
+            from openmx_study import changed_sources, focus
+            return dict(studies=focus(args.changed or changed_sources(args.since))), 0
+        elif args.action == "analyze":
+            from openmx_study import analyze
+            report = analyze(args.studies, args.reuse_upstream)
         elif args.action == "compare":
             report = compare(args.directory, args.other)
         else:

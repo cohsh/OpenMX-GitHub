@@ -247,5 +247,15 @@ class BenchmarkTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
 
+def paired_fixture(case):
+    """Share the paired benchmark setup and release its files with the caller."""
+    if getattr(BenchmarkTests, "__unittest_skip__", False):
+        case.skipTest(BenchmarkTests.__unittest_skip_why__)
+    trial = BenchmarkTests()
+    case.addCleanup(trial.doCleanups)
+    trial.setUp()
+    return trial
+
+
 if __name__ == "__main__":
     unittest.main()

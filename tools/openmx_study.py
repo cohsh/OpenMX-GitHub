@@ -38,7 +38,6 @@ def changed_sources(revision):
 def focus(paths):
     """Map changed filenames to fixed cases without emitting local paths."""
     files = {Path(path).name.lower() for path in paths}
-    require(files, "supply at least one changed file")
     choices = [dict(version="v1", set="standard", case=None)]
     for terms, version, suite, name in FOCUS:
         if any(term in filename for term in terms for filename in files):

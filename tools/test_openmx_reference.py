@@ -11,11 +11,7 @@ import test_openmx_benchmark as fixtures
 
 class ReferenceTests(unittest.TestCase):
     def setUp(self):
-        if getattr(fixtures.BenchmarkTests, "__unittest_skip__", False):
-            self.skipTest(fixtures.BenchmarkTests.__unittest_skip_why__)
-        self.trial = fixtures.BenchmarkTests()
-        self.addCleanup(self.trial.doCleanups)
-        self.trial.setUp()
+        self.trial = fixtures.paired_fixture(self)
         root = self.trial.root
         self.source = root / "source"
         self.source.mkdir()

@@ -10,6 +10,7 @@ import openmx_study as study
 class StudyTests(unittest.TestCase):
     def test_focus(self):
         standard = [dict(version="v1", set="standard", case=None)]
+        self.assertEqual(study.focus([]), standard)
         self.assertEqual(study.focus(["README.md"]), standard)
         selected = study.focus(["source/Force.c", "force_projector.c", "Force.c"])
         self.assertEqual(selected[0], standard[0])
