@@ -7,7 +7,7 @@ import re
 
 from openmx_cli import digest, file_digest, require
 from openmx_environment import toolchain
-from openmx_schema import BUILD_RECORD, SHA, check, check_environment
+from openmx_schema import BUILD_RECORD, SHA, check, check_environment, strict_json
 from openmx_input import ATOMS, OpenMXInput, database_names, logical
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +26,7 @@ def revision(value):
 
 
 def read_json(path):
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = strict_json(path.read_text(encoding="utf-8"))
     require(isinstance(value, dict), "expected a JSON object")
     return value
 

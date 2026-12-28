@@ -114,3 +114,91 @@ def check_environment(record):
     if hardware["gpu_count"] != len(hardware["gpus"]):
         raise ValueError("inconsistent accelerator inventory")
     return record
+
+
+def nonnegative(value):
+    return number(value) and value >= 0
+
+
+def day(text):
+    if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text, re.ASCII):
+        return False
+    try:
+        date(*map(int, text.split("-")))
+        return True
+    except ValueError:
+        return False
+
+
+def public_object(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return row
+
+
+def strict_json(text):
+    import json
+    return json.loads(text, object_pairs_hook=public_object)
+
+
+OBSERVABLES = ("energy_hartree", "force_ha_bohr", "stress_ha_bohr3", "spin_moment_muB",
+               "atomic_moment_muB", "position_angstrom")
+CLOCKS = ("wall_seconds", "elapsed_seconds", "peak_rss_kib")
+STAGES = ("DFT", "Force", "Stress", "Diagonalization", "Set_Hamiltonian", "OutData",
+          "Force_VNA", "Force_Nonlocal", "Force_Kinetic", "Band_OverlapSolve",
+          "Band_HamiltonianSolve", "Band_BackTransform", "Band_Redistribute")
+MEASUREMENT = dict(wall_seconds=[nonnegative], elapsed_seconds=[nonnegative],
+                   peak_rss_kib=[positive], scf_samples=[[positive]],
+                   energy_hartree=[number], spin_moment_muB=[number],
+                   dft_seconds_per_scf_sample=maybe(nonnegative),
+                   stages={name: maybe(nonnegative) for name in STAGES})
+REGRESSION = {"wall_seconds", "peak_rss_kib"}
+STATE = {"passed", "regression", "invalid"}
+OUTCOME = {"unconverged", "accuracy", "mismatch", "incomplete", "valid"}
+LAYOUT = dict(ranks=positive, threads=positive)
+
+
+def check_record(record, revisions, cases):
+    """Require exact fields and explicitly selected public revisions."""
+    sample = dict(name=cases, environment_id=SHA, input_sha256=SHA, status=STATE,
+                  regressions=[REGRESSION], reason=OUTCOME, grid=[positive], layout=LAYOUT,
+                  atoms=positive, orbitals=positive, kgrid=[positive], observed=[OBSERVED],
+                  maximum_difference={key: maybe(nonnegative) for key in OBSERVABLES},
+                  baseline=MEASUREMENT, candidate=MEASUREMENT)
+    schema = dict(schema=1, date=day, version={"v1", "pilot"},
+                  set={"smoke", "standard", "large", "scaling", "projectors"},
+                  reference={"upstream", "stable", "before"}, baseline=COMMIT, candidate=COMMIT,
+                  baseline_sha256=SHA, candidate_sha256=SHA, profile=lambda x: type(x) is bool,
+                  pairs=positive, warmup_pairs=count, definition_sha256=SHA, cases=[sample])
+    check(record, schema)
+    if (not record["cases"] or record["baseline"] not in revisions
+            or record["candidate"] not in revisions or record["candidate"] == record["baseline"]):
+        raise ValueError("unregistered revision or empty result")
+    seen = set()
+    for row in record["cases"]:
+        key = (row["name"], row["layout"]["ranks"], row["layout"]["threads"])
+        if key in seen or len(row["kgrid"]) != 3:
+            raise ValueError("ambiguous measurement")
+        seen.add(key)
+        accepted = row["status"] != "invalid"
+        if (accepted != (row["reason"] == "valid") or
+                bool(row["regressions"]) != (row["status"] == "regression")):
+            raise ValueError("inconsistent result status")
+        if accepted and (len(row["grid"]) != 3 or any(row["maximum_difference"][k] == UNKNOWN
+                                                        for k in ("energy_hartree", "force_ha_bohr"))):
+            raise ValueError("missing numerical comparison")
+        for side in ("baseline", "candidate"):
+            data = row[side]
+            n = record["pairs"] if accepted else 0
+            for field in CLOCKS + ("scf_samples", "energy_hartree", "spin_moment_muB"):
+                if len(data[field]) != n:
+                    raise ValueError("incomplete or invalid measurement series")
+            if any(v <= 0 for v in data["wall_seconds"]+data["elapsed_seconds"]) or not all(data["scf_samples"]):
+                raise ValueError("missing time or SCF history")
+        if record["version"] == "v1" and accepted:
+            if len(row["observed"]) != 2*(record["pairs"]+record["warmup_pairs"]):
+                raise ValueError("incomplete placement data")
+            if any((r["ranks"], r["threads"]) != key[1:] for r in row["observed"]):
+                raise ValueError("inconsistent placement data")
+    return record
