@@ -52,7 +52,10 @@ Use [detailed profiling](../../docs/profiling.md#capture-a-detailed-profile)
 in this fork. For official archives use the available time table and
 external wall clock and peak RSS measurements. Read the
 [stage definitions](../../docs/profiling.md#attribute-a-change) before
-adding or subtracting timings.
+adding or subtracting timings. For changes to radial integrals, separate
+`readfile` from two-center work. Use the GaAs spin-orbit layouts to check
+distribution across ranks and the diamond size series to distinguish
+species-dependent setup from work that grows with the neighbor list.
 
 1. If SCF counts differ, locate the first divergent iteration using
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work

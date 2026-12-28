@@ -139,6 +139,13 @@ Compare identical physical and numerical settings. The ordinary stage
 table reports rank extrema. The detail block adds full timing precision,
 call counts and rank-local values. Several scopes overlap.
 
+- `readfile` includes [species initialization](../openmx4.0/source/SetPara_DFT.c)
+  and radial Fourier transforms. Its cost depends on the species, basis
+  and availability of restart tables. Use fresh directories for every
+  timing pair, including warm-ups. Test [restart compatibility](../openmx4.0/tests/README.md#radial-transform-restarts)
+  separately. The two-center stages `Set_OLP_Kin`, `Set_Nonlocal` and
+  `Set_ProExpn_VNA` also evaluate spherical Bessel functions. Compare
+  those stages as the number of neighbor pairs increases at fixed basis.
 - `DFT` includes multiple stages. `Others` is the per-rank difference
   between the DFT interval and its recorded stages, computed before
   reduction. Rank extrema in different rows may occur on different ranks.

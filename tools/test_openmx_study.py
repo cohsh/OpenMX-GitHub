@@ -24,6 +24,14 @@ class StudyTests(unittest.TestCase):
             spec = catalog.definition(row["version"])
             self.assertIn(row["case"], spec["sets"][row["set"]]["cases"])
 
+    def test_radial_focus(self):
+        expected = [("v1", "standard", None), ("v1", "scaling", "gaas-soc"),
+                    ("v2", "size", "d64-k2")]
+        files = ["FT_ProductPAO.c", "Spherical_Bessel.c", "source/radial_transform.h",
+                 "Set_Nonlocal.c", "neighbor_pairs.h"]
+        for paths in [[name] for name in files] + [files]:
+            self.assertEqual([(r["version"], r["set"], r["case"]) for r in study.focus(paths)], expected)
+
     @staticmethod
     def series():
         def timing(seconds):
