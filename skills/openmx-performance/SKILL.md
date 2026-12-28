@@ -56,6 +56,8 @@ adding or subtracting timings. For changes to radial integrals, separate
 `readfile` from two-center work. Use the GaAs spin-orbit layouts to check
 distribution across ranks and the diamond size series to distinguish
 species-dependent setup from work that grows with the neighbor list.
+For a memory regression during geometry updates, follow the same guide
+with `methane-ef` and isolate the dependence on thread count.
 
 1. If SCF counts differ, locate the first divergent iteration using
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
@@ -66,6 +68,7 @@ species-dependent setup from work that grows with the neighbor list.
    counts, matrix assembly, basis transforms and eigenvector exchange.
    Use the [density matrix timer](../../docs/profiling.md#attribute-a-change)
    to separate state sums over periodic images from the eigensolve.
+   Check how many distinct central atoms can share the projection.
    Check the cache budget against the actual k-point distribution.
    For grid changes, compare `Set_Density_Grid` and `Set_Hamiltonian`
    per iteration. Include a second MPI and OpenMP layout to exercise

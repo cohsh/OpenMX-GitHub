@@ -146,6 +146,15 @@ call counts and rank-local values. Several scopes overlap.
   separately. The two-center stages `Set_OLP_Kin`, `Set_Nonlocal` and
   `Set_ProExpn_VNA` also evaluate spherical Bessel functions. Compare
   those stages as the number of neighbor pairs increases at fixed basis.
+  Orbital and nonlocal projector samples are shared across pairs within
+  each call. A change in species count or radial grid can affect setup
+  even if the neighbor count is unchanged.
+- To investigate peak RSS in repeated two-center calculations, use
+  `methane-ef` with the same geometry steps and SCF histories. Compare
+  thread counts in separate runs. The complex scratch arrays scale with
+  the selected shells, projector count and active workers. Array sizes
+  in the memory report describe one worker and exclude pointer tables.
+  Use the measured process peak for the overall memory comparison.
 - `DFT` includes multiple stages. `Others` is the per-rank difference
   between the DFT interval and its recorded stages, computed before
   reduction. Rank extrema in different rows may occur on different ranks.
@@ -160,6 +169,9 @@ call counts and rank-local values. Several scopes overlap.
   block, including partial densities for molecular-orbital guides.
   A spinor projection uses three blocks. Compare ranks with the same
   state distribution and distinguish this work from `Set_Density_Grid`.
+  The ordered-pair projection distributes central atoms across threads.
+  A one-atom cell has no parallel work along this axis, even with many
+  periodic images. Check a larger cell before drawing scaling conclusions.
 - `Set_Density_Grid` maps the density matrix onto real-space points.
   Compare time per SCF iteration at fixed grid size and basis. Changing
   the thread count or point grouping can change the order of partial

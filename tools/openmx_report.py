@@ -410,7 +410,7 @@ def archive_index(records):
 
 
 # Limit the site to reviewed prose, direct comparisons and repository links.
-HIGHLIGHTS = "a84047bcb690683f28f404d9966b44b82c8fb1a7113e224b6cd1bbbc44c32c4a"
+HIGHLIGHTS = "5a60ac9752c1f8fb2e178508055064560e4f9b26bf253fe2d36f62398d318c1c"
 PAGE = """---
 layout: null
 permalink: /index.html

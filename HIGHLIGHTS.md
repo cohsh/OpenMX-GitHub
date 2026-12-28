@@ -3,14 +3,14 @@
 This unofficial fork builds on [OpenMX](https://www.openmx-square.org/)
 with [patch 4.0.1](docs/openmx4.md). The following changes are specific to this fork.
 
-- **Radial integrals.** Evaluate [spherical Bessel functions](openmx4.0/tests/README.md#numerical-checks) without per-point allocation. Use upward recurrence for large arguments and share the radial grid values between spin-orbit channels.
+- **Radial integrals.** Evaluate [spherical Bessel functions](openmx4.0/tests/README.md#numerical-checks) without per-point allocation. Reuse tabulated orbitals and nonlocal projectors across neighbor pairs, keeping spin-orbit channels distinct.
 - **Atomic Hartree energy.** Integrate each distinct distance once per rank for a given ordered species pair and on-site flag. Reuse the result for energy, forces and stress while preserving [periodic image directions](openmx4.0/tests/README.md#atomic-hartree-checks).
 - **DC-LNO.** Solve eligible [local eigenproblems](docs/benchmarks.md#local-dc-lno-solves) directly with LAPACK and retain the spectral method for poorly conditioned overlaps.
-- **Band calculations.** For each k point and spin block, reuse the density matrix sum for all periodic images of an ordered atom pair. Cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
+- **Band calculations.** Distribute density matrix projections over central atoms and reuse the state sum for all periodic images of an ordered pair. Cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
 - **Real-space grids.** Process independent grid points and Hamiltonian columns in parallel. Combine thread-local densities once per central atom to reduce synchronization for systems with many neighbors. See [grid timings](docs/profiling.md#attribute-a-change).
 - **Forces and stress.** Reuse neutral projector products for forces on the center when both endpoints and the center share a rank and the pair sum is triangular. Uncontracted nonmagnetic and collinear calculations also share derivatives with the stress calculation. See the [force checks](docs/force-performance.md#local-projector-reuse).
 - **XMCD.** Apply the noncollinear spin constraint to overlap blocks that span MPI ranks. The [MnO test](openmx4.0/tests/README.md#xmcd-spin-constraint-across-ranks) checks total and site spin moments with one and two ranks.
-- **Memory.** Read local density blocks in place and remove two FFT work arrays, saving [4 MiB of workspace for a 64³ grid on one rank](docs/cpu-comparison.md#elapsed-time-and-memory).
+- **Memory.** Size [two-center work arrays](docs/profiling.md#attribute-a-change) from the selected basis shells. Read local density blocks in place and remove two FFT work arrays, saving [4 MiB of workspace for a 64³ grid on one rank](docs/cpu-comparison.md#elapsed-time-and-memory).
 - **FFT grids.** Correct the highest positive frequency on [odd axes](docs/cpu-comparison.md#odd-and-even-grids) while preserving the even-grid Nyquist convention.
 - **SCF mixing.** Use a [common constrained solver](openmx4.0/source/pulay.c) to check Pulay coefficients and handle singular or nonfinite histories.
 - **Closest Wannier functions.** Separate spin contributions to molecular-orbital guides in band calculations and restore the cluster partial density. [Guide checks](openmx4.0/tests/README.md#closest-wannier-functions) cover spin balance and invalid selections.

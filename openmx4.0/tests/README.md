@@ -35,6 +35,11 @@ This target requires the numerical libraries but no PAO or VPS data.
 - `test-radial` checks polynomial values and slopes, the Coulomb tail,
   the inner quadratic continuation and the last interpolation interval.
   Include both the last node and its nearest floating-point predecessor.
+  On the first momentum interval a PAO uses the continuation of the
+  second segment. A nonlocal projector uses a reflected neighbor. The
+  test uses unequal cubic slopes to distinguish these conventions.
+  Check that `1DFFT.NumGridK 2`, `1DFFT.NumGridR 0` and
+  `1DFFT.EnergyCutoff -1` each stop a separate run before the transform.
 - `test-spin` checks the antisymmetry, cyclic commutators and squared
   norms of the angular generators for s, p, d and f projectors. It also
   tests cancellation between the two angular channels.
@@ -271,8 +276,10 @@ with no assigned states, an asymmetric memory requirement, a vector
 packing round trip, and the expected mesh weights. The density test
 compares an explicit complex sum over seven periodic images against
 four ordered atom-pair contractions. It includes unequal orbital counts,
-interleaved images, a padded stride and an empty state range. The
-occupation test sets `empty.occupation.flag` and checks that an explicitly
+interleaved images, a padded stride and an empty state range. Repeat
+with one and two OpenMP threads. The second projection adds to an
+existing density with a different weight and omits the optional outputs.
+The occupation test sets `empty.occupation.flag` and checks that an explicitly
 emptied state leaves higher occupied states in both collinear and spinor
 density sums. No database is needed for these checks.
 
