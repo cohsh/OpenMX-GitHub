@@ -58,6 +58,10 @@ Replay with `python3 tools/openmx_suite.py report study`. Inspect both
    communication or indexing errors before attributing discrepancies
    to roundoff.
 
+For radial integrals, run [`test-bessel`](../../openmx4.0/tests/README.md#numerical-checks).
+Follow the projection test with force and stress checks and a spin-orbit
+case. Compare the SCF histories as well as the final energies.
+
 For a change to band diagonalization, follow the
 [band reuse checks](../../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
 Compare the number of solves with the actual k-point distribution.

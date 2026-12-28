@@ -28,6 +28,10 @@ This target requires the numerical libraries but no PAO or VPS data.
 - `test-damping` compares the radial projector weight and slope with
   independent Bernstein polynomials. A sixth-order centered stencil
   with a step of 1/128 Bohr checks the derivative inside the transition.
+- `test-bessel` projects a plane wave and its derivative onto Legendre
+  polynomials by Gauss–Legendre quadrature. It checks both sides of the
+  series and recurrence boundaries and the limiting values at the origin.
+  The extra order used by the last derivative must also be initialized.
 - `test-spin` checks the antisymmetry, cyclic commutators and squared
   norms of the angular generators for s, p, d and f projectors. It also
   tests cancellation between the two angular channels.

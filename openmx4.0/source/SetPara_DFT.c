@@ -150,10 +150,18 @@ void SetPara_DFT()
     printf("*******************************************************\n\n"); fflush(stdout); 
   }
 
+  /* All ranks need the same grids, including on restart and on ranks
+     with no local species. Build them before transforming any species. */
+  const double dk = PAO_Nkmax/Ngrid_NormK;
+  for (int i=0; i<Ngrid_NormK; ++i) NormK[i] = i*dk;
+
   FT_PAO();
   FT_NLP();
 
   if (ProExpn_VNA==1){
+    const double width = PAO_Nkmax-Radial_kmin;
+    const double sum = PAO_Nkmax+Radial_kmin;
+    for (int i=0; i<GL_Mesh; ++i) GL_NormK[i] = 0.5*(width*GL_Abscissae[i]+sum);
     FT_ProExpn_VNA();
     FT_VNA();
     FT_ProductPAO();

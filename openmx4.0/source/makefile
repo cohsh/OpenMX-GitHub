@@ -93,7 +93,7 @@ mkl_intel_lp64 -lmkl_intel_thread -lmkl_core -lifcore -lpthread -lm -ldl
 CFLAGS  = -g 
 
 OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o LU_inverse.o ReLU_inverse.o \
-          truncation.o readfile.o FT_PAO.o FT_NLP.o FT_ProExpn_VNA.o FT_VNA.o FT_ProductPAO.o \
+          truncation.o readfile.o radial_transform.o FT_PAO.o FT_NLP.o FT_ProExpn_VNA.o FT_VNA.o FT_ProductPAO.o \
           Hamiltonian_Cluster.o Hamiltonian_Cluster_Hs.o Hamiltonian_Cluster_NC_Hs2.o Hamiltonian_Band_NC_Hs2.o \
           Overlap_Cluster_NC_Ss2.o Overlap_Band_NC_Ss2.o Overlap_Cluster.o Overlap_Cluster_Ss.o Overlap_Cluster_LNO_Ss.o \
           Set_ContMat_Cluster_LNO.o Hamiltonian_Band.o Matrix_Band_LNO.o Overlap_Band.o Hamiltonian_Cluster_NC.o \
@@ -250,7 +250,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Make_FracCoord.o Make_InputFile_with_FinalCoord.o QuickSort.o Eigen_PReHH.o Eigen_PHH.o \
     BroadCast_ReMatrix.o BroadCast_ComplexMatrix.o Nonlocal_Basis.o CWF2W90.o Set_OLP_Kin.o \
     Set_Nonlocal.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Set_OLP_p.o \
-    Set_Hamiltonian.o Set_Vpot.o FT_PAO.o FT_NLP.o FT_ProExpn_VNA.o FT_VNA.o FT_ProductPAO.o \
+    Set_Hamiltonian.o Set_Vpot.o radial_transform.o FT_PAO.o FT_NLP.o FT_ProExpn_VNA.o FT_VNA.o FT_ProductPAO.o \
     Divide_Conquer.o Divide_Conquer_LNO.o Divide_Conquer_Dosout.o Krylov.o EGAC_DFT.o LNO.o \
     Calc_LNAO.o Calc_LNBO.o iterout.o iterout_md.o Allocate_Arrays.o Free_Arrays.o \
     Init_List_YOUSO.o outputfile1.o PrintMemory_Fix.o OutData.o init_alloc_first.o \
@@ -308,7 +308,8 @@ force_vna.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
 DFT.o: force_density.h
 DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
-Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h force_density.h
+Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h
+radial_transform.o FT_PAO.o FT_NLP.o FT_VNA.o FT_ProExpn_VNA.o FT_ProductPAO.o: radial_transform.h radial_bessel.h force_density.h
 force_projector.o: force_spin.h
 Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
 FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
@@ -322,6 +323,7 @@ test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
 dampingF.o deri_dampingF.o: projector_damping.h
 test-spin: ../tests/force_spin.c force_spin.h openmx_common.h
+test-bessel: ../tests/bessel.c Spherical_Bessel.o Gauss_Legendre.o openmx_common.o
 test-damping: ../tests/damping.c dampingF.o deri_dampingF.o openmx_common.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
@@ -329,7 +331,7 @@ test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping:
+test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping test-bessel:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -349,10 +351,11 @@ test-force-replay: $(OBJS) ../tests/force_replay.c
 	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force_With_VNA $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping
+check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping test-bessel
 	./test-lno
 	./test-spin
 	./test-damping
+	./test-bessel
 	./test-cell
 	./test-schedule
 	./test-dos
@@ -494,7 +497,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping test-bessel *.o *.mod *.dbg
 
 #
 #

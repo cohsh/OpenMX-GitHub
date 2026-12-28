@@ -102,7 +102,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
     double tmp0,tmp1,tmp2,tmp3,tmp4;
     double coe0,coe1;
     double Normk,Normk2;
-    PairBessel bessel = {0};
+    BesselTable bessel = {0};
     double ****SumS0;
     double ****SumK0;
     double ****SumSr0;
@@ -308,7 +308,7 @@ double Set_OLP_Kin(double *****OLP, double *****H0)
     } /* end of loop for Nloop */
 
     /* freeing of arrays */
-    Free_Pair_Bessel(&bessel);
+    Free_Bessel_Table(&bessel);
     Free_Spin_Orbitals(transforms);
     Free_Pair_Components(&components);
     Free_Pair_Components(&kinetic);

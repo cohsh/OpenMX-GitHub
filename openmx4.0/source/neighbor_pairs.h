@@ -5,7 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "force_density.h"
+#include "radial_bessel.h"
 
 /* List local atoms in order, with the on-site block first for each atom.
    The caller owns both arrays. Neighbor indices refer to periodic images. */
@@ -91,45 +91,6 @@ static inline int Next_Conjugate_Harmonic(const TwoCenterPair *p, int l, int *m,
   if (++*m>l) return 0;
   Pair_Harmonics(p,l,*m,1,y,dt,dp);
   return 1;
-}
-
-/* One growing workspace per worker, including the Bessel recurrence slots. */
-typedef struct {
-  int capacity;
-  double *work, **value, **derivative;
-} PairBessel;
-
-static inline void Free_Pair_Bessel(PairBessel *b)
-{
-  free(b->work);
-  free(b->value);
-}
-
-static inline void Pair_Bessel(PairBessel *b, int lmax, double r, int count,
-                               const double *grid, double start, double step,
-                               void (*evaluate)(double,int,double *,double *))
-{
-  int n = lmax+3;
-  if (b->capacity<n){
-    Free_Pair_Bessel(b);
-    b->capacity = n;
-    b->work = Force_Buffer(n,2*((size_t)count+1)*sizeof(double),0);
-    b->value = Force_Buffer(n,2*sizeof(double *),0);
-    b->derivative = b->value+n;
-    for (int l=0; l<n; l++){
-      b->value[l] = b->work+2*n+2*(size_t)l*count;
-      b->derivative[l] = b->value[l]+count;
-    }
-  }
-  double *v = b->work, *d = v+n;
-  for (int i=0; i<count; i++){
-    double k = grid ? grid[i] : start+(double)i*step;
-    evaluate(k*r,lmax,v,d);
-    for (int l=0; l<=lmax; l++){
-      b->value[l][i] = v[l];
-      b->derivative[l][i] = d[l];
-    }
-  }
 }
 
 /* The second index is a projector number or an orbital shell. */
@@ -236,19 +197,14 @@ static inline void Transform_Shell(SpinOrbitalBlock block, const PairComponents 
   }
 }
 
-static inline int Uniform_Bessel(PairBessel *b, const TwoCenterPair *pair,
+static inline int Uniform_Bessel(BesselTable *b, const TwoCenterPair *pair,
                                  int max_l, double *step)
 {
   int left = Spe_MaxL_Basis[pair->left];
   int limit = 2*(left>max_l ? left : max_l);
   *step = (PAO_Nkmax-Radial_kmin)/(double)OneD_Grid;
-  Pair_Bessel(b,limit,pair->r,OneD_Grid+1,NULL,Radial_kmin,*step,Spherical_Bessel);
+  Tabulate_Bessel(b,limit,pair->r,OneD_Grid+1,NULL,Radial_kmin,*step,NULL);
   return limit;
-}
-
-static inline double Trapezoid_Weight(int index)
-{
-  return index==0 || index==OneD_Grid ? 0.5 : 1.0;
 }
 
 /* Complete the transformation to real harmonics in increasing m order.

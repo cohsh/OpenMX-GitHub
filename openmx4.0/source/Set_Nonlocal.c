@@ -116,7 +116,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
     double Bessel_Pro0,Bessel_Pro1;
     double h,coe0;
     double tmp0,tmp1,tmp2,tmp3,tmp4;
-    PairBessel bessel = {0};
+    BesselTable bessel = {0};
     double ***SumNL0;
     double ***SumNLr0;
 
@@ -132,6 +132,10 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
     ForceRange range = Force_Range(OneD_Nloop);
     while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,0,&pair)){
       const int Cwan = pair.left, Hwan = pair.right;
+
+      /* Both spin-orbit channels use the same radial mesh and distance. */
+      Lmax = Projector_Max_L(Hwan);
+      Lmax_Four_Int = Uniform_Bessel(&bessel,&pair,Lmax,&h);
 
       for (so=0; so<=VPS_j_dependency[Hwan]; so++){
 
@@ -149,12 +153,6 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
 	      Clear_Pair_Shell(&components,L0,Mul0,L1,L);
 	    }
 	}
-
-	Lmax = -10;
-	for (L=1; L<=Spe_Num_RVPS[Hwan]; L++){
-	  if (Lmax<Spe_VPS_List[Hwan][L]) Lmax = Spe_VPS_List[Hwan][L];
-	}
-	Lmax_Four_Int = Uniform_Bessel(&bessel,&pair,Lmax,&h);
 
 	/* LL loop */
 
@@ -228,7 +226,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
 
     /* freeing of arrays */
 
-    Free_Pair_Bessel(&bessel);
+    Free_Bessel_Table(&bessel);
     Free_Spin_Orbitals(transforms);
 
     Free_Pair_Components(&components);
