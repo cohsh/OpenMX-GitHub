@@ -4,10 +4,11 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import tempfile
 
 import openmx_performance as performance
 import openmx_results as results
-from openmx_catalog import load_environment, normalized_input
+from openmx_catalog import load_environment, normalized_input, read_json
 from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_input import OpenMXInput, database_names, database_root
 
@@ -43,7 +44,28 @@ def evidence(folder, ranks):
     return {key: file_digest(path) for key, path in evidence_files(folder, ranks).items()}
 
 
-def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None, saved=None):
+RETRYABLE = {"process_failed", "measurement_failed"}
+
+
+def resume_runs(directory, plan, saved):
+    """Accept a prefix of this exact schedule and keep interrupted attempts."""
+    old = read_json(directory / "manifest.json")
+    runs = old.pop("runs")
+    require(dict(old, runs={}) == plan, "different measurement settings")
+    names = [f"{index:03d}-{side}" for _, index, order in schedule(plan)
+             for side in order if not saved or side != "baseline"]
+    prefix = names[:len(runs)]
+    require(set(runs) == set(prefix), "out-of-order measurement records")
+    for index, name in enumerate(prefix):
+        entry = runs[name]
+        if entry["status"] in RETRYABLE:
+            require(index == len(runs)-1, "unexpected records after a failed attempt")
+            break
+        require(entry["status"] == "recorded" and entry["returncode"] == 0, "invalid saved attempt")
+        plan["runs"][name] = entry
+
+
+def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None, saved=None, resume=False):
     """Run and replay use the same order, acceptance checks and summary."""
     require(plan["version"] == 1 and type(plan["profile"]) is bool, "invalid benchmark manifest")
     require(plan.get("upstream_manifest_sha256") == (saved.origin["manifest_sha256"] if saved else None),
@@ -65,8 +87,12 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
     state = plan.get("state")
     runs = plan["runs"]
     if launch:
-        directory.mkdir(mode=0o700)
-        save(directory, plan)
+        if resume and (directory / "manifest.json").is_file():
+            resume_runs(directory, plan, saved)
+        else:
+            directory.mkdir(mode=0o700, exist_ok=resume)
+            require(not any(directory.iterdir()), "unrecognized case directory")
+            save(directory, plan)
     output = dict(status="incomplete", warmup=[], measured=[], tolerances=limits,
                   sha256=plan["sha256"], performance=None)
     records = {} if records is None else records
@@ -80,7 +106,11 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
             folder = folders[side]
             name = folder.name
             cached = saved and side == "baseline"
-            if launch and not cached:
+            recorded = name in runs
+            if launch and not cached and not recorded:
+                if resume and folder.exists():
+                    require(folder.is_dir() and not folder.is_symlink(), "unexpected attempt path")
+                    folder.rename(Path(tempfile.mkdtemp(dir=directory, prefix=".interrupted-")) / name)
                 try:
                     runs[name] = launch(folder, side)
                 except (OSError, ValueError, OverflowError):
@@ -97,7 +127,7 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                     local.add(name)
                     hashes = entry["sha256"]
                     # Older direct studies hashed only the aggregate MPI metrics.
-                    if not launch:
+                    if recorded:
                         signed = ranks if plan.get("rank_evidence") else 1
                         require(hashes == evidence(folder, signed), "changed measurement")
                     input_hash = input_hash or hashes["input"]
@@ -138,6 +168,8 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                     require(record["rss_scope"] == ("max_rank_process" if ranks > 1 else "direct_process"),
                             "unexpected memory scope")
             except (OSError, ValueError, OverflowError) as exc:
+                if resume and recorded:
+                    raise ValueError("saved measurement failed verification: "+name) from exc
                 return dict(output, run=name, reason=str(exc) if isinstance(exc, ValueError)
                             else "unreadable measurement")
         pair = tuple(folders[side] for side in SIDES)
@@ -190,7 +222,7 @@ def run(args):
 
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
              tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
-             environment_id=None, environment_dir=None, saved=None):
+             environment_id=None, environment_dir=None, saved=None, resume=False):
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
@@ -224,11 +256,11 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
             return dict(status="inputs_changed", returncode=0)
         return dict(status="recorded", returncode=0, sha256=evidence(folder, ranks))
 
-    return evaluate(directory, plan, launch, environment_dir=environment_dir, saved=saved)
+    return evaluate(directory, plan, launch, environment_dir=environment_dir, saved=saved, resume=resume)
 
 
 def report(directory, *, expected=None, records=None, environment_dir=None, saved=None):
-    plan = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    plan = read_json(directory / "manifest.json")
     try:
         if expected:
             require(all(plan[k] == value for k, value in expected.items()), "case manifest mismatch")

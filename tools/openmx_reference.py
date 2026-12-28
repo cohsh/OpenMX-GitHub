@@ -56,6 +56,55 @@ def study_files(study, lock, plan):
                 yield from benchmark.evidence_files(folder, layout["ranks"]).values()
 
 
+def conditions_id(lock):
+    """Identify direct upstream evidence independently of the candidate."""
+    conditions = {key: lock[key] for key in suite.STUDY_CONDITIONS}
+    return catalog.checksum(dict(conditions, baseline=lock["builds"]["baseline"]))
+
+
+def verified_source(source, revision):
+    identity = catalog.source_id(source)
+    require(catalog.published_sources().get(revision) == identity,
+            "source tree differs from the registered revision")
+    return identity
+
+
+def private_root(destination, *origins):
+    root = destination.resolve()
+    for path in origins:
+        origin = path.resolve()
+        require(origin != root and origin not in root.parents, "keep the store outside the inputs")
+    destination.mkdir(mode=0o700, exist_ok=True)
+    info = destination.stat()
+    require(not destination.is_symlink() and info.st_uid == os.getuid() and not info.st_mode & 0o077,
+            "use an owner-only destination")
+    return root
+
+
+def stage_source(source, folder, identity):
+    """Copy only the files covered by the source checksum."""
+    if source is not None:
+        for path in catalog.source_files(source):
+            copy_member(path, folder / path.relative_to(source))
+    require(catalog.source_id(folder) == identity, "staged source differs from the verified revision")
+
+
+def store_build(root, source_id, baseline, build):
+    with snapshot(root / "builds" / build["sha256"]) as (folder, new):
+        executable = folder / "openmx"
+        binding = folder / "source.json"
+        if new:
+            copy_member(baseline, executable)
+            executable.chmod(0o700)
+            copy_member(catalog.build_path(baseline), catalog.build_path(executable))
+            catalog.save_json(binding, dict(source_id=source_id))
+        require(catalog.read_json(binding) == dict(source_id=source_id)
+                and catalog.build(executable) == build and os.access(executable, os.X_OK),
+                "conflicting build or source")
+
+    return root / "builds" / build["sha256"] / "openmx"
+
+
 def retain(study, source, baseline, destination):
     identity = file_digest(study / "manifest.json")
     report, _, plan = suite.load(study)
@@ -68,43 +117,20 @@ def retain(study, source, baseline, destination):
     for layout in plan["protocol"]["layouts"]:
         context = catalog.load_environment(study / "environments", lock["environments"][suite.layout_id(layout)])
         require(context["build"] == build["toolchain"], "upstream build conditions differ")
-    conditions = {key: lock[key] for key in suite.STUDY_CONDITIONS}
-    conditions_id = catalog.checksum(dict(conditions, baseline=expected))
-    source_id = catalog.source_id(source)
-    require(catalog.published_sources().get(expected["revision"]) == source_id,
-            "source tree differs from the upstream revision")
-    destination.mkdir(mode=0o700, exist_ok=True)
-    info = destination.stat()
-    require(not destination.is_symlink() and info.st_uid == os.getuid() and not info.st_mode & 0o077,
-            "use an owner-only destination")
-    root = destination.resolve()
-    for origin in (study.resolve(), source.resolve()):
-        require(origin != root and origin not in root.parents, "keep the store outside the inputs")
-
-    with snapshot(root / "builds" / build["sha256"]) as (folder, new):
-        executable = folder / "openmx"
-        binding = folder / "source.json"
-        if new:
-            copy_member(baseline, executable)
-            executable.chmod(0o700)
-            copy_member(catalog.build_path(baseline), catalog.build_path(executable))
-            catalog.save_json(binding, dict(source_id=source_id))
-        require(catalog.read_json(binding) == dict(source_id=source_id)
-                and catalog.build(executable) == build and os.access(executable, os.X_OK),
-                "conflicting upstream build or source")
+    key = conditions_id(lock)
+    source_id = verified_source(source, expected["revision"])
+    root = private_root(destination, study, source)
+    store_build(root, source_id, baseline, build)
     with snapshot(root / "sources" / source_id) as (folder, new):
-        if new:
-            for path in catalog.source_files(source):
-                copy_member(path, folder / path.relative_to(source))
-        require(catalog.source_id(folder) == source_id, "conflicting upstream source")
-    with snapshot(root / "studies" / conditions_id / identity) as (folder, new):
+        stage_source(source if new else None, folder, source_id)
+    with snapshot(root / "studies" / key / identity) as (folder, new):
         if new:
             for path in study_files(study, lock, plan):
                 copy_member(path, folder / path.relative_to(study))
         require(file_digest(folder / "manifest.json") == identity and suite.load(folder)[0] == report,
                 "retained study differs from the original")
     return dict(status=report["status"], source_id=source_id, binary_sha256=build["sha256"],
-                conditions_sha256=conditions_id, manifest_sha256=identity)
+                conditions_sha256=key, manifest_sha256=identity)
 
 
 def command():
