@@ -134,15 +134,19 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                             stress_ha_bohr3=row["stress_ha_bohr3"])
                        for row in (records[pair[i]] for pair in pairs)]
                 for i, side in enumerate(SIDES)}
-        output["cost_checks"] = {}
-        for key, ceiling in ceilings.items():
-            measured = output["performance"][key]
-            ratio = finite(measured["candidate"]["median"]/measured["baseline"]["median"])
-            output["cost_checks"][key] = dict(candidate_over_baseline=ratio, maximum=ceiling,
-                                               passed=ratio <= ceiling)
-            passed = passed and ratio <= ceiling
+        output["cost_checks"] = cost_checks(output["performance"], ceilings)
+        passed = all(row["passed"] for row in output["cost_checks"].values())
     output["status"] = "passed" if passed else "failed"
     return output
+
+
+def cost_checks(measurements, ceilings):
+    checks = {}
+    for key, ceiling in ceilings.items():
+        measured = measurements[key]
+        ratio = finite(measured["candidate"]["median"]/measured["baseline"]["median"])
+        checks[key] = dict(candidate_over_baseline=ratio, maximum=ceiling, passed=ratio <= ceiling)
+    return checks
 
 
 def database_files(doc, data):
