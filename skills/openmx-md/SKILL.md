@@ -43,7 +43,11 @@ Check velocities along fixed directions and any center-of-mass correction.
 Confirm the [SCF outcome](../openmx-scf/SKILL.md) at each step. Separate
 restart segments, ramps and equilibration from the interval being analyzed.
 Check step and time continuity and inspect periodic wrapping before
-inferring jumps in position.
+inferring jumps in position. NPT output can omit the final
+`<coordinates.forces>` block. For a [two-step regression](../../openmx4.0/tests/README.md#npt-regression),
+match the `.md` frames by time and atom order. Check `scf_conv` and
+compare all nine `Cell_Vectors` entries in Å before comparing forces.
+Equal volumes alone can conceal shear.
 
 The [trajectory writer](../../openmx4.0/source/iterout.c) records positions
 in Å in atom columns 2–4, forces in Ha/Bohr in 5–7 and velocities in m/s

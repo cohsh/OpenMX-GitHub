@@ -92,6 +92,11 @@ column (six decimal places in Ha). The two contributions can cancel.
 Use the [derivative tests](#force-and-stress-checks) to check signs and
 magnitudes independently of agreement between builds.
 
+For a [variable cell](#npt-regression), check that the lattice and
+`UH0` change between the two silicon frames. Compare `UH0`, its
+gradient and the stress tensor between builds at each step. A match
+at the initial geometry alone cannot rule out reuse of stale distances.
+
 ## Force and stress checks
 
 Build `test-force-density` separately and run it with one MPI rank and
