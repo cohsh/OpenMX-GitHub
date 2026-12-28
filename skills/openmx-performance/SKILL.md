@@ -19,6 +19,11 @@ description: Run or replay fixed OpenMX CPU benchmarks, compare timings and peak
   Compare profiles separately when both builds support counters.
   Use `report` for one study. The suite's `compare`
   pairs the candidates of two studies, so check for drift between them.
+- **Workload dependence.** Start with v1 large and scaling. Use the
+  [v2 series](../../docs/benchmarks.md#separate-size-sampling-and-parallelism)
+  to vary one factor at a time. Report wall time, peak process RSS, SCF
+  counts and dominant stage times. Compare the same layout across builds
+  and compute strong scaling within one build.
 - **One fixed structure on a single rank.** Use the
   [paired benchmark](../../docs/profiling.md#compare-two-executables)
   for a custom case or a repeatability check. Set cost limits from

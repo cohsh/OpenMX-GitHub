@@ -183,21 +183,27 @@ REGRESSION = {"wall_seconds", "peak_rss_kib"}
 STATE = {"passed", "regression", "invalid"}
 OUTCOME = {"unconverged", "accuracy", "mismatch", "incomplete", "valid"}
 LAYOUT = dict(ranks=positive, threads=positive)
+ARCHIVE_SETS = {"pilot": {"projectors"}, "v1": {"smoke", "standard", "large", "scaling"},
+                "v2": {"size", "kmesh", "scaling"}}
+
+
+def archive_version(record):
+    return check(record.get("version") if isinstance(record, dict) else None, set(ARCHIVE_SETS))
 
 
 def check_record(record, revisions, cases):
     """Require exact fields and explicitly selected public revisions."""
+    version = archive_version(record)
     sample = dict(name=cases, environment_id=SHA, input_sha256=SHA, status=STATE,
                   regressions=[REGRESSION], reason=OUTCOME, grid=[positive], layout=LAYOUT,
                   atoms=positive, orbitals=positive, kgrid=[positive], observed=[OBSERVED],
                   maximum_difference={key: maybe(nonnegative) for key in OBSERVABLES},
                   baseline=MEASUREMENT, candidate=MEASUREMENT)
-    schema = dict(schema=1, date=day, version={"v1", "pilot"},
-                  set={"smoke", "standard", "large", "scaling", "projectors"},
+    schema = dict(schema=1, date=day, version=version, set=ARCHIVE_SETS[version],
                   reference={"upstream", "stable", "before"}, baseline=COMMIT, candidate=COMMIT,
                   baseline_sha256=SHA, candidate_sha256=SHA, profile=lambda x: type(x) is bool,
                   pairs=positive, warmup_pairs=count, definition_sha256=SHA, cases=[sample])
-    if isinstance(record, dict) and record.get("version") == "v1":
+    if version != "pilot":
         schema["method"] = METHOD
         schema["scaling_checks"] = [
             dict(name=cases, baseline=LAYOUT, candidate=LAYOUT, valid=lambda x: type(x) is bool,
@@ -229,7 +235,7 @@ def check_record(record, revisions, cases):
                     raise ValueError("incomplete or invalid measurement series")
             if any(v <= 0 for v in data["wall_seconds"]+data["elapsed_seconds"]) or not all(data["scf_samples"]):
                 raise ValueError("missing time or SCF history")
-        if record["version"] == "v1" and accepted:
+        if version != "pilot" and accepted:
             if len(row["observed"]) != 2*(record["pairs"]+record["warmup_pairs"]):
                 raise ValueError("incomplete placement data")
             if any((r["ranks"], r["threads"]) != key[1:] for r in row["observed"]):

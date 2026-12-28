@@ -8,7 +8,7 @@ import openmx_catalog as catalog
 import openmx_performance as performance
 from openmx_benchmark import SIDES, cost_checks
 from openmx_cli import json_main, require
-from openmx_schema import CLOCKS, OBSERVABLES, STAGES, UNKNOWN, check_record
+from openmx_schema import CLOCKS, OBSERVABLES, STAGES, UNKNOWN, archive_version, check_record
 
 ARCHIVE = catalog.ROOT/"benchmarks"/"history"
 ENVIRONMENTS = catalog.ROOT/"benchmarks"/"environments"
@@ -53,42 +53,64 @@ def differences(values):
     return {key: values[key] if values.get(key) is not None else UNKNOWN for key in OBSERVABLES}
 
 
-def verify_limits(row, case):
+def verify_limits(row, case, left, right):
     for key, limit in case["tolerances"].items():
         value = row["maximum_difference"][key]
         require(value != UNKNOWN and value <= limit, "outside published tolerance")
+    for field in ("energy_hartree", "spin_moment_muB"):
+        values = zip(left[field], right[field])
+        require(max(abs(a-b) for a, b in values) == row["maximum_difference"][field],
+                "inconsistent observable difference")
+
+
+def is_partial(record):
+    """Identify a verified selection without adding fields to historical records."""
+    if record["version"] == "pilot":
+        return False
+    protocol = catalog.definition(record["version"])["sets"][record["set"]]
+    return len(record["cases"]) != len(protocol["cases"])*len(protocol["layouts"])
+
+
+def verify_selection(record, protocol):
+    """Allow one workload or the full set, always with a fixed layout series."""
+    for key in ("pairs", "warmup_pairs"):
+        require(record[key] == protocol[key], "unexpected sampling protocol")
+    names = protocol["cases"]
+    layouts = protocol["layouts"]
+    rows = record["cases"]
+    if record["set"] not in ("standard", "smoke") and all(r["name"] == rows[0]["name"] for r in rows):
+        require(rows[0]["name"] in names, "workload outside the selected set")
+        names = [rows[0]["name"]]
+    if record["set"] == "scaling" and len(rows) < len(names)*len(layouts):
+        layouts = catalog.layout_subset(protocol, "openmp")
+    expected = [(name, layout) for name in names for layout in layouts]
+    require([(r["name"], r["layout"]) for r in rows] == expected, "unexpected workload or layout series")
+    return names
 
 
 def verified(record):
-    spec = catalog.definition("v1")
+    version = archive_version(record)
+    spec = catalog.definition("v1" if version == "pilot" else version)
     revisions = set(catalog.published_sources()) | set(spec["references"].values())
     check_record(record, revisions, set(spec["cases"]))
     if record["reference"] == "upstream":
         require(record["baseline"] == spec["references"]["upstream"], "wrong upstream source")
-    if record["version"] == "pilot":
-        require(record["set"] == "projectors" and record["reference"] == "before",
-                "unexpected pilot series")
+    if version == "pilot":
+        require(record["reference"] == "before", "unexpected pilot series")
         return record
     require(record["definition_sha256"] == catalog.checksum(spec), "different catalog version")
-    protocol = spec["sets"][record["set"]]
-    for key in ("pairs", "warmup_pairs"):
-        require(record[key] == protocol[key], "unexpected sampling protocol")
-    expected = [(name, layout) for name in protocol["cases"] for layout in protocol["layouts"]]
-    require([(row["name"], row["layout"]) for row in record["cases"]] == expected,
-            "expected a complete ordered suite")
+    require(record["set"] in spec["sets"], "unknown benchmark set")
+    names = verify_selection(record, spec["sets"][record["set"]])
+    cases = {name: catalog.case_definition(spec, name)[0] for name in names}
     for row in record["cases"]:
-        case, _ = catalog.case_definition(spec, row["name"])
+        case = cases[row["name"]]
         require(row["input_sha256"] == case["sha256"] and row["atoms"] == case["atoms"]
                 and row["kgrid"] == case["mesh"] and row["orbitals"] == case["orbitals"],
                 "different workload")
         if row["status"] == "invalid":
             continue
         require(not case["state"]["grid"] or case["state"]["grid"] == row["grid"], "different FFT grid")
-        verify_limits(row, case)
-        for field in ("energy_hartree", "spin_moment_muB"):
-            values = zip(row["baseline"][field], row["candidate"][field])
-            require(max(abs(a-b) for a, b in values) == row["maximum_difference"][field],
-                    "inconsistent observable difference")
+        verify_limits(row, case, row["baseline"], row["candidate"])
         for side in SIDES:
             require(all(case["state"]["spin_min"] <= value <= case["state"]["spin_max"]
                         for value in row[side]["spin_moment_muB"]), "unexpected spin branch")
@@ -104,7 +126,7 @@ def verified(record):
         if test["valid"]:
             require("invalid" not in (row["status"], first["status"]) and first["grid"] == row["grid"],
                     "invalid scaling reference")
-            verify_limits(test, catalog.case_definition(spec, row["name"])[0])
+            verify_limits(test, cases[row["name"]], first["candidate"], row["candidate"])
     return record
 
 
@@ -152,6 +174,34 @@ def record_name(record):
     return "{}-{}-{}.json".format(record["date"], record["set"], catalog.checksum(record)[:12])
 
 
+def check_environments(record, contexts):
+    """Enforce one environment per layout and replay placement checks."""
+    if record["version"] == "pilot":
+        return
+
+    def run(row):
+        identity = row["environment_id"]
+        return dict(environment_id=identity, context=contexts[identity], observed=row["observed"][0])
+
+    by_layout, observed = {}, {}
+    for row in record["cases"]:
+        layout = row["layout"]
+        identity = row["environment_id"]
+        key = (layout["ranks"], layout["threads"])
+        require(by_layout.setdefault(key, identity) == identity,
+                "different environments for the same layout")
+        if row["status"] == "invalid":
+            continue
+        reference = observed.setdefault(key, run(row))
+        for sample in row["observed"]:
+            performance.check_conditions(reference, dict(reference, observed=sample))
+    for (first, row), test in zip(scaling_pairs(record), record["scaling_checks"]):
+        if test["valid"]:
+            initial, final = run(first), run(row)
+            require(initial["context"]["hardware"]["cpu"] != UNKNOWN, "unknown processor for scaling")
+            performance.check_conditions(initial, final, scaling=True)
+
+
 def store_record(record, contexts, destination):
     verified(record)
     needed = {row["environment_id"] for row in record["cases"]}
@@ -159,6 +209,7 @@ def store_record(record, contexts, destination):
     for key in needed:
         require(catalog.checksum(contexts[key]) == key, "environment identifier mismatch")
         catalog.check_environment(contexts[key])
+    check_environments(record, contexts)
     folder = destination/"history"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     for key in sorted(needed):
@@ -172,13 +223,10 @@ def store_record(record, contexts, destination):
     return dict(status="saved", record=key, file=path.name)
 
 
-def export(directory, destination):
-    from openmx_suite import layout_id, load, tasks
-    output, _, plan = load(directory)
+def record_from_report(output, plan):
+    """Share the projection of a replayed suite with local performance analysis."""
+    from openmx_suite import layout_id, tasks
     lock = output["conditions"]
-    require("reuse" not in lock, "a saved baseline is for development comparisons only")
-    contexts = {key: catalog.load_environment(directory/"environments", key)
-                for key in set(lock["environments"].values())}
     record = dict(schema=1, date=lock["date"], set=lock["set"], version=lock["version"],
                   reference=lock["reference"], profile=lock["profile"],
                   pairs=plan["protocol"]["pairs"], warmup_pairs=plan["protocol"]["warmup_pairs"],
@@ -196,6 +244,20 @@ def export(directory, destination):
         record["scaling_checks"].append(dict(name=row["name"], baseline=first["layout"],
             candidate=row["layout"], valid=bool(paired),
             maximum_difference=differences(paired["max_abs_delta"] if paired else {})))
+    return record
+
+
+def report_contexts(folder, lock):
+    return {key: catalog.load_environment(folder, key) for key in set(lock["environments"].values())}
+
+
+def export(directory, destination):
+    from openmx_suite import load
+    output, _, plan = load(directory)
+    lock = output["conditions"]
+    require("reuse" not in lock, "a saved baseline is for development comparisons only")
+    contexts = report_contexts(directory/"environments", lock)
+    record = record_from_report(output, plan)
     return store_record(record, contexts, destination)
 
 
@@ -208,6 +270,7 @@ def history():
             key = case["environment_id"]
             if key not in contexts:
                 contexts[key] = catalog.load_environment(ENVIRONMENTS, key)
+        check_environments(record, contexts)
         records.append(record)
     require(records, "no public measurements")
     return records, contexts

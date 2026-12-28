@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 import sys
 
-from openmx_archive import history, measure_series, record_name, scaling_series
-from openmx_catalog import ROOT, published_sources, source_id
+from openmx_archive import check_environments, history, is_partial, measure_series, record_name, scaling_series
+from openmx_catalog import ROOT, checksum, published_sources, source_id
 from openmx_cli import digest, require
 from openmx_markup import check_page
 from openmx_schema import UNKNOWN
@@ -35,9 +35,15 @@ def ratio_label(value):
     return "—" if value is None else f"{value:.3f}×"
 
 
+def system_label(row):
+    if re.fullmatch(r"d[0-9]+-k[0-9]+", row["name"]):
+        return f'Diamond · {row["atoms"]} · {mesh(row["kgrid"])}'
+    return LABELS[row["name"]]
+
+
 def observations(record):
     for case in record["cases"]:
-        name = LABELS[case["name"]]
+        name = system_label(case)
         if case["status"] == "invalid":
             yield dict(name=name, layout=layout(case), status=case["reason"], ratio=None,
                        case=case, baseline=None, candidate=None)
@@ -57,6 +63,7 @@ def observations(record):
 
 def study_key(rec):
     return (rec["version"], rec["set"], rec["reference"], rec["baseline"],
+            tuple((case.get("name"), layout(case) if "layout" in case else None, case["environment_id"]) for case in rec["cases"]),
             tuple(sorted({case["environment_id"] for case in rec["cases"]})))
 
 
@@ -117,24 +124,38 @@ def configuration(context, identity):
     return " · ".join(fields)
 
 
-def report_table(record, contexts, *, previous=False):
+def report_table(record, contexts, *, previous=False, records=None):
     label = "Pre-suite study" if record["version"] == "pilot" else record["set"]+" "+record["version"]
+    if records or is_partial(record):
+        label += " · subset"
+    if records:
+        links = " · ".join(f'[{item["cases"][0]["name"]}](benchmarks/history/{record_name(item)})'
+                           for item in records)
+    else:
+        links = f'[Record](benchmarks/history/{record_name(record)})'
     title = (f'**{label}** · {REFERENCES[record["reference"]]} '
              f'{commit(record["baseline"])} → Development {commit(record["candidate"])} · {record["date"]}'
-             f' · [Record](benchmarks/history/{record_name(record)})')
+             f' · {links}')
     lines = []
     for identity in study_key(record)[-1]:
         context = contexts[identity]
-        if not upstream_standard(record):
+        if record["reference"] != "upstream":
             lines.extend([f'**{model(context)}**', ""])
         lines.extend([configuration(context, identity), ""])
     if previous:
-        lines.extend(["**Earlier development revision.** Current CPU sources unmeasured in this environment.", ""])
+        lines.extend(["**Previous revision.** Current sources unmeasured for this study.", ""])
     reference = "Upstream" if record["reference"] == "upstream" else "Reference"
     lines.extend([title, "",
                   f"| System | {reference} (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | "
                   "Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
                   "| --- |"+" ---: |"*13+" --- |"])
+    parallel = {}
+    if record["set"] == "scaling":
+        lines[-2] += " Dev. efficiency |"
+        lines[-1] += " ---: |"
+        for _, sample, cost in scaling_series(record):
+            parallel[sample["name"], layout(sample)] = (
+                display(cost["parallel_efficiency"]["wall_seconds"], ".1%") if cost else "Incomparable")
     for row in observations(record):
         case = row["case"]
         diff = case["maximum_difference"]
@@ -152,12 +173,34 @@ def report_table(record, contexts, *, previous=False):
                    str(case["layout"]["ranks"]), str(case["layout"]["threads"]),
                    mesh(case["kgrid"]), mesh(case["grid"]), display(diff["energy_hartree"], ".3g"),
                    display(diff["force_ha_bohr"], ".3g"), checks]
+        if record["set"] == "scaling":
+            columns.append(parallel.get((case["name"], row["layout"]), "—"))
         lines.append("| "+" | ".join(columns)+" |")
     return lines
 
 
-def comparison(record, contexts, *, previous=False):
-    lines = report_table(record, contexts, previous=previous)
+def stage_table(record):
+    """Summarize stage maxima without treating overlapping timers as additive."""
+    stages = {"DFT": "DFT", "Diagonalization": "Diagonalization", "Set_Hamiltonian": "Hamiltonian",
+              "FFT(2D)_Density": "Density FFT", "Poisson": "Poisson", "Force": "Force", "Stress": "Stress"}
+    used = [key for key in stages if any(row[side]["stages"][key] != UNKNOWN
+            for row in record["cases"] for side in ("baseline", "candidate"))]
+    if not used:
+        return []
+    labels = ["DFT / SCF sample", *(stages[key] for key in used)]
+    lines = ["", "Median seconds, reference → development. Stage maxima can overlap.", "",
+             "| System | MPI × OMP | "+" | ".join(labels)+" |", "| --- |"+" ---: |"*(len(labels)+1)]
+    for result in observations(record):
+        row = result["case"]
+        values = [[display(row[side]["dft_seconds_per_scf_sample"]),
+                   *(display(row[side]["stages"][key]) for key in used)] for side in ("baseline", "candidate")]
+        lines.append("| "+" | ".join([result["name"], result["layout"],
+                                      *(" → ".join(pair) for pair in zip(*values))])+" |")
+    return lines
+
+
+def comparison(record, contexts, *, previous=False, records=None):
+    lines = report_table(record, contexts, previous=previous, records=records)
     lines.extend(["", f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
                   "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
                   "Max ΔM (μB) | Max site ΔM (μB) | Timing |",
@@ -171,6 +214,8 @@ def comparison(record, contexts, *, previous=False):
                   ("stress_ha_bohr3", "spin_moment_muB", "atomic_moment_muB")]
         rss = f'{r["rss_percent"]:+.2f}%' if r["ratio"] is not None else "—"
         lines.append("| "+" | ".join([r["name"], r["layout"], samples or "—", rss, *values, r["status"]])+" |")
+    if record["version"] != "pilot":
+        lines.extend(stage_table(record))
     if record["version"] == "pilot":
         lines.extend(["", "This study used a 15³ diamond grid and no discarded warm-up. "
                       "See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, "
@@ -179,16 +224,18 @@ def comparison(record, contexts, *, previous=False):
     return "\n".join(lines)
 
 
-def parallel_table(records):
+def parallel_table(records, environments):
     lines = []
     for record in records:
         if record["set"] != "scaling":
             continue
-        lines.extend([f'Candidate {commit(record["candidate"])} · {record["date"]}', "",
+        cpu = model(environments[record["cases"][0]["environment_id"]])
+        lines.extend([f'**{cpu}** · {record["version"]} · Candidate {commit(record["candidate"])} · '
+                      f'{record["date"]} · [Record](benchmarks/history/{record_name(record)})', "",
                       "| Case | MPI × threads | Wall (s) | Speedup | Efficiency |",
                       "| --- | --- | ---: | ---: | ---: |"])
         for first, row, cost in scaling_series(record):
-            name = LABELS[row["name"]]
+            name = system_label(row)
             pair = layout(first)+" → "+layout(row)
             if cost:
                 wall = cost["wall_seconds"]
@@ -214,27 +261,55 @@ def current_comparisons(records, sources, identity):
 UNMEASURED = "No direct standard measurement is available for the current CPU sources."
 
 
-def standard_groups(records, environments, current):
+def standard_groups(records, environments, current, *, direct=upstream_standard):
     """Retain the last direct comparison on machines without a current measurement."""
     measured = {study_key(row) for row in current}
     studies = [(r, False) for r in current]
-    studies.extend((r, True) for r in latest(records) if upstream_standard(r) and study_key(r) not in measured)
+    studies.extend((r, True) for r in latest(records) if direct(r) and study_key(r) not in measured)
     groups = {}
     for record, previous in studies:
         identities = study_key(record)[-1]
-        require(len(identities) == 1, "a standard table requires one environment")
-        heading = model(environments[identities[0]])
+        models = {model(environments[key]) for key in identities}
+        require(len(models) == 1 and (len(identities) == 1 or record["set"] == "scaling"),
+                "a fixed-layout table requires one environment")
+        heading = models.pop()
         groups.setdefault(heading, []).append((record, previous))
     return groups
 
 
-def standard_tables(groups, environments, *, page):
+def table_groups(studies, environments):
+    """Present compatible, independently archived sweep points in one table."""
+    groups = {}
+    for study, previous in studies:
+        cases = study["cases"]
+        if study["set"] in ("size", "kmesh") and len(cases) == 1:
+            key = checksum({k: v for k, v in study.items() if k != "cases"})
+            groups.setdefault((key, cases[0]["environment_id"], previous), []).append(study)
+        else:
+            yield study, previous, None
+    for (_, _, previous), points in groups.items():
+        points.sort(key=lambda r: (r["cases"][0]["atoms"], r["cases"][0]["kgrid"]))
+        cases = [r["cases"][0] for r in points]
+        if len(points) > 1 and len({c["name"] for c in cases}) == len(points):
+            view = dict(points[0], cases=cases)
+            try:
+                check_environments(view, environments)
+            except ValueError:
+                pass  # Report valid direct pairs separately if placement changed.
+            else:
+                yield view, previous, points
+                continue
+        for point in points:
+            yield point, previous, None
+
+
+def direct_tables(groups, environments, *, page):
     for heading, studies in groups.items():
         yield "### "+heading
         yield ""
-        for record, previous in studies:
+        for record, previous, records in table_groups(studies, environments):
             if page:
-                lines = report_table(record, environments, previous=previous)
+                lines = report_table(record, environments, previous=previous, records=records)
                 table = next(i for i, line in enumerate(lines) if line.startswith("|"))
                 yield from lines[:table]
                 yield '<div tabindex="0" markdown="1">'
@@ -243,7 +318,7 @@ def standard_tables(groups, environments, *, page):
                 yield ""
                 yield "</div>"
             else:
-                yield comparison(record, environments, previous=previous)
+                yield comparison(record, environments, previous=previous, records=records)
             yield ""
 
 
@@ -252,14 +327,15 @@ def index(records, environments, groups):
     require(featured, "a benchmark index needs an unprofiled study")
     lines = ["# Latest Benchmark Results", "",
              "CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). "
+             "Tables marked as subsets cover only the cases and layouts shown. "
              "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
              "A positive RSS change means more memory. A dash marks missing or inapplicable data.", ""]
-    lines.extend(["## Standard · Upstream 4.0.1", ""])
+    lines.extend(["## Direct comparisons with upstream 4.0.1", ""])
     if not groups:
         lines.extend([UNMEASURED, ""])
-    lines.extend(standard_tables(groups, environments, page=False))
-    supplementary = [r for r in featured if not upstream_standard(r)]
+    lines.extend(direct_tables(groups, environments, page=False))
+    supplementary = [r for r in featured if r["reference"] != "upstream"]
     if supplementary:
         lines.extend(["## Supplementary comparisons", ""])
     for record in supplementary:
@@ -271,13 +347,13 @@ def index(records, environments, groups):
             lines.extend([f"**{label}.** No standard comparison is available for this reference.", ""])
     lines.extend(["## Parallel performance", "",
                   "Strong scaling requires the same executable, workload and hardware. "
-                  "Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. "
+                  "Efficiency divides the development version's wall-time speedup by the increase in MPI ranks times OpenMP threads. "
                   "Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) "
                   "from whole-run scaling.", "",
-                  *parallel_table(featured),
+                  *parallel_table(featured, environments),
                   "## Reproduction and scope", "",
                   "Use the [fixed suite protocol](docs/benchmarks.md), the "
-                  "[versioned catalog](benchmarks/v1.json) and the [numerical checks](openmx4.0/tests/README.md). "
+                  "[v1](benchmarks/v1.json) and [v2](benchmarks/v2.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). "
                   "SCF convergence, parameter convergence and physical accuracy are distinct. "
                   "Agreement of two builds alone cannot establish the latter two.", "",
                   "## Measurement history", "",
@@ -285,13 +361,15 @@ def index(records, environments, groups):
                   "and [band measurements](docs/band-performance.md) predate the fixed suites.", ""])
     for rec in reversed(records):
         mode = "diagnostic counters" if rec["profile"] else "ordinary timing"
+        if is_partial(rec):
+            mode += " · subset"
         lines.append(f'- [{rec["date"]} · {rec["set"]} · {rec["version"]} · {mode} · '
                      f'{rec["baseline"][:7]} → {rec["candidate"][:7]}](benchmarks/history/{record_name(rec)})')
     lines.extend(["", "Regenerate these tables with `python3 tools/openmx_report.py`.", ""])
     return "\n".join(lines)
 
 
-# Limit the site to reviewed prose, the standard tables and repository links.
+# Limit the site to reviewed prose, direct comparisons and repository links.
 HIGHLIGHTS = "acabffabe7f627ff0eba666c50c205ec2db81bf5ede321567be6836c1d378ecb"
 PAGE = """---
 layout: null
@@ -327,9 +405,12 @@ def site(groups, contexts):
     if not groups:
         lines.extend(["| Reference | Status |", "| --- | --- |",
                       f'| {REFERENCES["upstream"]} | Not measured |', "", UNMEASURED, ""])
-    lines.extend(standard_tables(groups, contexts, page=True))
+    lines.extend(direct_tables(groups, contexts, page=True))
     if groups:
         lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences.", ""])
+    if any(record["set"] == "scaling" for studies in groups.values() for record, _ in studies):
+        lines.extend(["Speedup compares builds at the same layout. Development efficiency compares "
+                      "the same build with one worker, divided by the worker count.", ""])
     lines.extend(["[Methods](docs/benchmarks.md) · [Full results and history](BENCHMARKS.md)",
                   "", "## Key changes from upstream", "", *bullets, "",
                   f'[Unofficial fork]({REPO}) of [OpenMX](https://www.openmx-square.org/).', "",
@@ -339,12 +420,21 @@ def site(groups, contexts):
 
 def generate(check_only=False, rendered=None, require_upstream=False):
     records, environments = history()
-    current = current_comparisons(records, published_sources(), source_id(ROOT/"openmx4.0"/"source"))
+    identity = source_id(ROOT/"openmx4.0"/"source")
+    current = current_comparisons(records, published_sources(), identity)
     if require_upstream:
         require(current and all(case["status"] != "invalid" for row in current for case in row["cases"]),
                 "a complete direct comparison against upstream is required")
     page = ROOT/"docs"/"index.md"
     groups = standard_groups(records, environments, current)
+
+    def extended(record):
+        return record["reference"] == "upstream" and record["set"] != "standard"
+
+    sources = published_sources()
+    others = latest(r for r in records if extended(r) and sources.get(r["candidate"]) == identity)
+    for cpu, studies in standard_groups(records, environments, others, direct=extended).items():
+        groups.setdefault(cpu, []).extend(studies)
     files = {ROOT/"BENCHMARKS.md": index(records, environments, groups), page: site(groups, environments)}
     if rendered:
         check_page(rendered.read_text(encoding="utf-8"), files[page])

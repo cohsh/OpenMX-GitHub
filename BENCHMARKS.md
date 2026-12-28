@@ -1,8 +1,8 @@
 # Latest Benchmark Results
 
-CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
+CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Tables marked as subsets cover only the cases and layouts shown. Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
 
-## Standard · Upstream 4.0.1
+## Direct comparisons with upstream 4.0.1
 
 ### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
 
@@ -26,11 +26,20 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.09% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.31% | — | 0 | 0 | faster |
 
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.071 → 0.070 | 0.943 → 0.971 | 0.026 → 0.030 | 0.276 → 0.302 | 0.000 → 0.000 | 0.179 → 0.184 | 0.018 → 0.018 | — → — |
+| Cdia | 1 × 4 | 2.105 → 1.779 | 23.150 → 19.574 | 0.117 → 0.069 | 0.209 → 0.156 | 0.017 → 0.016 | 0.001 → 0.001 | 9.289 → 7.005 | — → 4.911 |
+| GaAs · SOC | 1 × 4 | 1.277 → 0.974 | 19.155 → 14.607 | 4.051 → 2.151 | 1.971 → 1.300 | 0.025 → 0.024 | 0.005 → 0.005 | 7.002 → 5.173 | — → — |
+| BCC Fe | 1 × 4 | 1.083 → 0.767 | 20.572 → 14.574 | 7.305 → 4.879 | 5.579 → 3.898 | 0.032 → 0.031 | 0.011 → 0.011 | 2.099 → 0.670 | — → — |
+
 ### AMD EPYC 7763 64-Core Processor
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
-**Earlier development revision.** Current CPU sources unmeasured in this environment.
+**Previous revision.** Current sources unmeasured for this study.
 
 **standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-06bf97dc9b28.json)
 
@@ -50,9 +59,18 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.06% | — | 0 | 0 | slower |
 
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.076 → 0.073 | 0.984 → 1.018 | 0.018 → 0.020 | 0.290 → 0.304 | 0.000 → 0.000 | 0.205 → 0.215 | 0.016 → 0.015 | — → — |
+| Cdia | 1 × 4 | 0.893 → 0.829 | 9.827 → 9.117 | 0.084 → 0.060 | 0.175 → 0.138 | 0.017 → 0.018 | 0.001 → 0.001 | 2.514 → 1.955 | — → 2.003 |
+| GaAs · SOC | 1 × 4 | 0.835 → 0.716 | 12.530 → 10.744 | 3.714 → 1.841 | 1.506 → 1.132 | 0.028 → 0.028 | 0.005 → 0.005 | 2.937 → 2.049 | — → — |
+| BCC Fe | 1 × 4 | 0.938 → 1.010 | 17.819 → 19.183 | 6.717 → 4.289 | 4.545 → 3.830 | 0.033 → 0.031 | 0.010 → 0.010 | 1.930 → 0.634 | — → — |
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
-**Earlier development revision.** Current CPU sources unmeasured in this environment.
+**Previous revision.** Current sources unmeasured for this study.
 
 **standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [2f22374](https://github.com/cohsh/OpenMX-GitHub/commit/2f22374d1d81a8611abf572032107134e5bd3626) · 2026-12-28 · [Record](benchmarks/history/2026-12-28-standard-7624db2485dc.json)
 
@@ -71,6 +89,15 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | Cdia | 1 × 4 | 11/11, 11/14, 11/11 | -0.03% | 0 | 0 | 0 | faster |
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.02% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | +0.07% | — | 0 | 0 | slower |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.076 → 0.072 | 0.987 → 1.005 | 0.019 → 0.019 | 0.291 → 0.294 | 0.000 → 0.000 | 0.208 → 0.216 | 0.016 → 0.015 | — → — |
+| Cdia | 1 × 4 | 0.895 → 0.828 | 9.843 → 9.121 | 0.086 → 0.063 | 0.173 → 0.138 | 0.018 → 0.017 | 0.001 → 0.001 | 2.513 → 1.956 | — → 2.001 |
+| GaAs · SOC | 1 × 4 | 0.835 → 0.716 | 12.527 → 10.743 | 3.707 → 1.843 | 1.513 → 1.134 | 0.028 → 0.028 | 0.005 → 0.005 | 2.933 → 2.050 | — → — |
+| BCC Fe | 1 × 4 | 0.937 → 1.009 | 17.800 → 19.178 | 6.688 → 4.260 | 4.551 → 3.852 | 0.032 → 0.032 | 0.010 → 0.010 | 1.934 → 0.636 | — → — |
 
 ## Supplementary comparisons
 
@@ -98,6 +125,15 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.48% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.10% | — | 0 | 0 | faster |
 
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.070 → 0.073 | 0.958 → 0.952 | 0.034 → 0.036 | 0.295 → 0.278 | 0.000 → 0.000 | 0.182 → 0.171 | 0.018 → 0.018 | — → — |
+| Cdia | 1 × 4 | 2.106 → 1.776 | 23.168 → 19.533 | 0.106 → 0.077 | 0.283 → 0.156 | 0.016 → 0.015 | 0.001 → 0.001 | 9.288 → 7.003 | — → 4.892 |
+| GaAs · SOC | 1 × 4 | 1.269 → 0.972 | 19.040 → 14.576 | 4.043 → 2.175 | 2.062 → 1.300 | 0.024 → 0.024 | 0.005 → 0.005 | 6.978 → 5.173 | — → — |
+| BCC Fe | 1 × 4 | 1.064 → 0.766 | 20.214 → 14.555 | 7.376 → 4.815 | 5.607 → 3.905 | 0.031 → 0.031 | 0.011 → 0.011 | 2.101 → 0.668 | — → — |
+
 ### Standard · Previous stable · fde0d90
 
 **Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz**
@@ -122,6 +158,15 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | +0.03% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.12% | — | 0 | 0 | faster |
 
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.078 → 0.072 | 1.008 → 0.978 | 0.095 → 0.023 | 0.275 → 0.298 | 0.000 → 0.000 | 0.171 → 0.184 | 0.018 → 0.018 | — → — |
+| Cdia | 1 × 4 | 2.106 → 1.776 | 23.165 → 19.531 | 0.095 → 0.076 | 0.294 → 0.156 | 0.016 → 0.016 | 0.001 → 0.001 | 9.290 → 7.003 | — → 4.894 |
+| GaAs · SOC | 1 × 4 | 1.268 → 0.972 | 19.016 → 14.581 | 4.031 → 2.137 | 2.063 → 1.301 | 0.024 → 0.024 | 0.005 → 0.005 | 6.977 → 5.184 | — → — |
+| BCC Fe | 1 × 4 | 1.068 → 0.770 | 20.290 → 14.636 | 7.373 → 4.908 | 5.611 → 3.898 | 0.031 → 0.031 | 0.011 → 0.011 | 2.097 → 0.668 | — → — |
+
 ### Standard · Before change · b12529e
 
 **AMD EPYC 7763 64-Core Processor**
@@ -145,6 +190,15 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 | Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -0.04% | 0 | 0 | 0 | slower |
 | GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -0.01% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -0.01% | — | 0 | 0 | mixed order |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.074 → 0.073 | 1.028 → 1.025 | 0.018 → 0.018 | 0.314 → 0.307 | 0.000 → 0.000 | 0.215 → 0.215 | 0.015 → 0.015 | — → — |
+| Cdia | 1 × 4 | 0.824 → 0.830 | 9.065 → 9.131 | 0.060 → 0.060 | 0.140 → 0.138 | 0.017 → 0.017 | 0.001 → 0.001 | 1.929 → 1.955 | 1.967 → 2.002 |
+| GaAs · SOC | 1 × 4 | 0.742 → 0.717 | 11.123 → 10.761 | 1.849 → 1.845 | 1.182 → 1.149 | 0.028 → 0.027 | 0.005 → 0.005 | 2.350 → 2.048 | — → — |
+| BCC Fe | 1 × 4 | 1.018 → 1.009 | 19.337 → 19.175 | 4.432 → 4.262 | 3.881 → 3.865 | 0.031 → 0.031 | 0.010 → 0.010 | 0.619 → 0.635 | — → — |
 
 ### Projectors · Before change · b12529e
 
@@ -172,13 +226,13 @@ This study used a 15³ diamond grid and no discarded warm-up. See [force measure
 
 ## Parallel performance
 
-Strong scaling requires the same executable, workload and hardware. Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) from whole-run scaling.
+Strong scaling requires the same executable, workload and hardware. Efficiency divides the development version's wall-time speedup by the increase in MPI ranks times OpenMP threads. Separate the [eight-rank force checks](docs/force-performance.md#eight-rank-force-replay) from whole-run scaling.
 
 No validated whole-run scaling series is available yet.
 
 ## Reproduction and scope
 
-Use the [fixed suite protocol](docs/benchmarks.md), the [versioned catalog](benchmarks/v1.json) and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.
+Use the [fixed suite protocol](docs/benchmarks.md), the [v1](benchmarks/v1.json) and [v2](benchmarks/v2.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.
 
 ## Measurement history
 

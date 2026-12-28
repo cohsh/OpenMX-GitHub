@@ -28,6 +28,47 @@ python3 tools/openmx_suite.py plan standard
 python3 tools/openmx_suite.py plan standard --data openmx4.0/DFT_DATA19
 ```
 
+## Separate size, sampling and parallelism
+
+Use [v2](../benchmarks/v2.json) for controlled diamond series. It pins
+the parent catalog by digest and derives each input from
+[DIA8_DC.dat](../openmx4.0/work/DIA8_DC.dat). The calculation uses the
+band solver, LDA, C5.0-s1p1, C_CA19, a 300 K electronic temperature
+and 24 FFT points per conventional cell along each axis. Atomic sites
+are translated by whole lattice vectors. Each input has a separate
+checksum. Both versions use the same runner and scientific checks.
+
+| v2 set | Variable | Held fixed |
+| --- | --- | --- |
+| size | 8, 16, 32, 64, 128, 256 atoms | 2³ mesh, 1 × 8 |
+| kmesh | 2³, 4³, 8³, 12³, 16³ meshes | 8 atoms, 1 × 8 |
+| scaling | 1, 4, 16, 64 workers | 64 atoms, 2³ mesh |
+
+Start with a plan. Supply the same build and data arguments as for
+[standard](#measure-and-replay) when running these studies.
+
+```sh
+python3 tools/openmx_suite.py plan size --version v2
+python3 tools/openmx_suite.py plan kmesh --version v2
+python3 tools/openmx_suite.py plan scaling --version v2 --family openmp
+```
+
+Use `--family openmp` with either scaling catalog to measure the full
+one-rank thread series. Omit it for the complete layouts, including
+MPI and hybrid runs. For example, the 64-worker v2 layouts are 1 × 64,
+64 × 1 and 16 × 4. Verify physical core availability and binding.
+Use a fresh directory for each study. Replay reads the saved selection.
+
+For size dependence, compare process peak RSS and time per SCF sample
+at fixed parallelism. The cell shape changes and a fixed mesh in a
+larger supercell samples a smaller Brillouin zone. These are workload
+tests. Establish physical convergence separately. For k meshes, inspect
+the actual irreducible point counts before attributing a change to cost
+per point. Retain SCF counts and compare stage maxima separately because
+timers can overlap. The development speedup over upstream uses the same
+layout. Strong-scaling efficiency uses one build and a fixed input,
+dividing the wall-time ratio by the worker-count ratio.
+
 ## Record the builds
 
 Use clean source trees at the two public revisions and the same
@@ -186,8 +227,10 @@ python3 tools/openmx_report.py
 python3 tools/openmx_report.py --check
 ```
 
-The [exporter](../tools/openmx_archive.py) replays the complete set and
-selects typed fields. Register new public revisions in
+The [exporter](../tools/openmx_archive.py) replays each study and selects
+typed fields. Smoke and standard require the full set. Other sets
+allow a single catalog case with `--case`. Partial studies retain
+their layout series and appear separately in the results. Register new public revisions in
 [published.json](../benchmarks/published.json) before export. Each key
 is a full public commit ID. Its value is the `source_sha256` from
 `python3 tools/openmx_suite.py source-id --source "$NEW/openmx4.0/source"`

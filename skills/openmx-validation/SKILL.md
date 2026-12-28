@@ -25,6 +25,10 @@ Replay with `python3 tools/openmx_suite.py report study`. Inspect both
   supply the original study with `--reuse-upstream` on replay. Report
   its date separately. Require a direct standard comparison with
   unmodified 4.0.1 and matching current CPU sources for cumulative claims.
+- For a [size, mesh or scaling series](../../docs/benchmarks.md#separate-size-sampling-and-parallelism),
+  check the case list and layouts against the selected catalog. Keep
+  subsets distinct. Verify agreement between layouts before reporting
+  efficiency. Repeated cells and denser meshes change the physics sampled.
 - For an invalid case, locate the first rejection, including warm-ups.
   Check the [suite requirements](../../docs/benchmarks.md#interpret-the-checks)
   against the observed layout, grid, species and physical state. Trace a
