@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 from openmx_archive import history, measure_series, record_name, scaling_series
-from openmx_catalog import ROOT
+from openmx_catalog import ROOT, published_sources, source_id
 from openmx_cli import digest, require
 from openmx_markup import check_page
 from openmx_schema import UNKNOWN
@@ -63,10 +63,14 @@ def latest(records):
             continue
         key = (rec["version"], rec["set"], rec["reference"], rec["baseline"],
                tuple(sorted({case["environment_id"] for case in rec["cases"]})))
-        if key not in groups or rec["date"] >= groups[key]["date"]:
-            groups[key] = rec
+        # The archive records dates only. Show every study tied for the latest day.
+        if key not in groups or rec["date"] > groups[key][0]["date"]:
+            groups[key] = [rec]
+        elif rec["date"] == groups[key][0]["date"]:
+            groups[key].append(rec)
     # Lead with the direct upstream comparison even after a newer incremental study.
-    return sorted(groups.values(), key=lambda row: (row["version"] == "v1", row["set"] == "standard",
+    studies = [row for group in groups.values() for row in group]
+    return sorted(studies, key=lambda row: (row["version"] == "v1", row["set"] == "standard",
                   row["reference"] == "upstream", row["date"]), reverse=True)
 
 
@@ -157,7 +161,20 @@ def parallel_table(records):
     return lines or ["No validated whole-run scaling series is available yet.", ""]
 
 
-def index(records, environments):
+def upstream_standard(record):
+    return record["set"] == "standard" and record["reference"] == "upstream"
+
+
+def current_comparisons(records, sources, identity):
+    """Match sources before selecting the latest direct study for each environment."""
+    return latest(r for r in records if upstream_standard(r)
+                  and sources.get(r["candidate"]) == identity)
+
+
+UNMEASURED = "No direct standard measurement is available for the current CPU sources."
+
+
+def index(records, environments, current):
     featured = latest(records)
     require(featured, "a benchmark index needs an unprofiled study")
     lines = ["# Latest Benchmark Results", "",
@@ -165,12 +182,18 @@ def index(records, environments):
              "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
              "A positive RSS change means more memory. A dash marks missing or inapplicable data.", ""]
-    for record in featured:
+    if not current:
+        lines.extend(["**Upstream 4.0.1.** " + UNMEASURED, ""])
+    supplementary = [r for r in featured if not upstream_standard(r)]
+    for record in current + supplementary:
+        if supplementary and record is supplementary[0]:
+            lines.extend(["## Supplementary comparisons", ""])
         reference = REFERENCES[record["reference"]]
-        heading = f'## {record["set"].capitalize()} · {reference} · {record["candidate"][:7]}'
+        level = "##" if upstream_standard(record) else "###"
+        heading = f'{level} {record["set"].capitalize()} · {reference} · {record["candidate"][:7]}'
         lines.extend([heading, "", comparison(record, environments), ""])
     for kind, label in REFERENCES.items():
-        if not any(r["reference"] == kind and r["set"] == "standard" for r in featured):
+        if kind != "upstream" and not any(r["reference"] == kind and r["set"] == "standard" for r in featured):
             lines.extend([f"**{label}.** No standard comparison is available for this reference.", ""])
     lines.extend(["## Parallel performance", "",
                   "Strong scaling requires the same executable, workload and hardware. "
@@ -195,7 +218,7 @@ def index(records, environments):
 
 
 # Limit the site to reviewed prose, the standard tables and repository links.
-HIGHLIGHTS = "da7838dac7f64babb81360433121a59fa42e5a0d8a027e3244facb853e1b27ea"
+HIGHLIGHTS = "cacbe4970d28e98d9028723f7dec57d69079a93acce6d4c4f922f541796a0762"
 PAGE = """---
 layout: null
 permalink: /index.html
@@ -225,29 +248,29 @@ def site(studies, contexts):
     require(digest(highlights) == HIGHLIGHTS, "review the updated highlights before publishing")
     bullets = [line for line in highlights.decode().splitlines() if line.startswith("- ")]
     lines = [PAGE]
+    if not studies:
+        lines.extend(["| Reference | Status |", "| --- | --- |",
+                      f'| {REFERENCES["upstream"]} | Not measured |', "", UNMEASURED, ""])
     for record in studies:
         title, _, *table = report_table(record, contexts)
         lines.extend([title, "", '<div tabindex="0" markdown="1">', "", *table, "", "</div>", ""])
-    lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences. "
-                  "[Methods](docs/benchmarks.md) · [Full results and history](BENCHMARKS.md)",
+    if studies:
+        lines.extend(["Medians of wall time and peak process RSS. ΔE and ΔF are the largest absolute differences.", ""])
+    lines.extend(["[Methods](docs/benchmarks.md) · [Full results and history](BENCHMARKS.md)",
                   "", "## Key changes from upstream", "", *bullets, "",
                   f'[Unofficial fork]({REPO}) of [OpenMX](https://www.openmx-square.org/).', "",
                   "{::nomarkdown}", "</body></html>", "{:/nomarkdown}", ""])
     return re.sub(r"\]\((?!https://)", "]("+REPO+"/blob/develop/", "\n".join(lines))
 
 
-def generate(check_only=False, rendered=None):
+def generate(check_only=False, rendered=None, require_upstream=False):
     records, environments = history()
-    files = {ROOT/"BENCHMARKS.md": index(records, environments)}
-    standard = [r for r in records if r["set"] == "standard" and not r["profile"]]
+    current = current_comparisons(records, published_sources(), source_id(ROOT/"openmx4.0"/"source"))
+    if require_upstream:
+        require(current and all(case["status"] != "invalid" for row in current for case in row["cases"]),
+                "a complete direct comparison against upstream is required")
     page = ROOT/"docs"/"index.md"
-    if any(all(case["status"] != "invalid" for case in r["cases"]) for r in standard):
-        selected = {}
-        for record in latest(standard):
-            selected.setdefault(record["reference"], record)
-        files[page] = site(list(selected.values()), environments)
-    else:
-        require(not page.exists() and not rendered, "no complete standard measurement")
+    files = {ROOT/"BENCHMARKS.md": index(records, environments, current), page: site(current, environments)}
     if rendered:
         check_page(rendered.read_text(encoding="utf-8"), files[page])
     for path, text in files.items():
@@ -261,8 +284,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="check that generated files are current")
     parser.add_argument("--check-html", type=Path, help="also verify a rendered copy of the page")
+    parser.add_argument("--require-upstream", action="store_true",
+                        help="check the tables and require a complete direct standard comparison")
     args = parser.parse_args()
     try:
-        generate(args.check, args.check_html)
+        generate(args.check or args.require_upstream, args.check_html, args.require_upstream)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        if args.require_upstream:
+            sys.exit("Verify the current tables and a complete direct standard comparison against upstream.")
         sys.exit("Cannot generate the benchmark index. Check the records and environment identifiers.")

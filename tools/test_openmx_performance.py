@@ -139,6 +139,18 @@ class PerformanceTests(unittest.TestCase):
             (source / "solver.h").write_text("void solve(void);\n")
             self.assertNotEqual(source_id(source), initial)
 
+    def test_current_results_require_matching_cpu_sources(self):
+        from openmx_report import current_comparisons
+        study = dict(version="v1", set="standard", reference="upstream", baseline="a"*40,
+                     candidate="b"*40, date="2026-02-01", profile=False, cases=[dict(environment_id="cpu")])
+        ids = {study["candidate"]: "current"}
+        stale = dict(study, date="2026-02-02", candidate="c"*40)
+        studies = [stale, dict(study, reference="before"), dict(study, profile=True)]
+        self.assertEqual(current_comparisons(studies, ids, "current"), [])
+        studies.append(study)
+        self.assertEqual(current_comparisons(studies, ids, "current"), [study])
+        self.assertEqual(current_comparisons(studies, ids, "changed"), [])
+
     def test_upstream_precedes_newer_incremental_study(self):
         from openmx_report import latest
         first = dict(version="v1", set="standard", reference="upstream", baseline="a"*40,
@@ -147,6 +159,8 @@ class PerformanceTests(unittest.TestCase):
         change = dict(first, reference="before", baseline="b"*40, date="2026-01-03")
         profile = dict(change, profile=True, date="2026-01-04")
         self.assertEqual(latest([change, repeat, first, profile]), [repeat, change])
+        retry = dict(repeat, candidate="c"*40)
+        self.assertEqual(latest([repeat, first, retry]), [repeat, retry])
 
     def test_archived_scaling_requires_pair_validation(self):
         from openmx_archive import scaling_series

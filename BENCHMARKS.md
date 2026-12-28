@@ -2,7 +2,11 @@
 
 CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
 
-## Standard · Before change · b12529e
+**Upstream 4.0.1.** No direct standard measurement is available for the current CPU sources.
+
+## Supplementary comparisons
+
+### Standard · Before change · b12529e
 
 **standard v1** · Before change [f9e1aff](https://github.com/cohsh/OpenMX-GitHub/commit/f9e1aff96b162e930a0ddf3b2d6866a927ee0835) → [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248) · 2026-12-28 · [AMD EPYC 7763 64-Core Processor, Intel LLVM 2022.2.1](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json) · [Record](benchmarks/history/2026-12-28-standard-9bf183cda847.json)
 
@@ -24,7 +28,7 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 2 sockets, 128 physical cores, linux x86_64.
 
-## Projectors · Before change · b12529e
+### Projectors · Before change · b12529e
 
 **Pre-suite study** · Before change [f7f259b](https://github.com/cohsh/OpenMX-GitHub/commit/f7f259bf074c698583fe8c181007013fdcc5bd6f) → [b12529e](https://github.com/cohsh/OpenMX-GitHub/commit/b12529e44b8251cf01d4e17c06a7a52456c40248) · 2026-12-27 · [AMD EPYC 7702, Intel LLVM unknown](benchmarks/environments/0cea82a01369a07dd686dc8a1aa30093fd3b5385fbce229dbc69506369941c92.json) · [Record](benchmarks/history/2026-12-27-projectors-f40d517e61f5.json)
 
@@ -45,8 +49,6 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 2 sockets, 128 physical cores, linux x86_64.
 
 This study used a 15³ diamond grid and no discarded warm-up. See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, slower kernels, eight-rank replay, finite differences and an out-of-tolerance GaAs run. The fixed standard suite uses a different diamond grid.
-
-**Upstream 4.0.1.** No standard comparison is available for this reference.
 
 **Previous stable.** No standard comparison is available for this reference.
 
