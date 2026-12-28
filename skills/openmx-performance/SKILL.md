@@ -42,7 +42,8 @@ description: Build, resume and analyze fixed OpenMX CPU benchmarks, select cases
 Review the [scientific checks](../openmx-validation/SKILL.md#review-a-fixed-benchmark)
 before quoting a gain. Compare the median and spread of complete launches,
 including startup and I/O. Check individual ratios for reversals and
-report slowdowns alongside improvements. Use the [results index](../../BENCHMARKS.md)
+report slowdowns alongside improvements. The [latest results](../../BENCHMARKS.md)
+cover the current CPU sources only. Use the [measurement history](../../benchmarks/history/README.md)
 to find previous studies with the same conditions.
 
 ## Diagnose a slow run

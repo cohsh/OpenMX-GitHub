@@ -334,11 +334,10 @@ regressions and unavailable comparisons from the checked records.
 
 ## Update the public table
 
-The report command writes the index and the single-page summary.
-The page leads with the latest direct, unprofiled standard comparison
-against unmodified 4.0.1 for each measured environment matching the
-current CPU sources. Tables are grouped by processor model and separated
-by environment ID. Each ratio uses the two executables within a single
+The results page and its detailed tables show only the latest direct,
+unprofiled comparisons against unmodified 4.0.1 for the current CPU
+sources. The standard suite appears first. Tables are grouped by processor
+model and separated by environment ID. Each ratio uses the two executables within a single
 study. Atom counts and orbital counts describe the input basis before
 spin multiplicity. The memory capacity is the operating system's
 reported total. Only identified library providers are listed alongside
@@ -350,12 +349,14 @@ the same scale. A point on the line marked 2× represents a development
 time of half the upstream time. Cases without a valid ratio remain in
 the table and have no plotted point.
 
-Ties on the latest date are shown together. If a processor has no direct
-measurement for the current CPU sources, its last measured revision
-remains visible with an explicit notice. The index retains earlier results and
-supplementary comparisons. An invalid case has no timing ratio.
+Selection is independent for each workload, layout and environment.
+Ties on the latest date are shown together because the archive has no
+time of day. Unmeasured processors are omitted. If no current
+standard study exists, the page says so. The [measurement history](../benchmarks/history/README.md)
+retains earlier revisions, diagnostics and supplementary comparisons.
+An invalid case has no timing ratio.
 
-Regenerate both files after changing the solver, build rules or records.
+Regenerate all three documents after changing the solver, build rules or records.
 Run `python3 tools/openmx_report.py --check` before publishing.
 For a performance claim, repeat both builds' measurements in the same
 allocation and run `python3 tools/openmx_report.py --require-upstream`.

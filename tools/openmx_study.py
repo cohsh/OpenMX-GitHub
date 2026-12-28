@@ -88,7 +88,7 @@ def _points(record, contexts):
 def _analysis(records, contexts):
     studies = []
     status = "passed"
-    for record, _, _ in table_groups(((row, False) for row in records), contexts):
+    for record, _ in table_groups(records, contexts):
         study = {key: record[key] for key in ("date", "version", "set", "reference", "profile",
                                              "baseline", "baseline_sha256", "candidate", "candidate_sha256",
                                              "method", "warmup_pairs", "pairs")}

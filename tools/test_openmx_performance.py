@@ -160,8 +160,8 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(current_comparisons(studies, ids, "current"), [study])
         self.assertEqual(current_comparisons(studies, ids, "changed"), [])
 
-    def test_model_groups_keep_independent_environments_and_previous_results(self):
-        from openmx_report import standard_groups
+    def test_current_tables_exclude_old_sources_even_on_other_processors(self):
+        from openmx_report import current_comparisons, model_groups
         contexts = {name: dict(hardware=dict(cpu=name[0], gpu_count=0))
                     for name in ("a1", "a2", "b1")}
 
@@ -172,12 +172,24 @@ class PerformanceTests(unittest.TestCase):
         first = record("a1", "2026-02-01", "b"*40)
         second = record("a2", "2026-02-02", "b"*40)
         older = record("b1", "2026-02-01", "c"*40)
-        studies = [first, second, older, dict(first, reference="before"), dict(older, profile=True)]
-        groups = standard_groups(studies, contexts, [first, second])
-        self.assertEqual(groups, {"a": [(first, False), (second, False)], "b": [(older, True)]})
+        extra = dict(first, set="large")
+        studies = [first, second, older, extra, dict(older, set="large"),
+                   dict(first, reference="before"), dict(first, profile=True),
+                   dict(second, date="2026-02-01"), dict(second, candidate=older["candidate"])]
+        sources = {first["candidate"]: "current", older["candidate"]: "old"}
+        current = current_comparisons(studies, sources, "current")
+        self.assertEqual(model_groups(current, contexts), {"a": [second, first, extra]})
         mixed = dict(first, cases=first["cases"]+older["cases"])
         with self.assertRaisesRegex(ValueError, "one environment"):
-            standard_groups([mixed], contexts, [mixed])
+            model_groups([mixed], contexts)
+
+    def test_unmeasured_sources_have_no_historical_fallback(self):
+        from openmx_report import UNMEASURED, direct_tables
+        for page in (True, False):
+            lines = list(direct_tables({}, {}, page=page))
+            self.assertIn(UNMEASURED, lines)
+            self.assertEqual(any("Not measured" in line for line in lines), page)
+            self.assertFalse(any("<svg" in line for line in lines))
 
     def test_upstream_precedes_newer_incremental_study(self):
         from openmx_report import latest

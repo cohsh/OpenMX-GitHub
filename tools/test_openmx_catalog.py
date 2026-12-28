@@ -89,11 +89,11 @@ class DiamondCatalogTests(unittest.TestCase):
             return dict(series, cases=[dict(row, atoms=atoms, name=name, kgrid=[2]*3)])
 
         base = point("d8-k2", 8, first)
-        groups = list(table_groups([(point("d16-k2", 16, first), False), (base, False)], {"first": {}}))
+        groups = list(table_groups([point("d16-k2", 16, first), base], {"first": {}}))
         self.assertEqual(len(groups), 1)
         self.assertEqual([row["atoms"] for row in groups[0][0]["cases"]], [8, 16])
         for second in (point("d16-k2", 16, other), dict(base, date="2026-01-02"), base):
-            self.assertEqual(len(list(table_groups([(base, False), (second, False)], {"first": {}}))), 2)
+            self.assertEqual(len(list(table_groups([base, second], {"first": {}}))), 2)
         with self.assertRaisesRegex(ValueError, "observed.cpu_masks"):
             check_environments(series, {"first": {}})
 
