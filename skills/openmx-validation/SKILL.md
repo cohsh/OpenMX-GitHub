@@ -15,6 +15,21 @@ For an example of isolating a grid correction from a mixing change,
 consult the [CPU comparison](../../docs/cpu-comparison.md). Use its
 values only for the specified cases.
 
+## Review a fixed benchmark
+
+Use the [suite protocol](../../docs/benchmarks.md#interpret-the-checks)
+and replay the study with `python3 tools/openmx_suite.py report study`.
+Inspect the first rejected run, including warm-ups. Compare the requested
+and observed grid, ordered species, total and local spin, convergence of
+each step and any residual forces after relaxation. Diagnose mismatches
+with the [SCF guide](../openmx-scf/SKILL.md). Retain an invalid result if
+the builds reach different states. Revisit the underlying physics before
+considering any change to a versioned tolerance.
+
+Review the [measurement record](../../BENCHMARKS.md) separately for cost
+regressions. A slower but numerically consistent case remains comparable.
+Inspect `unknown` environment fields before comparing independent studies.
+
 ## Separate the sources of a difference
 
 1. Compare the same executable with itself to estimate repeatability.

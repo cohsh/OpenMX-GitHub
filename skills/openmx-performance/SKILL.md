@@ -10,6 +10,22 @@ Identify the target observable, scientific tolerances and the baseline
 revision. Keep the physical state, data, libraries and placement fixed.
 Choose the workflow that matches the question.
 
+## Establish a comparable series
+
+For development in this fork, start with the [fixed suites](../../docs/benchmarks.md).
+Run `python3 tools/openmx_suite.py plan standard` and use the recorded
+catalog version for the entire comparison. Select the fixed upstream,
+stable or pre-change commit before building. Record both executables
+with their compiler settings. Use the [results index](../../BENCHMARKS.md)
+to locate previous measurements on the same platform.
+
+Run the ordinary suite first. Repeat with counters only when both builds
+support them. Check environment differences, warm-ups, sample counts,
+rank placement and median absolute deviations before attributing a gain
+to code. Report slow cases and changes in peak RSS. For scaling, keep the
+binary and physical workload fixed and vary the layout only. A missing
+or failed comparison has no speedup.
+
 ## Compare two builds
 
 Use the [paired benchmark](../../docs/profiling.md#compare-two-executables)
