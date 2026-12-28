@@ -8,8 +8,7 @@ import openmx_catalog as catalog
 import openmx_performance as performance
 from openmx_benchmark import SIDES, cost_checks
 from openmx_cli import json_main, require
-from openmx_schema import (CLOCKS, OBSERVABLES, STAGES, UNKNOWN, check_record,
-                           strict_json)
+from openmx_schema import CLOCKS, OBSERVABLES, STAGES, UNKNOWN, check_record
 
 ARCHIVE = catalog.ROOT/"benchmarks"/"history"
 ENVIRONMENTS = catalog.ROOT/"benchmarks"/"environments"
@@ -62,9 +61,7 @@ def verify_limits(row, case):
 
 def verified(record):
     spec = catalog.definition("v1")
-    ids = strict_json((catalog.ROOT/"benchmarks"/"published.json").read_text(encoding="utf-8"))
-    require(isinstance(ids, list), "expected public revision IDs")
-    revisions = {catalog.revision(x) for x in ids} | set(spec["references"].values())
+    revisions = set(catalog.published_sources()) | set(spec["references"].values())
     check_record(record, revisions, set(spec["cases"]))
     if record["reference"] == "upstream":
         require(record["baseline"] == spec["references"]["upstream"], "wrong upstream source")
@@ -179,6 +176,7 @@ def export(directory, destination):
     from openmx_suite import layout_id, load, tasks
     output, _, plan = load(directory)
     lock = output["conditions"]
+    require("reuse" not in lock, "a saved baseline is for development comparisons only")
     contexts = {key: catalog.load_environment(directory/"environments", key)
                 for key in set(lock["environments"].values())}
     record = dict(schema=1, date=lock["date"], set=lock["set"], version=lock["version"],

@@ -123,6 +123,22 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rank_peaks(root, 3)
 
+    def test_cpu_source_identity_includes_build_rules(self):
+        from openmx_catalog import source_id
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            source = Path(folder)
+            (source / "openmx.c").write_text("int main(void) { return 0; }\n")
+            rules = source / "makefile"
+            rules.write_text("CC = cc\n")
+            initial = source_id(source)
+            (source / "openmx.o").write_bytes(b"object")
+            self.assertEqual(source_id(source), initial)
+            rules.write_text("CC = cc -O2\n")
+            self.assertNotEqual(source_id(source), initial)
+            rules.write_text("CC = cc\n")
+            (source / "solver.h").write_text("void solve(void);\n")
+            self.assertNotEqual(source_id(source), initial)
+
     def test_upstream_precedes_newer_incremental_study(self):
         from openmx_report import latest
         first = dict(version="v1", set="standard", reference="upstream", baseline="a"*40,

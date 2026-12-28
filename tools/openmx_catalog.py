@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "openmx4.0" / "work"
 
 
-
 def checksum(value):
     return digest(json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")).encode())
 
@@ -35,6 +34,29 @@ def save_json(path, value):
     with path.open("x", encoding="utf-8") as stream:
         json.dump(value, stream, indent=2, allow_nan=False)
         stream.write("\n")
+
+
+def source_files(source):
+    """Select CPU sources and build rules without including build products."""
+    require(not source.is_symlink(), "expected a source directory")
+    for path in source.rglob("*"):
+        require(not path.is_symlink(), "expected a source tree without symbolic links")
+        if path.name.lower() == "makefile" or path.suffix.lower() in {
+                ".c", ".cc", ".cpp", ".h", ".hpp", ".f", ".f90", ".inc", ".mk"}:
+            yield path
+
+
+def source_id(source):
+    """Identify the solver independently of documentation commits."""
+    files = {path.relative_to(source).as_posix(): file_digest(path) for path in source_files(source)}
+    require({"makefile", "openmx.c"} <= files.keys(), "incomplete CPU source tree")
+    return checksum(files)
+
+
+def published_sources():
+    """Map public revisions to the CPU inputs of the corresponding builds."""
+    records = read_json(ROOT / "benchmarks" / "published.json")
+    return {revision(key): check(value, SHA) for key, value in records.items()}
 
 
 def build_path(executable):
