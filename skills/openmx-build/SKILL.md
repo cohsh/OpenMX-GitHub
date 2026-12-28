@@ -17,11 +17,10 @@ From this fork's root run [the static build diagnostic](../../tools/openmx_build
 in the environment intended for compilation.
 
 ```sh
-python3 tools/openmx_build.py --source openmx4.0/source
 python3 tools/openmx_build.py --source openmx4.0/source --json
 ```
 
-For a separate distribution, point `--source` at its source directory.
+Omit `--json` for text. For a separate distribution, set `--source` to its source directory.
 Supply the actual command-line make overrides via `--cc`, `--fc`, `--lib`
 and `--mklroot`. Pass a link option string beginning with a dash using
 `--lib='…'`. Use `--launcher` for the program name only.
@@ -70,9 +69,9 @@ can provide the required symbols without a separate `-lfftw3`.
 - For startup failures, establish a working MPI launch in the intended
   allocation and check the runtime libraries of the actual executable.
   A one-rank run alone cannot validate interprocess communication.
-- For absent orbitals or potentials, resolve `DATA.PATH` from the run
-  directory and match the species entries to the installed PAO and VPS
-  files. Keep the database version fixed for a comparison.
+- For absent orbitals or potentials, check the
+  [launch directory and database](../openmx-input/SKILL.md#generate-and-inspect-a-case)
+  and [species headers](../openmx-basis/SKILL.md#match-the-species-and-files).
 
 Run the smoke case from the guide or an equivalent input supplied with
 the target release. Preserve the input, executable identity, build log,

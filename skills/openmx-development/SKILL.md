@@ -32,8 +32,10 @@ and last valid step. Check a second caller before changing shared state.
   Trace `DM[0]` and `EDM` into mixing, the [grid density](../../openmx4.0/source/Set_Density_Grid.c)
   and the final force calculation. The order of mixing and gridding
   depends on the mixed quantity. Check the final evaluation after SCF too.
-- **Forces and stress.** A change to the [shared density derivative](../../openmx4.0/source/force_grid.c)
-  affects both observables. Inspect [energy assembly](../../openmx4.0/source/Total_Energy.c)
+- **Forces and stress.** Trace both observables through the relevant
+  [grid](../../openmx4.0/source/force_grid.c), [projector](../../openmx4.0/source/force_projector.c)
+  or [neutral-atom](../../openmx4.0/source/force_vna.c) derivative.
+  Inspect [energy assembly](../../openmx4.0/source/Total_Energy.c)
   for the reported stress normalization, then follow
   [the ionic update](../../openmx4.0/source/MD_pac.c) and the output writer.
 - **Output or interfaces.** Check the [public C declarations](../../openmx4.0/source/openmx_api.h),
@@ -59,35 +61,27 @@ the actual solver calls in both the stored and replayed paths.
 
 ## Narrow a failure
 
-1. Compare the failing case and a known baseline at the same revision of
-   the input and data. Locate the earliest difference by MD step, SCF
-   iteration, spin and k point. Check for a missing or nonfinite value
-   before comparing the final energy.
-2. For a rank-dependent failure, compare global indices, ownership and
-   collective order. Test an uneven partition and an empty local range.
-   For a thread-dependent failure, locate the last writer, the first
-   reader and the synchronization between them.
-3. For an invalid access, reproduce with symbols in a separate build and
-   inspect the first invalid index against the allocated extent. For a
-   numerical failure, check solver status, residuals and orthogonality
-   before comparing eigenvectors in a degenerate subspace.
-4. Exercise the smallest failing path and a distinct unaffected path
-   using the [regression guide](../../openmx4.0/tests/README.md). Record
-   observed values, the correction and the remaining coverage gap.
+Reproduce the smallest failing case with matching input and data. Locate
+the first difference by MD step, SCF iteration, spin and k point. Record
+the active branch, array dimensions and any missing or nonfinite values.
+
+| Symptom | Inspect first |
+| --- | --- |
+| Rank dependence | Global indices, ownership, communicator membership and collective order. Test uneven and empty partitions, including a caller's subcommunicator. |
+| Thread dependence | Last writer, first reader and synchronization between them. |
+| Invalid access | First invalid index against the allocated extent in a separate build with symbols. |
+| Solver disagreement | Solver status, residuals and orthogonality. Compare subspaces for degenerate eigenvalues. |
+| Failure on a later case | Array lifetime, retained workspaces and initialization across consecutive calls. |
 
 ## Define the change
 
-- Reproduce the issue with the smallest matching input. Record the first
-  point of disagreement, including dimensions and the active branch.
 - Search by the operation as well as its name. For a shared equation,
   keep its implementation and failure policy together. Preserve distinct
   metrics, boundary conditions and spin conventions at the call sites.
 - For distributed grids, identify the contiguous axis and local extent
   before reusing a buffer. Trace reads after each FFT. A disposable input
   at one call site may be a retained history at another.
-- For MPI changes, compare communicator membership and collective order
-  on every branch, including ranks with no local data. A library caller
-  may supply a communicator smaller than the launcher's world.
-- Check all affected build targets, tests and links. Use
-  [the contribution guide](../../CONTRIBUTING.md) to record the comparison.
-  Identify any paths that were only inspected.
+- Exercise the failing path and an unaffected path with the
+  [regression guide](../../openmx4.0/tests/README.md). Check affected
+  build targets and links. Follow the [contribution guide](../../CONTRIBUTING.md)
+  to record the comparison and identify untested paths.
