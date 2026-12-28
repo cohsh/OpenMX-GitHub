@@ -65,8 +65,9 @@ def latest(records):
                tuple(sorted({case["environment_id"] for case in rec["cases"]})))
         if key not in groups or rec["date"] >= groups[key]["date"]:
             groups[key] = rec
+    # Lead with the direct upstream comparison even after a newer incremental study.
     return sorted(groups.values(), key=lambda row: (row["version"] == "v1", row["set"] == "standard",
-                  row["date"], row["reference"] == "upstream"), reverse=True)
+                  row["reference"] == "upstream", row["date"]), reverse=True)
 
 
 def mesh(grid):
@@ -164,13 +165,13 @@ def index(records, environments):
              "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
              "A positive RSS change means more memory. A dash marks missing or inapplicable data.", ""]
-    for kind in ("upstream", "stable"):
-        if not any(r["reference"] == kind for r in featured):
-            label = REFERENCES[kind]
-            lines.extend([f"**{label}.** No comparable fixed-suite result has been published for this reference. "
-                          "Ratios from different experiments cannot be chained.", ""])
     for record in featured:
-        lines.extend([f'## {record["set"].capitalize()} · {record["candidate"][:7]}', "", comparison(record, environments), ""])
+        reference = REFERENCES[record["reference"]]
+        heading = f'## {record["set"].capitalize()} · {reference} · {record["candidate"][:7]}'
+        lines.extend([heading, "", comparison(record, environments), ""])
+    for kind, label in REFERENCES.items():
+        if not any(r["reference"] == kind and r["set"] == "standard" for r in featured):
+            lines.extend([f"**{label}.** No standard comparison is available for this reference.", ""])
     lines.extend(["## Parallel performance", "",
                   "Strong scaling requires the same executable, workload and hardware. "
                   "Efficiency divides elapsed-time speedup by the increase in MPI ranks times OpenMP threads. "

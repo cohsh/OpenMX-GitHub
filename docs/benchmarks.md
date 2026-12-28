@@ -51,10 +51,15 @@ build. The source ID is a build-time declaration. A binary digest cannot
 prove that a particular source tree was clean or that all its objects were
 rebuilt. Verify both before recording the build.
 
-The `references` object in the catalog gives full public commit IDs.
-Choose `--reference upstream` for the fixed 4.0.1 import, `stable` for
-release comparisons or `before` for one change. Use `--reference-id`
-with a full commit ID to select a later stable or pre-change build.
+For the cumulative comparison, build `REF` at the exact
+`references.upstream` commit in the [catalog](../benchmarks/v1.json).
+Measure that unmodified OpenMX 4.0.1 executable directly against `NEW`
+with `--reference upstream`. Use ordinary timing for both executables.
+The upstream release lacks this fork's profiling counters.
+
+Use `--reference stable` for a release comparison or `--reference before`
+to isolate one change. Use `--reference-id` with a full commit ID to
+select a later stable or pre-change build. Keep these studies separate.
 Never infer cumulative gains by multiplying ratios across experiments.
 
 ## Measure and replay
@@ -64,7 +69,7 @@ binding, math-library threads and the surrounding software stack fixed.
 The default data directory is `openmx4.0/DFT_DATA19`.
 
 ```sh
-python3 tools/openmx_suite.py run standard study --reference before \
+python3 tools/openmx_suite.py run standard study --reference upstream \
   --baseline "$REF/openmx4.0/source/openmx" \
   --candidate "$NEW/openmx4.0/source/openmx"
 python3 tools/openmx_suite.py report study

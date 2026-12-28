@@ -8,11 +8,12 @@ description: Run or replay fixed OpenMX CPU benchmarks, compare timings and peak
 ## Choose the comparison
 
 - **Code change.** Start with `python3 tools/openmx_suite.py plan standard`.
-  Choose the upstream, stable or pre-change reference and
-  [record both builds](../../docs/benchmarks.md#record-the-builds).
-  [Measure and replay](../../docs/benchmarks.md#measure-and-replay) the
-  unprofiled suite before enabling counters on both builds. Keep the
-  two series separate. Use `report` for one study. The suite's `compare`
+  For cumulative speedup, [record both builds](../../docs/benchmarks.md#record-the-builds)
+  and [measure directly against upstream](../../docs/benchmarks.md#measure-and-replay).
+  Check the reference and candidate IDs before quoting a ratio. Use a
+  separate pre-change study to attribute an improvement to one edit.
+  Compare profiles separately when both builds support counters.
+  Use `report` for one study. The suite's `compare`
   pairs the candidates of two studies, so check for drift between them.
 - **One fixed structure on a single rank.** Use the
   [paired benchmark](../../docs/profiling.md#compare-two-executables)

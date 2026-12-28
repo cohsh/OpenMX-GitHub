@@ -123,6 +123,15 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rank_peaks(root, 3)
 
+    def test_upstream_precedes_newer_incremental_study(self):
+        from openmx_report import latest
+        first = dict(version="v1", set="standard", reference="upstream", baseline="a"*40,
+                     date="2026-01-01", profile=False, cases=[dict(environment_id="cpu")])
+        repeat = dict(first, date="2026-01-02")
+        change = dict(first, reference="before", baseline="b"*40, date="2026-01-03")
+        profile = dict(change, profile=True, date="2026-01-04")
+        self.assertEqual(latest([change, repeat, first, profile]), [repeat, change])
+
     def test_archived_scaling_requires_pair_validation(self):
         from openmx_archive import scaling_series
         def item(threads, seconds):
