@@ -1,9 +1,9 @@
 ---
 name: openmx-performance
-description: Build, resume and analyze fixed OpenMX CPU benchmarks, select cases from changed files, compare wall time and peak memory, and diagnose SCF and parallel bottlenecks.
+description: Select, run and resume OpenMX CPU benchmarks, compare time and memory, diagnose SCF and parallel bottlenecks, or verify GPU use in local DC-LNO solves.
 ---
 
-# Measure OpenMX CPU performance
+# Measure OpenMX performance
 
 ## Choose the comparison
 
@@ -15,6 +15,8 @@ description: Build, resume and analyze fixed OpenMX CPU benchmarks, select cases
   Resume the original study with `--resume` only under matching conditions.
   Remeasure both binaries with `--direct` after environment changes and before
   publishing gains. Apply the [publication checks](../../docs/benchmarks.md#update-the-public-table).
+- **Local DC-LNO.** Use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check)
+  for a device trial. Keep device timings outside the CPU source comparison.
 - **Interpretation.** Inspect the local `summary.md` and JSON analysis.
   Use `python3 tools/openmx_suite.py analyze` for verified history or
   supply study directories. Inspect invalid cases and cost alerts first.

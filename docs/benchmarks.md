@@ -49,6 +49,77 @@ solver paths. Compare the total time and SCF counts separately, since
 rounding differences can change the convergence history. The reported
 diagonalization interval includes additional DC-LNO work.
 
+### Optional CUDA check
+
+This fork can use [cuSOLVER](https://docs.nvidia.com/cuda/cusolver/index.html)
+for the local double-precision solve described above. The CPU remains the
+default. Both paths use the same checks and state selection. Only the device
+workspace and handle persist across solves. Each call transfers the current
+matrices and returns the eigenpairs and Cholesky factor.
+
+Use a fresh build directory or a clean source tree when changing compiler
+flags. With the [CPU build settings](openmx4.md#build-with-gnu-and-open-mpi)
+in `CC`, `FC` and `LIB`, and the CUDA toolkit in `CUDA_HOME`, run from the
+repository root with one GPU visible to the process. On Arm, add
+`-Dnosse` to `CC` for the portable Krylov implementation.
+
+```sh
+make -C openmx4.0/source openmx test-lno FC="$FC" \
+  CC="$CC -DOPENMX_USE_CUDA -I$CUDA_HOME/include" \
+  LIB="-L$CUDA_HOME/lib64 -lcusolver -lcudart $LIB"
+exe=openmx4.0/source/openmx
+OPENMX_LNO_BACKEND=cuda openmx4.0/source/test-lno cuda
+CUDA_VISIBLE_DEVICES="" OPENMX_LNO_BACKEND=cuda openmx4.0/source/test-lno cpu
+```
+
+For ordinary runs, set `OPENMX_LNO_BACKEND=cuda` to request the device.
+A runtime failure disables CUDA for the remaining local solves in that
+calculation. Check the per-rank counts of accepted CUDA and LAPACK solves
+and spectral reductions. An absent summary provides no evidence of GPU use.
+
+For a numerical check on the fixed silicon input, use the same executable
+and database twice in new directories. The direct measurement command
+requires one rank and rejects any fallback when `--lno-cuda` is set.
+
+```sh
+input=openmx4.0/work/Si8-LNO.dat
+data=openmx4.0/DFT_DATA19
+unset OPENMX_LNO_BACKEND
+python3 tools/openmx_performance.py measure cpu --exe "$exe" --input "$input" --data "$data" --threads 8
+python3 tools/openmx_performance.py measure gpu --exe "$exe" --input "$input" --data "$data" --threads 8 --lno-cuda
+```
+
+Check the input and database against [v1](../benchmarks/v1.json). Compare
+the converged grid, energy, forces, spin and site moments using the case
+tolerances. Run this before changing either the database or the outputs.
+
+```sh
+PYTHONPATH=tools python3 - <<'PYTHON'
+from pathlib import Path
+import openmx_catalog as catalog
+import openmx_results as results
+from openmx_input import OpenMXInput
+
+case, _ = catalog.case_definition(catalog.definition("v1"), "silicon-lno",
+                                  Path("openmx4.0/DFT_DATA19"))
+runs = []
+for folder in map(Path, ("cpu", "gpu")):
+    doc = OpenMXInput((folder / "input.dat").read_text())
+    if catalog.normalized_input(doc) != case["normalized"]:
+        raise ValueError("input mismatch")
+    run = results.read_run(folder)
+    results.check_state(run, case["state"])
+    runs.append(run)
+comparison = results.compare(*runs, case["tolerances"])
+print(comparison)
+raise SystemExit(comparison["status"] != "passed")
+PYTHON
+```
+
+Peak RSS measures host memory. The two runs exercise different
+devices and cannot establish a source speedup over upstream. Keep them
+separate from the fixed CPU comparisons.
+
 ## Separate size, sampling and parallelism
 
 Use [v2](../benchmarks/v2.json) for controlled diamond series. It pins

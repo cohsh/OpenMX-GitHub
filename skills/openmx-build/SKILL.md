@@ -1,15 +1,18 @@
 ---
 name: openmx-build
-description: Build the OpenMX CPU executable or C API, diagnose compiler and library mismatches, and verify database discovery with a small calculation.
+description: Build the OpenMX executable or C API, check MPI and numerical libraries, and configure optional CUDA for DC-LNO.
 ---
 
-# Build OpenMX on a CPU system
+# Build OpenMX
 
 Identify the source root, release and patch level before choosing commands.
 For this unofficial fork, use the [CPU build guide](../../docs/openmx4.md)
 for the supported tree layout, checksums, restore procedure and example
 flags. An official archive may already contain the database and binaries.
 Use its own makefile and patch instructions.
+
+For this fork’s local DC-LNO solver, follow the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
+A CPU build needs no CUDA libraries.
 
 ## Diagnose the selected environment
 

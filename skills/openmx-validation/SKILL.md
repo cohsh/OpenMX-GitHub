@@ -1,15 +1,18 @@
 ---
 name: openmx-validation
-description: Test OpenMX CPU changes against independent references and regression cases. Diagnose failed numerical checks, mismatched physical states and incomplete benchmark reports.
+description: Test OpenMX CPU and local CUDA solver changes against independent references and regression cases. Diagnose failed numerical checks, mismatched physical states and incomplete benchmark reports.
 ---
 
-# Validate an OpenMX CPU change
+# Validate an OpenMX change
 
 Define the observable, unit and tolerance before measuring. Start from
 the [comparison checklist](../../CONTRIBUTING.md). The
 [CPU checks](../../openmx4.0/tests/README.md) give runnable examples in
 this unofficial fork. For an official release, use its bundled examples
 and available test modes. Record which checks the release supports.
+
+For local DC-LNO changes, use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check)
+to verify device use, then hide the device to check CPU recovery.
 
 For an example of isolating a grid correction from a mixing change,
 consult the [CPU comparison](../../docs/cpu-comparison.md). Use its

@@ -16,9 +16,9 @@ This target requires the numerical libraries but no PAO or VPS data.
 
 - `test-lno` checks the generalized eigenproblem for the
   [local DC-LNO solver](../../docs/benchmarks.md#local-dc-lno-solves).
-  It evaluates the residual and overlap orthogonality, including a
-  degenerate spectrum, and checks that a rejected solve preserves both
-  input matrices.
+  It verifies residuals, overlap orthogonality, the Cholesky factor and
+  input preservation across changes of size and conditioning. The
+  [device checks](../../docs/benchmarks.md#optional-cuda-check) are optional.
 - `test-schedule` checks MD interval boundaries, interpolation, invalid
   row counts, zero scaling intervals and incomplete pressure coverage.
 - `test-cell` compares a skew cell metric rate with central differences.
