@@ -8,8 +8,8 @@ import subprocess
 import sys
 import threading
 
-from openmx_schema import (BINDING, BUILD, CPU, FLAGS, LIBRARIES, OBSERVED, PLATFORM,
-                           THREAD_KEYS, UNKNOWN, VERSION, check, check_environment,
+from openmx_schema import (BINDING, BUILD, CPU, FLAGS, LIBRARIES, OBSERVATION_MS, PLATFORM,
+                           THREAD_KEYS, UNKNOWN, VERSION, check, check_environment, check_observed,
                            known, positive)
 
 
@@ -177,7 +177,7 @@ def linked_libraries(text):
     return libs
 
 
-def toolchain(executable=None, cc=None, fc=None, source=None):
+def toolchain(executable, cc=None, fc=None, source=None):
     c, driver = compiler(cc)
     fort, _ = compiler(fc)
     spec = precision = version = UNKNOWN
@@ -187,15 +187,17 @@ def toolchain(executable=None, cc=None, fc=None, source=None):
                        "_OPENMP __SIZEOF_FLOAT__ __SIZEOF_DOUBLE__\n").split()
         if len(tokens) == 3:
             spec = known(tokens[0], VERSION)
-            if tokens[1:] == ["4", "8"]:
+            if source and tokens[1:] == ["4", "8"]:
                 precision = "binary64"
-    links = probe(["ldd", str(executable.resolve())]) if executable and sys.platform == "linux" else ""
+    links = probe(["ldd", str(executable.resolve())]) if sys.platform == "linux" else ""
     libs = linked_libraries(links)
     if source:
         header = optional_text(source / "openmx_common.h")
         match = re.search(r'Version_OpenMX\[\d+\]\s*=\s*"([0-9.]+)"', header)
         version = known(match[1], VERSION) if match else UNKNOWN
-        if precision == "binary64" and re.search(r"typedef\s+float\s+Type_DS_VNA\b", header):
+        if not header:
+            precision = UNKNOWN
+        elif precision == "binary64" and re.search(r"typedef\s+float\s+Type_DS_VNA\b", header):
             precision = "mixed"
         # Use the bundled version only with a matching linked symbol.
         symbols = probe(["nm", "-g", str(executable.resolve())])
@@ -241,7 +243,7 @@ class Observation:
                                 self.libraries.add(match[0])
             except (OSError, ValueError, IndexError):
                 pass
-            if self.stop.wait(0.25):
+            if self.stop.wait(OBSERVATION_MS/1000):
                 break
 
     def finish(self):
@@ -279,11 +281,12 @@ def observed(samples, threads):
         used = {cpu for s in samples for cpu in s["cpus"]}
         if used.issubset(lookup):
             cores = len({lookup[cpu] for cpu in used})
-    return check(dict(ranks=ranks, threads=threads, nodes=nodes,
-                      ranks_per_node=per_node or UNKNOWN,
-                      cpu_masks=masks if all(masks) else UNKNOWN,
-                      affinity_width=[len(mask) for mask in masks] if all(masks) else UNKNOWN,
-                      active_cores=cores, max_tasks_per_rank=tasks or UNKNOWN,
-                      transport="none" if ranks == 1 else UNKNOWN, gpu_count=0,
-                      gpus_per_rank=[0]*ranks, thread_runtime=UNKNOWN,
-                      libraries=sorted({lib for s in samples for lib in s["libraries"]})), OBSERVED)
+    return check_observed(dict(
+        ranks=ranks, threads=threads, nodes=nodes,
+        ranks_per_node=per_node or UNKNOWN,
+        cpu_masks=masks if all(masks) else UNKNOWN,
+        affinity_width=[len(mask) for mask in masks] if all(masks) else UNKNOWN,
+        active_cores=cores, max_tasks_per_rank=tasks or UNKNOWN,
+        transport="none" if ranks == 1 else UNKNOWN, gpu_count=0,
+        gpus_per_rank=[0]*ranks, thread_runtime=UNKNOWN,
+        libraries=sorted({lib for s in samples for lib in s["libraries"]})))

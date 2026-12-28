@@ -15,6 +15,7 @@ from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_environment import Observation, local_layout, metadata, observed, toolchain
 from openmx_input import OpenMXInput, prepare_case
 from openmx_profile import TOTALS, compact_profile
+from openmx_schema import TIMING
 
 
 def peak_kib(rss, platform):
@@ -108,7 +109,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
                        OPENMX_PROFILE="1" if profile else "0")
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")
-    config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain()
+    config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain(executable)
     meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct")
     environment_id = save_environment(environment_dir or directory/"environments", meta)
     if prefix:
@@ -116,7 +117,8 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
                          str(ranks), str(executable), str(threads)]
     with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
         code, wall, rss, sample = timed_process(argv, directory, environment, log)
-    metrics = dict(environment_id=environment_id, wall_seconds=wall, peak_rss_kib=rss, rss_scope="direct_process", returncode=code,
+    metrics = dict(environment_id=environment_id, timing=TIMING.copy(), wall_seconds=wall, peak_rss_kib=rss,
+                   rss_scope="direct_process", returncode=code,
                    mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
     if prefix:
         samples = []
@@ -255,6 +257,15 @@ def measured_run(path):
     return record
 
 
+def scaling_costs(costs, initial, final):
+    """Normalize elapsed speedups by the change in processing elements."""
+    ratio = final/initial
+    require(ratio > 1, "scaling requires more candidate workers")
+    efficiency = {key: costs[key]["baseline_over_candidate"]/ratio
+                  for key in ("elapsed_seconds", "wall_seconds") if costs[key]["baseline_over_candidate"]}
+    return dict(worker_ratio=ratio, parallel_efficiency=efficiency)
+
+
 def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     """Require fixed sampling and a stable rank/thread layout on each side."""
     from openmx_results import differences as physical_differences, has_energy, same_structure
@@ -323,13 +334,8 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     if scaling:
         require(reference.get("input_sha256"), "scaling requires input.dat in every run")
         require(builds["baseline"] == builds["candidate"], "different builds in scaling comparison")
-        workers = {k: v["mpi_ranks"] * v["omp_threads"] for k, v in layouts.items()}
-        ratio = workers["candidate"]/workers["baseline"]
-        require(ratio > 1, "scaling requires more candidate workers")
-        costs["worker_ratio"] = ratio
-        costs["parallel_efficiency"] = {
-            key: costs[key]["baseline_over_candidate"]/ratio
-            for key in ("elapsed_seconds", "wall_seconds") if costs[key]["baseline_over_candidate"]}
+        sizes = [layouts[k]["mpi_ranks"]*layouts[k]["omp_threads"] for k in ("baseline", "candidate")]
+        costs.update(scaling_costs(costs, *sizes))
     return dict(pairs=len(pairs), grid=reference["grid"], layouts=layouts, max_abs_delta=maxima,
                 executable_sha256=builds, input_sha256=reference.get("input_sha256"),
                 **profile_summary(pairs, top),

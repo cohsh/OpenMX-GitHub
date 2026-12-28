@@ -13,7 +13,7 @@ import openmx_environment as environment
 import openmx_performance as performance
 import openmx_results as results
 from openmx_cli import actions, file_digest, json_main, require
-from openmx_schema import SHA, check
+from openmx_schema import METHOD, SHA, check
 
 
 def layout_id(layout):
@@ -82,7 +82,7 @@ def run(args):
     snapshot.mkdir(mode=0o700)
     for key, raw in inputs.items():
         (snapshot/(key+".dat")).write_bytes(raw)
-    lock = dict(schema=1, version=args.version, set=args.set, selected=chosen,
+    lock = dict(schema=1, version=args.version, set=args.set, selected=chosen, method=METHOD.copy(),
                 date=datetime.now(timezone.utc).date().isoformat(), definition=plan["definition_sha256"],
                 reference=args.reference, profile=args.profile, environments=identities,
                 builds={k: dict(revision=b["revision"], sha256=b["sha256"]) for k, b in builds.items()},
@@ -138,6 +138,7 @@ def cross_check(left, right, records, limits, ceilings, scaling=False):
 def load(directory):
     lock = catalog.read_json(directory/"manifest.json")
     require(lock["schema"] == 1 and type(lock["profile"]) is bool, "unsupported suite record")
+    check(lock["method"], METHOD)
     plan, _ = catalog.plan(lock["version"], lock["set"], saved=directory/"inputs")
     require(plan["definition_sha256"] == lock["definition"], "changed benchmark definition")
     builds = lock["builds"]

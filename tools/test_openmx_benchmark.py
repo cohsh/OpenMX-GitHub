@@ -23,6 +23,9 @@ class BenchmarkTests(unittest.TestCase):
         self.destination = self.root / "study"
         self.source = self.root / "trial.dat"
         self.source.write_text(SAMPLE)
+        discovery = patch("openmx_environment.probe", return_value="")
+        discovery.start()
+        self.addCleanup(discovery.stop)
         for name in ("base", "new"):
             exe = self.root / name
             exe.write_text(name)
@@ -139,8 +142,7 @@ class BenchmarkTests(unittest.TestCase):
         builds = [self.root / key for key in ("base", "new")]
         for exe, rev in zip(builds, ("1"*40, "2"*40)):
             if not catalog.build_path(exe).exists():
-                with patch("openmx_environment.probe", return_value=""):
-                    catalog.record_build(exe, rev, None, None, None)
+                catalog.record_build(exe, rev, None, None, None)
         setup = patch("openmx_catalog.definition", return_value=spec)
         source = patch("openmx_catalog.WORK", self.root)
         for context in (setup, source):

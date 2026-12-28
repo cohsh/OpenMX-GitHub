@@ -15,10 +15,49 @@ ARCHIVE = catalog.ROOT/"benchmarks"/"history"
 ENVIRONMENTS = catalog.ROOT/"benchmarks"/"environments"
 
 
-def measure_series(row, name):
+def measure_series(row, name, *, second=None):
     """Use the same estimator for saved records and fresh measurements."""
-    pairs = list(zip(row["baseline"][name], row["candidate"][name]))
+    if second is None:
+        left, right = row["baseline"], row["candidate"]
+    else:
+        left, right = row["candidate"], second["candidate"]
+    require(len(left[name]) == len(right[name]) and left[name], "missing or unmatched observations")
+    pairs = list(zip(left[name], right[name]))
     return performance.metric(pairs, lambda value: value)
+
+
+def scaling_pairs(record):
+    """Use the first layout of each workload as the strong-scaling reference."""
+    if record["set"] != "scaling":
+        return
+    refs = {}
+    for row in record["cases"]:
+        name = row["name"]
+        if name in refs:
+            yield refs[name], row
+        else:
+            refs[name] = row
+
+
+def scaling_series(record):
+    for (first, row), test in zip(scaling_pairs(record), record.get("scaling_checks", [])):
+        cost = None
+        if test["valid"]:
+            cost = {key: measure_series(first, key, second=row)
+                    for key in ("elapsed_seconds", "wall_seconds")}
+            sizes = [r["layout"]["ranks"]*r["layout"]["threads"] for r in (first, row)]
+            cost.update(performance.scaling_costs(cost, *sizes))
+        yield first, row, cost
+
+
+def differences(values):
+    return {key: values[key] if values.get(key) is not None else UNKNOWN for key in OBSERVABLES}
+
+
+def verify_limits(row, case):
+    for key, limit in case["tolerances"].items():
+        value = row["maximum_difference"][key]
+        require(value != UNKNOWN and value <= limit, "outside published tolerance")
 
 
 def verified(record):
@@ -48,13 +87,27 @@ def verified(record):
         if row["status"] == "invalid":
             continue
         require(not case["state"]["grid"] or case["state"]["grid"] == row["grid"], "different FFT grid")
-        for key, limit in case["tolerances"].items():
-            value = row["maximum_difference"][key]
-            require(value != UNKNOWN and value <= limit, "outside published tolerance")
+        verify_limits(row, case)
+        for field in ("energy_hartree", "spin_moment_muB"):
+            values = zip(row["baseline"][field], row["candidate"][field])
+            require(max(abs(a-b) for a, b in values) == row["maximum_difference"][field],
+                    "inconsistent observable difference")
+        for side in SIDES:
+            require(all(case["state"]["spin_min"] <= value <= case["state"]["spin_max"]
+                        for value in row[side]["spin_moment_muB"]), "unexpected spin branch")
         metrics = {k: measure_series(row, k) for k in spec["ceilings"]}
         checks = cost_checks(metrics, spec["ceilings"])
         require(sorted(k for k, v in checks.items() if not v["passed"]) == row["regressions"],
                 "inconsistent regression flags")
+    layouts = list(scaling_pairs(record))
+    require(len(record["scaling_checks"]) == len(layouts), "missing scaling validation")
+    for (first, row), test in zip(layouts, record["scaling_checks"]):
+        require(test["name"] == row["name"] and test["baseline"] == first["layout"]
+                and test["candidate"] == row["layout"], "different scaling controls")
+        if test["valid"]:
+            require("invalid" not in (row["status"], first["status"]) and first["grid"] == row["grid"],
+                    "invalid scaling reference")
+            verify_limits(test, catalog.case_definition(spec, row["name"])[0])
     return record
 
 
@@ -94,8 +147,7 @@ def observation(name, case, layout, identity, result):
                 layout=layout, status=status, reason=reason, regressions=regressions,
                 atoms=case["atoms"], orbitals=case["orbitals"], kgrid=case["mesh"],
                 grid=perf["grid"] if perf else [], observed=result.get("observed", []),
-                maximum_difference={key: delta[key] if delta.get(key) is not None else UNKNOWN
-                                    for key in OBSERVABLES},
+                maximum_difference=differences(delta),
                 **{side: measurement(result, side) for side in SIDES})
 
 
@@ -132,13 +184,20 @@ def export(directory, destination):
     record = dict(schema=1, date=lock["date"], set=lock["set"], version=lock["version"],
                   reference=lock["reference"], profile=lock["profile"],
                   pairs=plan["protocol"]["pairs"], warmup_pairs=plan["protocol"]["warmup_pairs"],
-                  definition_sha256=plan["definition_sha256"], cases=[])
+                  definition_sha256=plan["definition_sha256"], cases=[], method=lock["method"],
+                  scaling_checks=[])
     for side in SIDES:
         record[side] = lock["builds"][side]["revision"]
         record[side+"_sha256"] = lock["builds"][side]["sha256"]
     for key, case, layout in tasks(plan, lock["selected"]):
         identity = lock["environments"][layout_id(layout)]
         record["cases"].append(observation(case["name"], case, layout, identity, output["cases"][key]))
+    for first, row in scaling_pairs(record):
+        key = row["name"]+"-"+layout_id(row["layout"])
+        paired = output["scaling"][key].get("performance")
+        record["scaling_checks"].append(dict(name=row["name"], baseline=first["layout"],
+            candidate=row["layout"], valid=bool(paired),
+            maximum_difference=differences(paired["max_abs_delta"] if paired else {})))
     return store_record(record, contexts, destination)
 
 

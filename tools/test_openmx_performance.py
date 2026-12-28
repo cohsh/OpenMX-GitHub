@@ -123,6 +123,19 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rank_peaks(root, 3)
 
+    def test_archived_scaling_requires_pair_validation(self):
+        from openmx_archive import scaling_series
+        def item(threads, seconds):
+            return dict(name="example", layout=dict(ranks=1, threads=threads),
+                        candidate=dict(wall_seconds=seconds, elapsed_seconds=seconds))
+        record = dict(set="scaling", cases=[item(1, [8, 7, 9]), item(4, [2, 3, 4])],
+                      scaling_checks=[dict(valid=False)])
+        self.assertIsNone(next(scaling_series(record))[2])
+        record["scaling_checks"][0]["valid"] = True
+        cost = next(scaling_series(record))[2]
+        self.assertAlmostEqual(cost["wall_seconds"]["baseline_over_candidate"], 8/3)
+        self.assertAlmostEqual(cost["parallel_efficiency"]["wall_seconds"], 2/3)
+
     def test_placement_and_toolchain(self):
         state = dict(ranks=1, threads=2, nodes=1, ranks_per_node=[1], cpu_masks=[[0, 1]],
                      affinity_width=[2], thread_runtime=2, transport="none", gpu_count=0,
@@ -158,7 +171,8 @@ class PerformanceTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
                          "requires Linux or macOS wait4")
-    def test_direct_command_and_failed_child(self):
+    @patch("openmx_environment.probe", return_value="")
+    def test_direct_command_and_failed_child(self, discovery):
         with tempfile.TemporaryDirectory(dir=".") as root:
             directory = Path(root) / "new"
             source = Path(root) / "sample.dat"

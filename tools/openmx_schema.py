@@ -6,6 +6,9 @@ import re
 
 
 UNKNOWN = "unknown"
+OBSERVATION_MS = 250
+TIMING = dict(wall_clock="monotonic", rss="wait4", sample_interval_ms=OBSERVATION_MS, random_seed=UNKNOWN)
+METHOD = dict(TIMING, order="alternating", first="baseline")
 LIBRARIES = ("mpi", "openmp", "blas", "lapack", "scalapack", "fftw", "mkl", "elpa",
              "pfapack", "blis", "cuda", "rocm", "gpu_driver", "cublas", "cufft",
              "cusolver", "rocblas", "rocfft", "rocsolver")
@@ -23,7 +26,7 @@ FLAGS = {"-O0", "-O1", "-O2", "-O3", "-Os", "-Og", "-Ofast", "-Oz", "-g", "-fcom
          "-fp-model=fast=2", "-no-prec-div", "-prec-div", "-fno-math-errno", "-fPIC",
          "-fno-strict-aliasing", "-funroll-loops", "-ftree-vectorize", "-fno-tree-vectorize",
          "-fgnu89-inline", "-fallow-argument-mismatch", "-fdefault-real-8", "-fdefault-integer-8",
-         "-march=native", "-mtune=native", "-xHost", "-xCORE-AVX2", "-xCORE-AVX512",
+         "-march=native", "-mtune=native", "-xHost", "-xHOST", "-xCORE-AVX2", "-xCORE-AVX512",
          "-mavx", "-mavx2", "-mfma", "-mno-fma", "-mavx512f", "-march=core-avx2",
          "-march=x86-64", "-march=x86-64-v2", "-march=x86-64-v3", "-march=x86-64-v4",
          "-march=znver1", "-march=znver2", "-march=znver3", "-march=znver4", "-march=znver5",
@@ -116,6 +119,29 @@ def check_environment(record):
     return record
 
 
+def check_observed(row):
+    check(row, OBSERVED)
+    size = row["ranks"]
+    nodes, distribution = row["nodes"], row["ranks_per_node"]
+    if distribution != UNKNOWN and (nodes != len(distribution) or sum(distribution) != size):
+        raise ValueError("inconsistent node distribution")
+    if nodes != UNKNOWN and nodes > size:
+        raise ValueError("more occupied nodes than ranks")
+    for key in ("affinity_width", "cpu_masks", "gpus_per_rank"):
+        if row[key] != UNKNOWN and len(row[key]) != size:
+            raise ValueError("inconsistent rank data")
+    if row["cpu_masks"] != UNKNOWN:
+        if any(sorted(set(cpus)) != cpus or not cpus for cpus in row["cpu_masks"]):
+            raise ValueError("invalid CPU mask")
+        if row["affinity_width"] != [len(cpus) for cpus in row["cpu_masks"]]:
+            raise ValueError("inconsistent affinity widths")
+    if row["thread_runtime"] not in (row["threads"], UNKNOWN):
+        raise ValueError("inconsistent thread count")
+    if row["gpu_count"] == 0 and row["gpus_per_rank"] != [0]*size:
+        raise ValueError("inconsistent device count")
+    return row
+
+
 def nonnegative(value):
     return number(value) and value >= 0
 
@@ -171,6 +197,11 @@ def check_record(record, revisions, cases):
                   reference={"upstream", "stable", "before"}, baseline=COMMIT, candidate=COMMIT,
                   baseline_sha256=SHA, candidate_sha256=SHA, profile=lambda x: type(x) is bool,
                   pairs=positive, warmup_pairs=count, definition_sha256=SHA, cases=[sample])
+    if isinstance(record, dict) and record.get("version") == "v1":
+        schema["method"] = METHOD
+        schema["scaling_checks"] = [
+            dict(name=cases, baseline=LAYOUT, candidate=LAYOUT, valid=lambda x: type(x) is bool,
+                 maximum_difference={key: maybe(nonnegative) for key in OBSERVABLES})]
     check(record, schema)
     if (not record["cases"] or record["baseline"] not in revisions
             or record["candidate"] not in revisions or record["candidate"] == record["baseline"]):
@@ -181,6 +212,8 @@ def check_record(record, revisions, cases):
         if key in seen or len(row["kgrid"]) != 3:
             raise ValueError("ambiguous measurement")
         seen.add(key)
+        for sample in row["observed"]:
+            check_observed(sample)
         accepted = row["status"] != "invalid"
         if (accepted != (row["reason"] == "valid") or
                 bool(row["regressions"]) != (row["status"] == "regression")):
