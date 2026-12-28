@@ -85,6 +85,29 @@ static int cluster_states(int n, int iteration, int distributed, int *highest)
   return *highest>=n-100 ? n : *highest+100;
 }
 
+/* The spectral solver and its row broadcast use one-based indices. */
+static void unpack_cluster_rows(double **rows, const double *packed, int n, int first, int last)
+{
+  for (int j=first; j<=last; ++j)
+    memcpy(&rows[j][1],packed+(size_t)(j-1)*n,sizeof(double)*n);
+}
+
+/* Transpose only the coefficients needed for the pole residues. Keep
+   adjacent output rows active while reading contiguous orbital blocks. */
+static void pack_residue_vectors(int n, int states, int orbitals,
+                                 const double *vectors, size_t stride, double *out)
+{
+  enum { Block = 32 };
+#pragma omp parallel for if((size_t)states*orbitals >= LnoParallelElements) schedule(static)
+  for (int first=0; first<orbitals; first+=Block){
+    int end = first+Block < orbitals ? first+Block : orbitals;
+    for (int state=0; state<states; ++state){
+      const double *row = vectors+(size_t)state*stride;
+      for (int j=first; j<end; ++j) out[(size_t)j*n+state] = row[j];
+    }
+  }
+}
+
 static double DC_Col(char *mode,
                      int MD_iter,
 		     int SCF_iter,
@@ -1218,8 +1241,6 @@ static double DC_Col(char *mode,
     if (!Eigen_MPI_flag && scf_dclno_threading < 0){
       if (lno_local_solve(&local_solver,NUM,&H_ref(spin,1,1),&S_ref(spin,1,1),
                           ko+1,BLAS_C,C[0],Threshold_OLP_Eigen)){
-        ns = 1;
-        ne = NUM2;
         goto local_vectors;
       }
       ++local_solver.rejected;
@@ -1318,11 +1339,7 @@ static double DC_Col(char *mode,
 			    &BLAS_H[spin*NUM*NUM+(ns-1)*NUM], &BM);
     }
 
-    for (j1=ns; j1<=ne; j1++){
-      for (i1=1; i1<=NUM; i1++){
-	C[j1][i1] = BLAS_H[spin*NUM*NUM+(j1-1)*NUM+i1-1];            
-      }
-    }
+    unpack_cluster_rows(C,&H_ref(spin,1,1),NUM,ns,ne);
 
     /* broadcast C */
 
@@ -1389,34 +1406,14 @@ static double DC_Col(char *mode,
 			    &BLAS_C[(ns-1)*NUM], &BM);
     }
 
-  local_vectors:
-    for (j1=ns; j1<=ne; j1++){
-      for (i1=1; i1<=NUM; i1++){
-	C[j1][i1] = BLAS_C[(j1-1)*NUM+i1-1];            
-      }
-    }
-
-    /* broadcast C:
-       C is distributed by row in each processor
-    */
-
     if (Eigen_MPI_flag==1){
-
+      unpack_cluster_rows(C,BLAS_C,NUM,ns,ne);
       BroadCast_ReMatrix( MPI_CommWD2_DCLNO[myworld2_DCLNO], C, 
 			  NUM, is2, ie2, myid2, numprocs2,
 			  stat_send, request_send, request_recv );
     }
 
-    /* C to H (transposition)
-       H consists of column vectors
-    */ 
-
-    for (i1=1; i1<=NUM2; i1++){
-      for (j1=1; j1<=NUM; j1++){
-	H_ref(spin,i1,j1) = C[i1][j1];
-      }
-    }
-
+  local_vectors:
     if (measure_time){
       dtime(&etime);
       time4 += etime - stime;
@@ -1488,6 +1485,14 @@ static double DC_Col(char *mode,
 
       wanA = WhatSpecies[Gc_AN];
       tno1 = Spe_Total_CNO[wanA];
+
+      /* Only the central atom and its first neighbors contribute. Local
+         solvers already return packed states in BLAS_C. */
+      const int last = FNAN[Gc_AN];
+      const int orbitals = MP[last]-1 + band_orbitals(natn[Gc_AN][last]);
+      pack_residue_vectors(NUM,HO_TC[spin][Mc_AN],orbitals,
+                           Eigen_MPI_flag ? &C[1][1] : BLAS_C,
+                           Eigen_MPI_flag ? stride : (size_t)NUM,&H_ref(spin,1,1));
 
       for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
 

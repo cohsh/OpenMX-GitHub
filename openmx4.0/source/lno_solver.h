@@ -19,6 +19,9 @@ void F77_NAME(dpocon,DPOCON)(char *, INTEGER *, double *, INTEGER *, double *, d
 #include "lno_cuda.h"
 #endif
 
+/* Avoid starting a thread team for small matrix passes. */
+enum { LnoParallelElements = 256*256 };
+
 typedef struct {
   int initialized, requested, enabled;
   size_t cuda_solves, cpu_solves, rejected;
@@ -61,19 +64,28 @@ static int lno_local_solve(LnoSolver *solver, INTEGER n, const double *h, const 
   double length, norm = 0.0, rcond;
   if (n < 1 || n > (INT_MAX-3)/5 || (size_t)n > SIZE_MAX/sizeof(double)/n ||
       1.0 + 6.0*n + 2.0*n*n > INT_MAX) return 0;
+  const size_t elements = (size_t)n*n;
+  const double tolerance = sqrt(DBL_EPSILON);
+  int invalid = 0;
+  /* Keep each column sum in its original order. Distribute strips of
+     adjacent columns to balance the triangular symmetry checks. */
+#pragma omp parallel for if(elements >= LnoParallelElements) schedule(static,16) reduction(max:norm) reduction(|:invalid)
   for (INTEGER j = 0; j < n; ++j) {
     double sum = 0.0;
     for (INTEGER i = 0; i < n; ++i) {
       size_t ij = (size_t)j*n+i, ji = (size_t)i*n+j;
-      if (!isfinite(h[ij])) return 0;
-      if (i > j && (fabs(h[ij]-h[ji]) > sqrt(DBL_EPSILON)*(1.0+fabs(h[ij])) ||
-                    fabs(s[ij]-s[ji]) > sqrt(DBL_EPSILON)*(1.0+fabs(s[ij])))) return 0;
+      if (!isfinite(h[ij]) ||
+          (i > j && (fabs(h[ij]-h[ji]) > tolerance*(1.0+fabs(h[ij])) ||
+                     fabs(s[ij]-s[ji]) > tolerance*(1.0+fabs(s[ij]))))) {
+        invalid = 1;
+        break;
+      }
       sum += fabs(s[ij]);
     }
-    if (!isfinite(sum)) return 0;
+    if (!isfinite(sum)) invalid = 1;
     if (sum > norm) norm = sum;
   }
-  if (norm == 0.0) return 0;
+  if (invalid || norm == 0.0) return 0;
 
   if (!solver->initialized) lno_solver_init(solver);
   int device = 0;
@@ -114,10 +126,14 @@ static int lno_local_solve(LnoSolver *solver, INTEGER n, const double *h, const 
     if (!info) {
       F77_NAME(dpocon,DPOCON)("L",&n,factor,&n,&norm,&rcond,work,iwork,&info);
       /* Guard both relative conditioning and the estimated inverse norm. */
-      ok = !info && isfinite(rcond) && rcond > sqrt(DBL_EPSILON) && norm*rcond > threshold;
+      ok = !info && isfinite(rcond) && rcond > tolerance && norm*rcond > threshold;
       for (INTEGER i = 0; i < n && ok; ++i) ok = isfinite(values[i]) &&
         (!i || values[i-1] <= values[i]);
-      for (size_t i = 0; i < (size_t)n*n && ok; ++i) ok = isfinite(vectors[i]);
+      if (ok) {
+#pragma omp parallel for simd if(elements >= LnoParallelElements) reduction(|:invalid)
+        for (size_t i = 0; i < elements; ++i) invalid |= !isfinite(vectors[i]);
+        ok = !invalid;
+      }
     }
   }
   free(iwork);
