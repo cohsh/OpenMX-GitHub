@@ -82,7 +82,7 @@ static void integrate_pair(const PotentialPair *pair, int points)
 static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix)
 {
 #ifdef OPENMX_CUDA_GRID
-  if (grid_device_potential(matrix[0])) return;
+  if (grid_device_potential(matrix)) return;
 #endif
   /* Keep the cyclic assignment of atom pairs without building two lists
      of indices on every SCF step. Each block belongs to one thread. */

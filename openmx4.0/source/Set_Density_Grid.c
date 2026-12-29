@@ -206,7 +206,7 @@ void atom_grid_free(AtomGrid *grid)
 static void contract_grid(int myid, int contracted, double *****CDM, AtomGrid *grid)
 {
 #ifdef OPENMX_CUDA_GRID
-  if (grid_device_density(CDM[0],grid->data)) return;
+  if (grid_device_density(CDM,grid->data)) return;
 #endif
   double ***Tmp_Den_Grid = grid->atom;
   int ai_MaxNc = 0;

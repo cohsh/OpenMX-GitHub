@@ -27,8 +27,8 @@ int grid_contract(GridDevice grid, int first_tile, int tiles);
 }
 #endif
 
-int grid_device_potential(double ****matrix);
-int grid_device_density(double ****matrix, double *density);
+int grid_device_potential(double *****matrix);
+int grid_device_density(double *****matrix, double *density);
 void grid_device_release(void);
 
 #endif

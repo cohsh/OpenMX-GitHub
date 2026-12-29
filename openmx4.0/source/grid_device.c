@@ -1,6 +1,7 @@
 /* Optional, single-rank orbital grid for a fixed geometry. The host owns
    SCF state and commits a contribution only after the complete transfer. */
 #include <limits.h>
+#include <stdint.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -16,7 +17,7 @@ typedef struct {
   int *group;
   double *matrix;
   int points, values, pairs_used, overlaps, tiles, groups, elements, partials;
-  int initialized, enabled, requested, h_calls, d_calls;
+  int initialized, enabled, requested, fields, h_calls, d_calls;
 } GridCache;
 
 static GridCache cache;
@@ -162,9 +163,11 @@ static int prepare(void)
   GridAtom *atoms = calloc((size_t)Matomnum+1,sizeof(GridAtom));
   if (!atoms) return 0;
   int ok = describe(atoms);
+  cache.fields = SpinP_switch+1;
+  if (ok && (size_t)cache.elements>SIZE_MAX/sizeof(double)/cache.fields) ok = 0;
   if (ok){
     int length = My_NumGridC>cache.points ? My_NumGridC : cache.points;
-    cache.matrix = malloc(sizeof(double)*cache.elements);
+    cache.matrix = malloc(sizeof(double)*cache.elements*cache.fields);
 #define RESERVE(member, n) (cudaMalloc((void **)&d->member,sizeof(*d->member)*(n))==cudaSuccess)
     ok = cache.matrix && RESERVE(values,cache.values) && RESERVE(potential_index,cache.points)
        && RESERVE(field,length) && RESERVE(matrix,cache.elements) && RESERVE(partial,cache.partials)
@@ -179,14 +182,18 @@ static int prepare(void)
 
 static int ready(void)
 {
-  if (cache.initialized) return cache.enabled;
+  if (cache.initialized){
+    if (cache.enabled && cache.fields!=SpinP_switch+1) return use_host();
+    return cache.enabled;
+  }
   cache.initialized = 1;
   const char *mode = getenv("OPENMX_GRID_BACKEND");
   if (!mode || !*mode || !strcmp(mode,"cpu")) return 0;
   cache.requested = 1;
   int ranks;
   MPI_Comm_size(MPI_COMM_WORLD,&ranks);
-  if (strcmp(mode,"cuda") || ranks!=1 || SpinP_switch || Cnt_switch || CDDF_on ||
+  if (strcmp(mode,"cuda") || ranks!=1 || Cnt_switch || CDDF_on ||
+      (SpinP_switch!=0 && SpinP_switch!=1 && SpinP_switch!=3) ||
       sizeof(Type_Orbs_Grid)!=sizeof(float) || !single_cuda_device() || !prepare())
     return use_host();
   cache.enabled = 1;
@@ -202,13 +209,13 @@ static int download(double *host, const double *device, int count)
 }
 
 /* The same packed offsets identify the Hamiltonian and density blocks. */
-static void transfer_blocks(double ****matrix, int add_potential)
+static void transfer_blocks(double ****matrix, double *packed, int add_potential)
 {
   for (int k=0; k<cache.pairs_used; k++){
     const GridPair *p = cache.pairs+k;
     double **block = matrix[p->atom][p->neighbor];
     for (int i=0; i<p->rows; i++){
-      double *values = cache.matrix+p->matrix+i*p->cols;
+      double *values = packed+p->matrix+i*p->cols;
       if (add_potential){
         for (int j=0; j<p->cols; j++) block[i][j] += values[j];
       }
@@ -217,31 +224,41 @@ static void transfer_blocks(double ****matrix, int add_potential)
   }
 }
 
-int grid_device_potential(double ****matrix)
+int grid_device_potential(double *****matrix)
 {
   if (!ready()) return 0;
   GridDevice *d = &cache.gpu;
-  if (!upload(d->field,Vpot_Grid[0],sizeof(double)*My_NumGridC) ||
-      !grid_quadrature(*d,cache.tiles,cache.pairs_used,GridVol) ||
-      !download(cache.matrix,d->matrix,cache.elements)) return use_host();
-  transfer_blocks(matrix,1);
+  /* Orbitals and overlap indices are spin independent. Reuse the same
+     device workspace, but commit the additive update only if every
+     component succeeded so a CPU retry cannot count one twice. */
+  for (int spin=0; spin<cache.fields; spin++){
+    double *packed = cache.matrix+(size_t)spin*cache.elements;
+    if (!upload(d->field,Vpot_Grid[spin],sizeof(double)*My_NumGridC) ||
+        !grid_quadrature(*d,cache.tiles,cache.pairs_used,GridVol) ||
+        !download(packed,d->matrix,cache.elements)) return use_host();
+  }
+  for (int spin=0; spin<cache.fields; spin++)
+    transfer_blocks(matrix[spin],cache.matrix+(size_t)spin*cache.elements,1);
   ++cache.h_calls;
   return 1;
 }
 
-int grid_device_density(double ****matrix, double *density)
+int grid_device_density(double *****matrix, double *density)
 {
   if (!ready()) return 0;
   GridDevice *d = &cache.gpu;
-  transfer_blocks(matrix,0);
-  size_t bytes = sizeof(double)*cache.points;
-  if (!upload(d->matrix,cache.matrix,sizeof(double)*cache.elements) ||
-      cudaMemset(d->field,0,bytes)!=cudaSuccess) return use_host();
-  for (int h=0; h<cache.groups; h++){
-    int start = cache.group[h], count = cache.group[h+1]-start;
-    if (count && !grid_contract(*d,start,count)) return use_host();
+  /* The host contraction overwrites every field on fallback. */
+  for (int spin=0; spin<cache.fields; spin++){
+    transfer_blocks(matrix[spin],cache.matrix,0);
+    size_t bytes = sizeof(double)*cache.points;
+    if (!upload(d->matrix,cache.matrix,sizeof(double)*cache.elements) ||
+        cudaMemset(d->field,0,bytes)!=cudaSuccess) return use_host();
+    for (int h=0; h<cache.groups; h++){
+      int start = cache.group[h], count = cache.group[h+1]-start;
+      if (count && !grid_contract(*d,start,count)) return use_host();
+    }
+    if (!download(density+(size_t)spin*cache.points,d->field,cache.points)) return use_host();
   }
-  if (!download(density,d->field,cache.points)) return use_host();
   ++cache.d_calls;
   return 1;
 }
