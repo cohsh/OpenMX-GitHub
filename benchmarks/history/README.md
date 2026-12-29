@@ -31,6 +31,7 @@ The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measur
 - [2026-12-29 · materials · v3 · ordinary timing · subset · CoO · U · a4a8d49 → eef9e8d](2026-12-29-materials-943ff1d3a3e4.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Ag(111) · a4a8d49 → c74e398](2026-12-29-materials-8e04e5c20457.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Cu · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-8c196dfe5700.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · V(C₆H₆) chain · a4a8d49 → 7984a3c](2026-12-29-materials-857060ea1604.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · FeO · U · a4a8d49 → c74e398](2026-12-29-materials-84915ae98113.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · SrVO₃ · a4a8d49 → eef9e8d](2026-12-29-materials-77d02242f215.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · SrVO₃ · a4a8d49 → eef9e8d](2026-12-29-materials-73b0faab932c.json)
