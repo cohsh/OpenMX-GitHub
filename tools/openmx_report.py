@@ -536,7 +536,7 @@ def archive_index(records):
 
 
 # Limit the site to reviewed prose, direct comparisons and repository links.
-HIGHLIGHTS = "7a6fbaeb7b0238189d1c2aa10ca4da179ae4e2635779143c8861d78332499e5a"
+HIGHLIGHTS = "c1fed1d28ca1d9562ba3558d473095254b3312c7edf2152d2f02bbc42fb74a43"
 PAGE = """---
 layout: null
 permalink: /index.html
@@ -567,7 +567,9 @@ td { white-space: nowrap; }
 def site(groups, contexts):
     highlights = (ROOT/"HIGHLIGHTS.md").read_bytes()
     require(digest(highlights) == HIGHLIGHTS, "review the updated highlights before publishing")
-    bullets = [line for line in highlights.decode().splitlines() if line.startswith("- ")]
+    _, introduction, changes = highlights.decode().split("\n\n", 2)
+    introduction = " ".join(introduction.splitlines())
+    bullets = [line for line in changes.splitlines() if line.startswith("- ")]
     lines = [PAGE]
     lines.extend(direct_tables(groups, contexts, page=True))
     if groups:
@@ -576,8 +578,8 @@ def site(groups, contexts):
         lines.extend(["Speedup compares builds at the same layout. Development efficiency compares "
                       "the same build with one worker, divided by the worker count.", ""])
     lines.extend(["[Methods](docs/benchmarks.md) · [Details](BENCHMARKS.md) · "+ARCHIVE_LINK,
-                  "", "## Key changes from upstream", "", *bullets, "",
-                  f'[Unofficial fork]({REPO}) of [OpenMX](https://www.openmx-square.org/).', "",
+                  "", "## Key changes from upstream", "", introduction, "", *bullets, "",
+                  f'[Source code]({REPO})', "",
                   "{::nomarkdown}", "</body></html>", "{:/nomarkdown}", ""])
     return re.sub(r"\]\((?!https://)", "]("+REPO+"/blob/develop/", "\n".join(lines))
 
