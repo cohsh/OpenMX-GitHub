@@ -1,4 +1,4 @@
-# Reproduce a CPU benchmark
+# Reproduce an OpenMX benchmark
 
 Use this fork's [suite runner](../tools/openmx_suite.py) from the repository
 root. The default reference is unmodified OpenMX 4.0.1.
@@ -142,6 +142,53 @@ backend selection can still serve as a numerical reference.
 Peak RSS measures host memory. The CPU and GPU runs exercise different
 devices and cannot establish a source speedup over upstream. Keep them
 separate from the fixed CPU comparisons.
+
+## GPU comparison
+
+The v1 `large` silicon case compares two GPU runs on the same host.
+Unmodified 4.0.1 delegates eligible matrix products to
+[NVBLAS](https://docs.nvidia.com/cuda/nvblas/index.html). Both executables
+link the same libraries. The fork also uses cuSOLVER and CUDA grid kernels.
+The ratio describes the complete programs with these backends. It cannot
+isolate GPU acceleration relative to a CPU run.
+
+Use one NVIDIA GPU on Linux and the same compiler and math libraries in
+two clean trees, `REF` and `NEW`. Start with the [CUDA build settings](#optional-cuda-check)
+and a dynamically linked OpenBLAS. Keep NVBLAS before the CPU BLAS.
+For a GNU toolchain, the following selects identical link dependencies
+even where the executable makes no direct calls to a library.
+
+```sh
+unset NVBLAS_CONFIG_FILE OPENMX_LNO_BACKEND OPENMX_GRID_BACKEND
+export CC="$CC -I$CUDA_HOME/include -DOPENMX_USE_CUDA"
+export LIB="-L$CUDA_HOME/lib64 -Wl,--no-as-needed -lnvblas -lcusolver -lcudart -Wl,--as-needed $LIB"
+for tree in "$REF" "$NEW"; do
+  make -C "$tree/openmx4.0/source" openmx CC="$CC" FC="$FC" LIB="$LIB" \
+    CUDA_GRID=1 NVCC="$CUDA_HOME/bin/nvcc" NVCCFLAGS="-O3 -arch=sm_90 -Xcompiler=-fPIC"
+done
+```
+
+The example targets Hopper. Adjust the architecture for the device.
+Only the fork implements the two OpenMX CUDA switches.
+[Record both builds](#record-the-builds) with the same exported variables,
+then run the fixed input on one rank with eight threads.
+
+```sh
+python3 tools/openmx_suite.py run large gpu-study --case silicon-lno --gpu \
+  --baseline "$REF/openmx4.0/source/openmx" --candidate "$NEW/openmx4.0/source/openmx"
+python3 tools/openmx_suite.py report gpu-study
+python3 tools/openmx_suite.py analyze gpu-study
+```
+
+Each upstream run must include a GPU dispatch of double-precision matrix
+multiplication. NVBLAS may run smaller operations on the CPU. Its dispatch
+trace is enabled on both sides and its overhead is included. Every fork
+run must report successful CUDA execution in both the solver and grid
+counters. The runner checks warm-up and measured pairs against the same
+numerical limits and verifies the trace again on replay. The public record
+contains GPU DGEMM counts in run order, starting with the warm-up.
+Keep the configuration files and traces with the private study. Peak RSS
+measures host memory. The device capacity gives no measure of peak VRAM use.
 
 ## Separate size, sampling and parallelism
 
@@ -406,7 +453,8 @@ A linked library is distinct from a library observed in a process mapping.
 Neither observation counts calls. CPU activity and masks are sampled.
 Runtime helper threads can contribute. Unsupported information is
 `unknown`. Review comparable builds and allocation conditions individually
-when measurements are missing. The suites use CPU execution only.
+when measurements are missing. The suites default to CPU execution. The
+[GPU comparison](#gpu-comparison) additionally verifies device use.
 
 ```sh
 python3 tools/openmx_archive.py study
@@ -431,11 +479,11 @@ regressions and unavailable comparisons from the checked records.
 
 ## Update the public table
 
-The results page and its detailed tables show only the latest direct,
-unprofiled comparisons against unmodified 4.0.1 for the current CPU
-sources. The standard suite appears first. Tables are grouped by processor
-model and separated by environment ID. Each ratio uses the two executables within a single
-study. Atom counts and orbital counts describe the input basis before
+The results page and its detailed tables show only the latest direct
+comparisons against unmodified 4.0.1 for the current solver sources.
+The standard suite appears first. Tables are grouped by processor model
+and separated by environment ID. Each ratio uses the two executables
+within a single study. Atom counts and orbital counts describe the input basis before
 spin multiplicity. The memory capacity is the operating system's
 reported total. Only identified library providers are listed alongside
 the table. The linked environment record includes unknown fields.

@@ -30,6 +30,10 @@ Replay with `python3 tools/openmx_suite.py report study`. Inspect both
   supply the original study with `--reuse-upstream` on replay. Report
   its date separately. Require a direct standard comparison with
   unmodified 4.0.1 and matching current CPU sources for cumulative claims.
+- For a [GPU comparison](../../docs/benchmarks.md#gpu-comparison), replay
+  the private study with its dispatch traces. Reject a CPU-only upstream
+  run or any fallback in the requested fork kernels. Report host RSS
+  separately from GPU capacity.
 - For a [size, mesh or scaling series](../../docs/benchmarks.md#separate-size-sampling-and-parallelism),
   check the case list and layouts against the selected catalog. Keep
   subsets distinct. Verify agreement between layouts before reporting

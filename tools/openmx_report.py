@@ -101,9 +101,12 @@ def configuration(context, identity, local=False):
     hw, build = context["hardware"], context["build"]
     ram = hw["memory_kib"]
     memory = f"{ram/2**20:.1f} GiB" if ram != UNKNOWN else "memory unknown"
-    fields = [f'{hw["sockets"]} sockets, {hw["physical_cores"]} physical cores, {memory}']
+    sockets = "socket" if hw["sockets"] == 1 else "sockets"
+    fields = [f'{hw["sockets"]} {sockets}, {hw["physical_cores"]} physical cores, {memory}']
     if hw["gpu_count"]:
-        fields.append(f'{hw["gpu_count"]} GPUs, host {hw["cpu"]}')
+        devices = ", ".join(UNKNOWN if d["vram_mib"] == UNKNOWN else f'{d["vram_mib"]} MiB'
+                            for d in hw["gpus"])
+        fields.append(f'Host {hw["cpu"]}, GPU count {hw["gpu_count"]}, VRAM {devices}')
     cc, fc = build["c"], build["fortran"]
 
     def compiler(c):
@@ -118,7 +121,7 @@ def configuration(context, identity, local=False):
         provider = entry["provider"]
         if provider == UNKNOWN and key != "mpi":
             continue
-        prefix = {"openmp": "OpenMP", "scalapack": "ScaLAPACK"}.get(key, key.upper())
+        prefix = {"openmp": "OpenMP", "scalapack": "ScaLAPACK", "gpu_driver": "GPU driver"}.get(key, key.upper())
         label = provider if prefix.lower() in provider.lower() else prefix+" "+provider
         fields.append(label+" "+entry["version"])
     folder = "environments" if local else "benchmarks/environments"
@@ -149,8 +152,20 @@ def report_table(record, contexts, *, records=None, local=False):
             lines.extend([f'**{model(context)}**', ""])
         lines.extend([configuration(context, identity, local), ""])
     reference = "Upstream" if record["reference"] == "upstream" else "Reference"
+    candidate = "Dev."
+    if "gpu" in record:
+        reference += " + NVBLAS"
+        candidate += " + CUDA"
+        calls = record["gpu"]["dgemm"]
+        if calls["baseline"]:
+            counts = {side: ", ".join(map(str, series[record["warmup_pairs"]:]))
+                      for side, series in calls.items()}
+            lines.extend(["Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. "
+                          f'GPU DGEMM calls through NVBLAS were {counts["baseline"]} upstream and '
+                          f'{counts["candidate"]} in the fork. The ratio includes all solver changes. '
+                          "Peak RSS covers host memory only.", ""])
     lines.extend([title, "",
-                  f"| System | {reference} (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | "
+                  f"| System | {reference} (s) | {candidate} (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | "
                   "Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
                   "| --- |"+" ---: |"*13+" --- |"])
     parallel = {}
@@ -207,7 +222,8 @@ def stage_table(record):
 
 def comparison(record, contexts, *, records=None, local=False):
     lines = report_table(record, contexts, records=records, local=local)
-    lines.extend(["", f'{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
+    prefix = "Planned sampling of " if any(row["status"] == "invalid" for row in record["cases"]) else ""
+    lines.extend(["", f'{prefix}{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
                   "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
                   "Max ΔM (μB) | Max site ΔM (μB) | Timing |",
                   "| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |"])
@@ -261,6 +277,10 @@ def current_comparisons(records, sources, identity):
 
 
 UNMEASURED = "No direct standard measurement is available for the current CPU sources."
+
+
+def cpu_standard(record):
+    return record["set"] == "standard" and "gpu" not in record
 
 
 def model_groups(records, environments):
@@ -330,7 +350,7 @@ def plotted_tables(studies, environments):
 
 
 def direct_tables(groups, environments, *, page):
-    if not any(r["set"] == "standard" for studies in groups.values() for r in studies):
+    if not any(cpu_standard(r) for studies in groups.values() for r in studies):
         if page and not groups:
             yield "| Reference | Status |"
             yield "| --- | --- |"
@@ -373,8 +393,9 @@ ARCHIVE_LINK = "[Measurement history](benchmarks/history/README.md)"
 
 
 def index(records, environments, groups):
+    scope = "Measurements" if any("gpu" in r for r in records) else "CPU measurements"
     lines = ["# Latest Benchmark Results", "",
-             "CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). "
+             f"{scope} for this unofficial fork of [OpenMX](https://www.openmx-square.org/). "
              "Tables marked as subsets cover only the cases and layouts shown. "
              "Speedup divides the reference median by the candidate median for the same case. "
              "Peak RSS is per process, using the largest rank peak for MPI. "
@@ -401,6 +422,8 @@ def archive_index(records):
              "[band measurements](../../docs/band-performance.md) predate the fixed suites.", ""]
     for rec in reversed(records):
         mode = "diagnostic counters" if rec["profile"] else "ordinary timing"
+        if "gpu" in rec:
+            mode += " · GPU"
         if is_partial(rec):
             mode += " · subset"
         lines.append(f'- [{rec["date"]} · {rec["set"]} · {rec["version"]} · {mode} · '
@@ -461,7 +484,7 @@ def generate(check_only=False, rendered=None, require_upstream=False):
     identity = source_id(ROOT/"openmx4.0"/"source")
     current = current_comparisons(records, published_sources(), identity)
     if require_upstream:
-        standard = [r for r in current if r["set"] == "standard"]
+        standard = [r for r in current if cpu_standard(r)]
         require(standard and all(case["status"] != "invalid" for row in standard for case in row["cases"]),
                 "a complete direct comparison against upstream is required")
     page = ROOT/"docs"/"index.md"

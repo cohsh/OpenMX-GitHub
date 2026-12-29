@@ -1,6 +1,6 @@
 ---
 name: openmx-performance
-description: Select, run and resume OpenMX CPU benchmarks, compare time and memory, diagnose SCF and parallel bottlenecks, or verify CUDA use for DC-LNO and orbital grids.
+description: Run and resume OpenMX CPU or GPU benchmarks, compare time and memory, diagnose SCF and parallel bottlenecks, or verify NVBLAS and CUDA execution.
 ---
 
 # Measure OpenMX performance
@@ -15,10 +15,15 @@ description: Select, run and resume OpenMX CPU benchmarks, compare time and memo
   Resume the original study with `--resume` only under matching conditions.
   Remeasure both binaries with `--direct` after environment changes and before
   publishing gains. Apply the [publication checks](../../docs/benchmarks.md#update-the-public-table).
-- **CUDA.** Follow the [device checks](../../docs/benchmarks.md#optional-cuda-check).
+- **GPU comparison.** Follow the [GPU protocol](../../docs/benchmarks.md#gpu-comparison)
+  for `run large` with `--case silicon-lno --gpu`. Verify that NVBLAS
+  dispatched DGEMM to the GPU in every upstream run, including warm-up.
+  Check the fork's solver and grid counters for fallback. The ratio
+  compares complete runs with different GPU work. Keep it separate
+  from CPU timings and single-backend experiments.
+- **CUDA diagnostics.** Follow the [device checks](../../docs/benchmarks.md#optional-cuda-check).
   Vary one backend at a time. Include grid setup, transfers and the final
   density in the wall time. Report host RSS separately from device memory.
-  Keep device timings outside the CPU source comparison.
 - **Interpretation.** Inspect the local `summary.md` and JSON analysis.
   Use `python3 tools/openmx_suite.py analyze` for verified history or
   supply study directories. Inspect invalid cases and cost alerts first.
@@ -47,7 +52,8 @@ Review the [scientific checks](../openmx-validation/SKILL.md#review-a-fixed-benc
 before quoting a gain. Compare the median and spread of complete launches,
 including startup and I/O. Check individual ratios for reversals and
 report slowdowns alongside improvements. The [latest results](../../BENCHMARKS.md)
-cover the current CPU sources only. Use the [measurement history](../../benchmarks/history/README.md)
+cover direct upstream comparisons for the current solver sources.
+Use the [measurement history](../../benchmarks/history/README.md)
 to find previous studies with the same conditions.
 
 ## Diagnose a slow run
