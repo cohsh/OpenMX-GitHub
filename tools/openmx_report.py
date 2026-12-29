@@ -1,7 +1,6 @@
 """Generate benchmark tables from verified observations."""
 
 import argparse
-from collections import Counter
 from functools import lru_cache
 import re
 from pathlib import Path
@@ -11,6 +10,7 @@ from openmx_archive import check_environments, history, is_partial, measure_seri
 from openmx_catalog import ROOT, checksum, definition, published_sources, source_id
 from openmx_cli import digest, require
 from openmx_markup import check_page
+from openmx_performance import check_conditions
 from openmx_scatter import scatter
 from openmx_schema import UNKNOWN
 
@@ -115,7 +115,7 @@ def model(context):
     return hw["cpu"] if hw["cpu"] != UNKNOWN else "CPU model unknown"
 
 
-def configuration(context, identity, local=False):
+def configuration(context, identity, local=False, related=()):
     hw, build = context["hardware"], context["build"]
     ram = hw["memory_kib"]
     memory = f"{ram/2**20:.1f} GiB" if ram != UNKNOWN else "memory unknown"
@@ -143,7 +143,11 @@ def configuration(context, identity, local=False):
         label = provider if prefix.lower() in provider.lower() else prefix+" "+provider
         fields.append(label+" "+entry["version"])
     folder = "environments" if local else "benchmarks/environments"
-    fields.append(f"[Environment]({folder}/{identity}.json)")
+    if related:
+        fields.append("Environments "+" · ".join(
+            f"[{key[:8]}]({folder}/{key}.json)" for key in (identity, *related)))
+    else:
+        fields.append(f"[Environment]({folder}/{identity}.json)")
     return " · ".join(fields)
 
 
@@ -151,25 +155,32 @@ def report_table(record, contexts, *, records=None, local=False):
     label = "Pre-suite study" if record["version"] == "pilot" else record["set"]+" "+record["version"]
     if records or is_partial(record):
         label += " · subset"
+    sources = {}
     if local:
         links = "[Manifest](manifest.json)"
         if "reuse" in record:
             links += " · Saved upstream measurements from "+record["reuse"]["date"]
     elif records:
-        links = " · ".join(f'[{item["cases"][0]["name"]}](benchmarks/history/{record_name(item)})'
-                           for item in records)
+        links = ""
+        for item in records:
+            sources.setdefault(item["cases"][0]["name"], []).append(item)
     else:
         source = record.get("source_record", record)
         links = f'[Record](benchmarks/history/{record_name(source)})'
     title = (f'**{label}** · {REFERENCES[record["reference"]]} '
              f'{commit(record["baseline"])} → Development {commit(record["candidate"])} · {record["date"]}'
-             f' · {links}')
+             + (f' · {links}' if links else ""))
     lines = []
-    for identity in study_key(record)[-1]:
+    identities = study_key(record)[-1]
+    related = ()
+    if records and record["set"] == "materials":
+        identities = sorted({r["cases"][0]["environment_id"] for r in records})
+        identities, related = identities[:1], identities[1:]
+    for identity in identities:
         context = contexts[identity]
         if local or record["reference"] != "upstream":
             lines.extend([f'**{model(context)}**', ""])
-        lines.extend([configuration(context, identity, local), ""])
+        lines.extend([configuration(context, identity, local, related), ""])
     reference = "Upstream" if record["reference"] == "upstream" else "Reference"
     candidate = "Dev."
     if "gpu" in record:
@@ -209,7 +220,16 @@ def report_table(record, contexts, *, records=None, local=False):
                 checks += ", time regression"
             if "peak_rss_kib" in case["regressions"]:
                 checks += f', RSS regression ({row["rss_percent"]:+.2f}%)'
-        columns = [row["name"], *timing, str(case["atoms"]), str(case["orbitals"]),
+        name = row["name"]
+        for item in sources.get(case["name"], []):
+            path = "benchmarks/history/"+record_name(item)
+            attempt = item["cases"][0]
+            if attempt["status"] == case["status"]:
+                name = f"[{name}]({path})"
+            else:
+                require(attempt["status"] == "invalid", "unreported measurement")
+                checks += f' · [rejected run ({attempt["reason"]})]({path})'
+        columns = [name, *timing, str(case["atoms"]), str(case["orbitals"]),
                    str(case["layout"]["ranks"]), str(case["layout"]["threads"]),
                    mesh(case["kgrid"]), mesh(case["grid"]), display(diff["energy_hartree"], ".3g"),
                    display(diff["force_ha_bohr"], ".3g"), checks]
@@ -314,14 +334,41 @@ def model_groups(records, environments):
     return groups
 
 
-def table_groups(studies, environments):
+def display_context(context):
+    """Round OS memory to the nearest MiB solely for grouping published rows."""
+    hardware = context["hardware"]
+    ram = hardware["memory_kib"]
+    if ram == UNKNOWN or hardware["gpu_count"]:
+        return context
+    return dict(context, hardware=dict(hardware, memory_kib=((ram+512)//1024)*1024))
+
+
+def check_material_placement(cases, environments):
+    """Check placement between rows after history() has verified each pair."""
+    first = None
+    for case in cases:
+        if case["status"] == "invalid":
+            continue
+        key = case["environment_id"]
+        run = dict(environment_id=key, context=display_context(environments[key]),
+                   observed=case["observed"][0])
+        if first is None:
+            first = run
+        else:
+            check_conditions(first, run)
+
+
+def table_groups(studies, environments, *, publication=False):
     """Present compatible, independently archived sweep points in one table."""
     groups = {}
     for study in studies:
         cases = study["cases"]
         if study["set"] in ("size", "kmesh", "materials") and len(cases) == 1 and "source_record" not in study:
             key = checksum({k: v for k, v in study.items() if k != "cases"})
-            groups.setdefault((key, cases[0]["environment_id"]), []).append(study)
+            identity = cases[0]["environment_id"]
+            if publication and study["set"] == "materials":
+                identity = checksum(display_context(environments[identity]))
+            groups.setdefault((key, identity), []).append(study)
         else:
             yield study, None
     for points in groups.values():
@@ -330,26 +377,35 @@ def table_groups(studies, environments):
             points.sort(key=lambda r: order[r["cases"][0]["name"]])
         else:
             points.sort(key=lambda r: (r["cases"][0]["atoms"], r["cases"][0]["kgrid"]))
-        # Keep same-day repeats separate without splitting the other cases.
-        counts = Counter(r["cases"][0]["name"] for r in points)
-        unique = []
+        # Link rejected attempts to the one eligible result, if unambiguous.
+        materials = publication and points[0]["set"] == "materials"
+        by_name = {}
         for point in points:
-            if counts[point["cases"][0]["name"]] > 1:
-                yield point, None
+            by_name.setdefault(point["cases"][0]["name"], []).append(point)
+        cases, sources = [], []
+        for attempts in by_name.values():
+            rows = [p["cases"][0] for p in attempts]
+            if materials and len(rows) > 1:
+                rows = [row for row in rows if row["status"] != "invalid"]
+            if len(rows) == 1:
+                cases.extend(rows)
+                sources.extend(attempts)
             else:
-                unique.append(point)
-        points = unique
-        if len(points) > 1:
-            cases = [r["cases"][0] for r in points]
-            view = dict(points[0], cases=cases)
+                for point in attempts:
+                    yield point, None
+        if len(sources) > 1:
+            view = dict(sources[0], cases=cases)
             try:
-                check_environments(view, environments)
+                if materials:
+                    check_material_placement(cases, environments)
+                else:
+                    check_environments(view, environments)
             except ValueError:
                 pass  # Report valid direct pairs separately if placement changed.
             else:
-                yield view, points
+                yield view, sources
                 continue
-        for point in points:
+        for point in sources:
             yield point, None
 
 
@@ -367,7 +423,7 @@ def plot_label(row):
 def plotted_tables(studies, environments):
     """Keep same-day comparisons of a binary pair together on each machine."""
     groups = {}
-    for record, records in table_groups(studies, environments):
+    for record, records in table_groups(studies, environments, publication=True):
         key = (record["baseline"], record["candidate"], record["baseline_sha256"],
                record["candidate_sha256"], record["date"], study_key(record)[-1])
         groups.setdefault(key, []).append((record, records))
@@ -376,7 +432,10 @@ def plotted_tables(studies, environments):
         for report, _ in tables:
             for row in observations(report):
                 if row["ratio"] is not None:
-                    series.setdefault(row["case"]["environment_id"], []).append((row, plot_label(row)))
+                    identity = row["case"]["environment_id"]
+                    if report["set"] == "materials":
+                        identity = report["cases"][0]["environment_id"]
+                    series.setdefault(identity, []).append((row, plot_label(row)))
         for index, table in enumerate(tables):
             yield table, (series if not index else {})
 

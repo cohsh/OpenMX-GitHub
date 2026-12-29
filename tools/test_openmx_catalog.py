@@ -125,6 +125,24 @@ class DiamondCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "observed.cpu_masks"):
             check_environments(series, contexts)
 
+        # A few KiB of OS memory variation need not repeat a published table.
+        for key, kib in (("first", 1048576), ("second", 1048584)):
+            contexts[key] = dict(contexts[key], hardware=dict(gpu_count=0, memory_kib=kib))
+        def materials(*rows):
+            records = [dict(series, set="materials", version="v3", cases=[case]) for case in rows]
+            return list(table_groups(records, contexts, publication=True))
+
+        salt = dict(first, name="nacl")
+        copper = dict(first, name="cu", environment_id="second")
+        failure = dict(row, name="cu")
+        [(view, sources)] = materials(salt, failure, copper)
+        self.assertEqual(view["cases"], [copper, salt])
+        self.assertEqual(len(sources), 3)
+        self.assertEqual(len(materials(salt, dict(other, name="cu", environment_id="second"))), 2)
+        self.assertEqual(len(materials(copper, dict(copper, environment_id="first"))), 2)
+        contexts["second"]["hardware"]["memory_kib"] *= 2
+        self.assertEqual(len(materials(salt, copper)), 2)
+
     def test_case_subsets_keep_their_own_history(self):
         from openmx_report import latest, system_label
         plan, _ = catalog.plan("v2", "size")

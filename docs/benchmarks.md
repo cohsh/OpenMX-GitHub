@@ -522,8 +522,16 @@ time of half the upstream time. Cases without a valid ratio remain in
 the table and have no plotted point.
 
 Selection is independent for each workload, layout and environment.
-Ties on the latest date are shown together because the archive has no
-time of day. Unmeasured processors are omitted. If no current
+For the materials set, tables and plots group otherwise identical CPU
+environments when their reported memory rounds to the same MiB. Each
+pair retains its exact environment ID. No times or memory measurements
+are pooled. In a grouped table, follow the system name to the measurement
+record and the environment links to the full metadata.
+
+The archive records dates without times. When a material has one valid
+comparison and rejected attempts in the same daily group, the Checks
+column links to those attempts. Multiple valid measurements stay visible,
+as do failures without a valid comparison. Unmeasured processors are omitted. If no current
 standard study exists, the page says so. The [measurement history](../benchmarks/history/README.md)
 retains earlier revisions, diagnostics and supplementary comparisons.
 An invalid case has no timing ratio.
