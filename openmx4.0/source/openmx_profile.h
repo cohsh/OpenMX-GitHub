@@ -23,6 +23,30 @@ enum ProfilePoint {
   X(VNA_CENTER, "VNA_Center") \
   X(BARRIER, "Barrier")
 
+#define OPENMX_GRID_KERNELS(X) \
+  X(HAMILTONIAN_ENTRY, "Hamiltonian_Entry") \
+  X(HAMILTONIAN_SETUP, "Hamiltonian_Setup") \
+  X(HAMILTONIAN_POTENTIAL, "Hamiltonian_Potential") \
+  X(HAMILTONIAN_INTEGRATE, "Hamiltonian_Integrate") \
+  X(HAMILTONIAN_EXIT, "Hamiltonian_Exit") \
+  X(POTENTIAL_XC, "Potential_XC") \
+  X(POTENTIAL_MAP, "Potential_Map") \
+  X(POTENTIAL_FIELDS, "Potential_Fields") \
+  X(POTENTIAL_COMBINE, "Potential_Combine") \
+  X(POTENTIAL_TRANSFER, "Potential_Transfer") \
+  X(XC_WORKSPACE, "XC_Workspace") \
+  X(XC_GRADIENT, "XC_Gradient") \
+  X(XC_FUNCTIONAL, "XC_Functional") \
+  X(XC_DIVERGENCE, "XC_Divergence") \
+  X(XC_RELEASE, "XC_Release") \
+  X(MIX_WEIGHTS, "Mix_Weights") \
+  X(MIX_RESIDUAL, "Mix_Residual") \
+  X(MIX_PULAY, "Mix_Pulay") \
+  X(MIX_UPDATE, "Mix_Update") \
+  X(MIX_ADVANCE, "Mix_Advance") \
+  X(MIX_INVERSE, "Mix_Inverse") \
+  X(MIX_OUTPUT, "Mix_Output")
+
 enum ProfileKernel {
   PROFILE_ASSEMBLE, PROFILE_OVERLAP, PROFILE_HAMILTONIAN, PROFILE_TRANSFORM,
   PROFILE_BACK_TRANSFORM, PROFILE_PACK, PROFILE_DISTRIBUTE, PROFILE_EXCHANGE,
@@ -30,7 +54,11 @@ enum ProfileKernel {
 #define FORCE_INDEX(key, label) PROFILE_FORCE_##key,
   OPENMX_FORCE_KERNELS(FORCE_INDEX)
 #undef FORCE_INDEX
-  PROFILE_BAND_DENSITY, PROFILE_KERNELS
+  PROFILE_BAND_DENSITY,
+#define GRID_INDEX(key, label) PROFILE_##key,
+  OPENMX_GRID_KERNELS(GRID_INDEX)
+#undef GRID_INDEX
+  PROFILE_KERNELS
 };
 
 void OpenMX_ResetTimes(int allow_profile);
@@ -39,6 +67,7 @@ void OpenMX_ProfileCache(size_t bytes);
 double OpenMX_StartTimer(int verbose);
 void OpenMX_RecordDuration(enum ProfileKernel kernel, double elapsed);
 double OpenMX_StopTimer(enum ProfileKernel kernel, double start, int verbose);
+void OpenMX_ProfileBarrier(enum ProfileKernel kernel);
 void OpenMX_RecordDFT(int md, double elapsed, const double times[OPENMX_TIME_COUNT]);
 
 #endif

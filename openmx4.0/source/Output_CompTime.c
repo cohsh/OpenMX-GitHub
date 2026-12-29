@@ -120,6 +120,13 @@ double OpenMX_StopTimer(enum ProfileKernel kernel, double start, int verbose)
   return elapsed;
 }
 
+void OpenMX_ProfileBarrier(enum ProfileKernel kernel)
+{
+  double start = OpenMX_StartTimer(0);
+  MPI_Barrier(mpi_comm_level1);
+  OpenMX_StopTimer(kernel, start, 0);
+}
+
 static void write_profile(FILE *fp, const double *all, int ranks)
 {
   static const char *const kernels[PROFILE_KERNELS] = {
@@ -130,6 +137,9 @@ static void write_profile(FILE *fp, const double *all, int ranks)
     OPENMX_FORCE_KERNELS(FORCE_NAME)
 #undef FORCE_NAME
     "Band_DensityMatrix",
+#define GRID_NAME(key, label) label,
+    OPENMX_GRID_KERNELS(GRID_NAME)
+#undef GRID_NAME
   };
   static const char *const points[PROFILE_POINTS] = {
     "Start", "Input", "Init", "Truncation", "DFT", "Output", "ForceStart", "ForceEnd"

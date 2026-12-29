@@ -22,6 +22,7 @@
 #include "cpu_dispatch.h"
 #include "grid_orbitals.h"
 #include "grid_device.h"
+#include "openmx_profile.h"
 
 /* Spin, local atom, neighbor, row and column. */
 typedef double *****SpinBlocks;
@@ -153,10 +154,10 @@ static void initialize_hamiltonian(int iteration, SpinBlocks kinetic,
   }
 }
 
-static double synchronized_time(void)
+static double synchronized_time(enum ProfileKernel barrier)
 {
   double now;
-  MPI_Barrier(mpi_comm_level1);
+  OpenMX_ProfileBarrier(barrier);
   dtime(&now);
   return now;
 }
@@ -182,13 +183,14 @@ double Set_Hamiltonian(char *mode,
   int myid;
 
   MPI_Comm_rank(mpi_comm_level1,&myid);
-  const double start = synchronized_time();
+  const double start = synchronized_time(PROFILE_HAMILTONIAN_ENTRY);
 
   if (MYID_MPI_COMM_WORLD==Host_ID && myid==Host_ID
       && strcasecmp(mode,"stdout")==0 && 0<level_stdout ){
     printf("<Set_Hamiltonian>  Hamiltonian matrix for VNA+dVH+Vxc...\n");fflush(stdout);
   }
 
+  double timer = OpenMX_StartTimer(0);
   initialize_hamiltonian(SCF_iter, H0, HNL, H);
 
   if (Cnt_kind==1) {
@@ -200,6 +202,8 @@ double Set_Hamiltonian(char *mode,
    calculation of Vpot;
   *****************************************************/
 
+  OpenMX_StopTimer(PROFILE_HAMILTONIAN_SETUP, timer, 0);
+  timer = OpenMX_StartTimer(0);
   const int XC_P_switch = 1;
   Set_Vpot(MD_iter,SCF_iter,SCF_iter0,TRAN_Poisson_flag2,XC_P_switch);
 
@@ -207,8 +211,11 @@ double Set_Hamiltonian(char *mode,
    calculation of matrix elements for dVH + Vxc (+ VNA)
   *****************************************************/
 
+  OpenMX_StopTimer(PROFILE_HAMILTONIAN_POTENTIAL, timer, 0);
+  timer = OpenMX_StartTimer(0);
   integrate_potential(myid, Cnt_kind ? Spe_Total_CNO : Spe_Total_NO,
                       Cnt_kind ? CntH : H);
 
-  return synchronized_time() - start;
+  OpenMX_StopTimer(PROFILE_HAMILTONIAN_INTEGRATE, timer, 0);
+  return synchronized_time(PROFILE_HAMILTONIAN_EXIT) - start;
 }

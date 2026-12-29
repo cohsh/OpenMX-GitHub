@@ -238,7 +238,8 @@ band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_sol
 openmx.o openmx_api.o openmx_run.o neb_run.o Runtest.o Maketest.o init.o Force_test.o Stress_test.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h
 openmx_api.o: openmx_api.h
-openmx_run.o DFT.o Output_CompTime.o neb_run.o OutData.o band_solver.o Force.o force_projector.o: openmx_profile.h
+openmx_run.o DFT.o Output_CompTime.o neb_run.o OutData.o band_solver.o Force.o force_projector.o \
+    Set_Hamiltonian.o Set_Vpot.o Set_XC_Grid.o mixing_grid.o: openmx_profile.h
 openmx_run.o: tran_prototypes.h tran_variables.h
 DFT.o: Inputtools.h flpq_dm.h lapack_prototypes.h mixing_grid.h
 mixing_grid.o: mixing_grid.h mixing_weight.h tran_variables.h tran_prototypes.h

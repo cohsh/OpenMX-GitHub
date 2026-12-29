@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "openmx_common.h"
+#include "openmx_profile.h"
 #include "mixing_grid.h"
 #include <string.h>
 #include "mixing_weight.h"
@@ -52,13 +53,16 @@ static void advance_component(double ***values, double **residual)
 
 static void advance_grid(Grid_History grid)
 {
+  double start = OpenMX_StartTimer(0);
   advance_component(grid.re, grid.res_re);
   advance_component(grid.im, grid.res_im);
+  OpenMX_StopTimer(PROFILE_MIX_ADVANCE, start, 0);
 }
 
 /* Kerker uses the local norm. DIIS obtains it from the Gram matrix. */
 static double grid_residual(Grid_History grid, const double *weights, int slot, int sum_norm)
 {
+  double start = OpenMX_StartTimer(0);
   const size_t offset = (size_t)slot*My_NumGridB_CB;
   double sum = 0.0;
   for (int s=0; s<Mixing_Grid_Channels(); s++){
@@ -74,6 +78,7 @@ static double grid_residual(Grid_History grid, const double *weights, int slot, 
       }
     }
   }
+  OpenMX_StopTimer(PROFILE_MIX_RESIDUAL, start, 0);
   return sum;
 }
 
@@ -106,6 +111,7 @@ static const double potential_limit = 300000.0;
 /* Between Pulay steps, use the squared Kerker weight and no step limit. */
 static void linear_grid(Grid_History grid, const double *weights, double mix, int between)
 {
+  double start = OpenMX_StartTimer(0);
   const double limit = between ? 0.0 : (grid.field==GRID_POTENTIAL ? potential_limit : 1000000.0);
   for (int s=0; s<Mixing_Grid_Channels(); s++){
     for (int k=0; k<My_NumGridB_CB; k++){
@@ -116,6 +122,7 @@ static void linear_grid(Grid_History grid, const double *weights, double mix, in
       set_grid_point(grid, s, k, r, i, limit);
     }
   }
+  OpenMX_StopTimer(PROFILE_MIX_UPDATE, start, 0);
 }
 
 static void Grid_Kerker(Grid_History grid, const double *weights, int change, double mix)
@@ -150,6 +157,7 @@ static double residual_factor(double norm)
    and apply the residual correction only after completing both sums. */
 static void combine_grid(Grid_History grid, const double *weights, int m, const double *coeff)
 {
+  double start = OpenMX_StartTimer(0);
   const int spins = Mixing_Grid_Channels();
   const int squared = grid.field==GRID_TRANSPORT || NormRD[0]>1.0;
   const double factor = residual_factor(NormRD[0]);
@@ -172,53 +180,34 @@ static void combine_grid(Grid_History grid, const double *weights, int m, const 
       set_grid_point(grid, s, k, r+factor*dr*w, i+factor*di*w, limit);
     }
   }
+  OpenMX_StopTimer(PROFILE_MIX_UPDATE, start, 0);
 }
 
-static void Grid_DIIS(Grid_History grid, const double *weights, int iteration, double *times)
+static void Grid_DIIS(Grid_History grid, const double *weights, int iteration)
 {
   int m;
-  double start, end;
-  if (times){
-    dtime(&start);
-    times[0] = start-times[0];
-  }
   if (iteration==1 || iteration==2){
     if (iteration==2) grid_residual(grid, weights, 2, 0);
-    if (times){
-      dtime(&end);
-      times[1] = end-start;
-    }
     return;
   }
 
   grid_residual(grid, weights, 1, 0);
-  if (times){
-    dtime(&end);
-    times[2] = end-start;
-    start = end;
-  }
+  double start = OpenMX_StartTimer(0);
   double *coeff = grid_buffer(Num_Mixing_pDM);
   double norm = Grid_Pulay(iteration, &m, grid.res_re, grid.res_im, coeff);
   store_grid_norm(grid.field, 1, norm);
-  if (times){
-    dtime(&end);
-    times[3] = end-start;
-    start = end;
-  }
+  OpenMX_StopTimer(PROFILE_MIX_PULAY, start, 0);
 
   if (iteration%EveryPulay_SCF==0) combine_grid(grid, weights, m, coeff);
   else linear_grid(grid, weights, Update_Mixing_Weight(Max_Mixing_weight, MIX_RESIDUAL), 1);
   free(coeff);
   advance_grid(grid);
-  if (times){
-    dtime(&end);
-    times[4] = end-start;
-  }
 }
 
 /* The 3D inverse uses full-size field storage and restores its CB input. */
 void Grid_Inverse3D(Grid_History grid, double **output, double scale)
 {
+  double start = OpenMX_StartTimer(0);
   for (int s=0; s<Mixing_Grid_Channels(); s++){
     int last = s==2 ? 3 : s;
     Get_Value_inReal(s==2, output[s], output[last], grid.re[0][s], grid.im[0][s]);
@@ -227,12 +216,14 @@ void Grid_Inverse3D(Grid_History grid, double **output, double scale)
       if (s==2) output[last][b] *= scale;
     }
   }
+  OpenMX_StopTimer(PROFILE_MIX_INVERSE, start, 0);
 }
 
 void Grid_Density_Output(Grid_History grid, double *re, double *im,
                          const double *atom_re, const double *atom_im, double scale)
 {
   if (grid.field==GRID_TRANSPORT){
+    double start = OpenMX_StartTimer(0);
     /* Noncollinear NEGF transformation by Y. Xiao. Unlike the 3D inverse,
        this transform overwrites its input, so use the Poisson buffers. */
     for (int s=0; s<Mixing_Grid_Channels(); s++){
@@ -242,9 +233,11 @@ void Grid_Density_Output(Grid_History grid, double *re, double *im,
       }
       Get_Value_inReal2D(s==2, Density_Grid_B[s], s==2 ? Density_Grid_B[3] : NULL, re, im);
     }
+    OpenMX_StopTimer(PROFILE_MIX_INVERSE, start, 0);
   }
   else Grid_Inverse3D(grid, Density_Grid_B, scale);
 
+  double start = OpenMX_StartTimer(0);
   Density_Grid_Copy_B2D(Density_Grid_B);
   if (grid.field!=GRID_TRANSPORT){
     for (int k=0; k<My_NumGridB_CB; k++){
@@ -252,12 +245,14 @@ void Grid_Density_Output(Grid_History grid, double *re, double *im,
       im[k] = Grid_Total_Density(grid.im[0], k)-atom_im[k];
     }
   }
+  OpenMX_StopTimer(PROFILE_MIX_OUTPUT, start, 0);
 }
 
-static void Grid_Report_Times(const double *times)
+static void timed_kerker_weights(Grid_History grid, double *weights, int pulay, int enabled)
 {
-  for (int i=0; i<5; i++)
-    printf("time%d=%.9g%c", i+1, times[i], i==4 ? '\n' : ' ');
+  double start = OpenMX_StartTimer(0);
+  Grid_Kerker_Weights(grid, weights, pulay, enabled);
+  OpenMX_StopTimer(PROFILE_MIX_WEIGHTS, start, 0);
 }
 
 /* Select the initial Kerker step or the shared DIIS update for both
@@ -267,23 +262,19 @@ double Mix_Grid(Grid_History grid, int iteration, int change, double mix)
   static int firsttime = 1;
   const int pulay = iteration>0;
   double *weights = grid_buffer(My_NumGridB_CB);
-  double times[5] = {0};
-  const int measure = 0;
   if (firsttime) PrintMemory("Mix_Grid: weights", sizeof(*weights)*My_NumGridB_CB, NULL);
   firsttime = 0;
 
   if (pulay){
-    if (measure) dtime(times);
-    Grid_Kerker_Weights(grid, weights, 1, 1);
-    Grid_DIIS(grid, weights, iteration, measure ? times : NULL);
-    if (measure) Grid_Report_Times(times);
+    timed_kerker_weights(grid, weights, 1, 1);
+    Grid_DIIS(grid, weights, iteration);
   }
   if (iteration<=2){
     if (pulay){
       change = 0;
       mix = iteration==1 ? 1.0 : Mixing_weight;
     }
-    Grid_Kerker_Weights(grid, weights, 0, change);
+    timed_kerker_weights(grid, weights, 0, change);
     Grid_Kerker(grid, weights, change, mix);
   }
   free(weights);

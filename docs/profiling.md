@@ -176,10 +176,21 @@ call counts and rank-local values. Several scopes overlap.
   Compare time per SCF iteration at fixed grid size and basis. Changing
   the thread count or point grouping can change the order of partial
   sums. Check forces and site moments as well as total energy.
-- `Set_Hamiltonian` includes potential construction, grid integration
-  and synchronization. A change in this stage alone cannot establish
-  the speedup of the integration loop. Check load balance across ranks
-  and compare the same spin treatment and orbital contraction settings.
+- For `Set_Hamiltonian`, compare `Hamiltonian_Setup`, `Hamiltonian_Potential`,
+  `Hamiltonian_Integrate` and `Hamiltonian_Exit` on the same rank.
+  `Hamiltonian_Entry` measures the barrier before the stage clock starts.
+  The exit barrier includes waiting for other ranks. Integration includes
+  transfers when the orbital grid runs on a device.
+- Within the potential, `Potential_XC`, `Potential_Map`, `Potential_Fields`,
+  `Potential_Combine` and `Potential_Transfer` separate XC evaluation, the
+  D-to-B copy, neutral-atom and external fields, summation and the B-to-C
+  transfer. The `XC_` counters include calls from energy, stress and output
+  routines. Compare their call counts before interpreting the totals.
+- In reciprocal-space mixing, `Mix_Pulay` includes the residual Gram
+  matrix, collective reduction and coefficient solve. `Mix_Advance` tracks
+  history movement. Inspect `Mix_Weights`, `Mix_Residual`, `Mix_Update`,
+  `Mix_Inverse` and `Mix_Output` for the remaining grid work. Potential
+  mixing also uses these counters inside Hamiltonian construction.
 - `Band_Pack` times local packing and unpacking. `Band_Redistribute`
   includes packing, exchange and reconstruction on a distributed grid.
   `Band_Exchange` is nested in redistribution. Its calls cover a count

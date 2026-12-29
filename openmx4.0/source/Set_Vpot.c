@@ -21,6 +21,7 @@
 #include "mixing_grid.h"
 #include "grid_potential.h"
 #include "fft_grid.h"
+#include "openmx_profile.h"
 
 
 static void Make_VNA_Grid();
@@ -53,6 +54,7 @@ void Set_Vpot(int MD_iter,
                        Vxc on grid
   ****************************************************/
 
+  double timer = OpenMX_StartTimer(0);
   Set_XC_Grid(SCF_iter,XC_P_switch,XC_switch,
 	      Density_Grid_D[0],Density_Grid_D[1],
 	      Density_Grid_D[2],Density_Grid_D[3],
@@ -60,6 +62,8 @@ void Set_Vpot(int MD_iter,
 	      Vxc_Grid_D[2], Vxc_Grid_D[3],
 	      NULL,NULL);
 
+  OpenMX_StopTimer(PROFILE_POTENTIAL_XC, timer, 0);
+  timer = OpenMX_StartTimer(0);
   /* copy Vxc_Grid_D to Vxc_Grid_B */
 
   Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
@@ -81,10 +85,8 @@ void Set_Vpot(int MD_iter,
     }
   }
 
-  /****************************************************
-          The neutral atom potential on grids
-  ****************************************************/
-
+  OpenMX_StopTimer(PROFILE_POTENTIAL_MAP, timer, 0);
+  timer = OpenMX_StartTimer(0);
   if (SCF_iter<=2 && ProExpn_VNA==0) Make_VNA_Grid();
 
   /****************************************************
@@ -141,6 +143,8 @@ void Set_Vpot(int MD_iter,
                          Sum
   ****************************************************/
 
+  OpenMX_StopTimer(PROFILE_POTENTIAL_FIELDS, timer, 0);
+  timer = OpenMX_StartTimer(0);
   for (spin=0; spin<=SpinP_switch; spin++){
     for (int point=0; point<My_NumGridB_AB; point++){
       Vpot_Grid_B[spin][point] = grid_potential(spin, point, dVHart_Grid_B,
@@ -148,6 +152,7 @@ void Set_Vpot(int MD_iter,
     }
   }
 
+  OpenMX_StopTimer(PROFILE_POTENTIAL_COMBINE, timer, 0);
   if (Mixing_switch==7){
     for (spin=0; spin<Mixing_Grid_Channels(); spin++)
       FFT_Density(6+spin,ReVKSk[0][spin],ImVKSk[0][spin]);
@@ -158,7 +163,9 @@ void Set_Vpot(int MD_iter,
              MPI: from the partitions B to C
   ******************************************************/
 
+  timer = OpenMX_StartTimer(0);
   Data_Grid_Copy_B2C_2( Vpot_Grid_B, Vpot_Grid );
+  OpenMX_StopTimer(PROFILE_POTENTIAL_TRANSFER, timer, 0);
 
 }
 

@@ -25,14 +25,6 @@
 
 #define measure_time 0
 
-/* These waits are inside the Force interval, unlike its entry barrier. */
-static void force_barrier(void)
-{
-  double start = OpenMX_StartTimer(0);
-  MPI_Barrier(mpi_comm_level1);
-  OpenMX_StopTimer(PROFILE_FORCE_BARRIER, start, 0);
-}
-
 
 static void dHCH_SO(double *sumx0r, double *sumx0i, double *sumy0r, double *sumy0i, double *sumz0r, double *sumz0i,
 		    double *sumx1r, double *sumx1i, double *sumy1r, double *sumy1i, double *sumz1r, double *sumz1i,
@@ -280,11 +272,11 @@ double Force_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
    OLP
   ****************************************************/
 
-  force_barrier();
+  OpenMX_ProfileBarrier(PROFILE_FORCE_BARRIER);
   
   Prepare_Force_Overlap(H0, OLP);
 
-  force_barrier();
+  OpenMX_ProfileBarrier(PROFILE_FORCE_BARRIER);
 
   /****************************************************
                       #2 of force
@@ -799,7 +791,7 @@ double Force_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
 
   /* for time */
 
-  force_barrier();
+  OpenMX_ProfileBarrier(PROFILE_FORCE_BARRIER);
   dtime(&TEtime);
   OpenMX_ProfileMemory(PROFILE_FORCE_END);
   time0 = TEtime - TStime;
