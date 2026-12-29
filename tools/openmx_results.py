@@ -297,6 +297,12 @@ def check_state(row, state):
     spin = row.get("spin_moment_muB")
     require(spin is not None and state["spin_min"] <= spin <= state["spin_max"],
             "outside the target spin branch")
+    if "opposite_sites" in state:
+        first, second, minimum = state["opposite_sites"]
+        moments = row.get("atomic_moments_muB") or []
+        require(1 <= first <= len(moments) and 1 <= second <= len(moments)
+                and moments[first-1][2] >= minimum and moments[second-1][2] <= -minimum,
+                "outside the target antiferromagnetic branch")
     if state.get("geometry"):
         require(row.get("geometry_converged") and row["forces_ha_bohr"],
                 "geometry optimization did not converge")

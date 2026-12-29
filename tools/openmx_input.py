@@ -109,7 +109,7 @@ def read_header(root, folder, stem, keys):
     return fields
 
 
-def check_database(data, labels, soc, warnings):
+def check_database(data, labels, soc, warnings, *, require_soc=False):
     root = Path(data).resolve()
     for label, info in labels.items():
         pao = read_header(root, "PAO", info["pao"], {"atomspecies", "pao.lmax", "pao.mul"})
@@ -129,6 +129,7 @@ def check_database(data, labels, soc, warnings):
         if "valence.electron" in vps:
             info["valence_electron"] = real(vps["valence.electron"], "valence.electron")
     if soc and not any(info["j_dependent"] for info in labels.values()):
+        require(not require_soc, "missing spin-orbit potential")
         warnings.append("No j-dependent VPS was found. OpenMX 4.0 can disable spin-orbit coupling.")
 
 
@@ -199,7 +200,7 @@ class OpenMXInput:
             text = text.rstrip("\r\n") + "\n" + "\n".join(extra) + "\n"
         return OpenMXInput(text)
 
-    def check(self, data=None):
+    def check(self, data=None, *, require_soc=False):
         warnings = []
         solver = self.value("scf.EigenvalueSolver").lower()
         require(solver in {"cluster", "band", "dc", "dc-lno", "cluster-lno", "krylov", "egac"},
@@ -262,7 +263,7 @@ class OpenMXInput:
                 "check Species.Number and Definition.of.Atomic.Species")
 
         if data is not None:
-            check_database(data, labels, soc, warnings)
+            check_database(data, labels, soc, warnings, require_soc=require_soc)
 
         atoms = self.blocks.get(ATOMS, [])
         require(atoms and len(atoms) == integer(self.value("Atoms.Number"), "Atoms.Number"),

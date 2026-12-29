@@ -171,6 +171,15 @@ class ResultTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_state(optimized, dict(state, geometry=0.01))
 
+    def test_opposite_site_moments(self):
+        row = dict(read_run(self.folder), species=["Ni"]*2, moment_species=["Ni"]*2, spin_moment_muB=0)
+        state = dict(species=row["species"], spin_min=-0.05, spin_max=0.05, opposite_sites=[1, 2, 0.5])
+        row["atomic_moments_muB"] = [[0, 0, 1], [0, 0, -1]]
+        check_state(row, state)
+        row["atomic_moments_muB"] = [[0, 0, 0]]*2
+        with self.assertRaisesRegex(ValueError, "antiferromagnetic"):
+            check_state(row, state)
+
     def test_site_spin_and_geometry(self):
         key = "Populations evaluated by CWF"
         table = "Up Down Sum Diff theta phi\n1 C 3 2 5 1 90 0\n\n"
