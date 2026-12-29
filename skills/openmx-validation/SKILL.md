@@ -11,8 +11,10 @@ the [comparison checklist](../../CONTRIBUTING.md). The
 this unofficial fork. For an official release, use its bundled examples
 and available test modes. Record which checks the release supports.
 
-For local DC-LNO changes, use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check)
-to verify device use, then hide the device to check CPU recovery.
+For DC-LNO or orbital grids, use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
+Verify device use at each geometry, then hide the device to check CPU recovery.
+For grid changes, use the diamond stress case and a methane relaxation
+to check derivatives and cache invalidation across steps.
 
 For an example of isolating a grid correction from a mixing change,
 consult the [CPU comparison](../../docs/cpu-comparison.md). Use its

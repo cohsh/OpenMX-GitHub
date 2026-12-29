@@ -14,7 +14,7 @@ The same framework treats isolated molecules and clusters, solids, surfaces, int
 
 This is an unofficial development fork based on the OpenMX CPU version with [patch 4.0.1](https://www.openmx-square.org/bugfixed/26May08/README.txt) applied. The program still displays `4.0` at startup.
 
-This fork also supports an [optional CUDA check for local DC-LNO solves](docs/benchmarks.md#optional-cuda-check).
+This fork supports [optional CUDA acceleration](docs/benchmarks.md#optional-cuda-check) for local DC-LNO solves and selected real-space grid operations.
 
 ## CPU development and reproducibility
 

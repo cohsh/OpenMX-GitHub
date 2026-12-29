@@ -64,7 +64,8 @@ repository root with one GPU visible to the process. On Arm, add
 `-Dnosse` to `CC` for the portable Krylov implementation.
 
 ```sh
-make -C openmx4.0/source openmx test-lno FC="$FC" \
+make -C openmx4.0/source openmx test-lno FC="$FC" CUDA_GRID=1 \
+  NVCC="$CUDA_HOME/bin/nvcc" NVCCFLAGS="-O3 -arch=native -Xcompiler=-fPIC" \
   CC="$CC -DOPENMX_USE_CUDA -I$CUDA_HOME/include" \
   LIB="-L$CUDA_HOME/lib64 -lcusolver -lcudart $LIB"
 exe=openmx4.0/source/openmx
@@ -77,16 +78,32 @@ A runtime failure disables CUDA for the remaining local solves in that
 calculation. Check the per-rank counts of accepted CUDA and LAPACK solves
 and spectral reductions. An absent summary provides no evidence of GPU use.
 
+The two device paths are independent. Omit `CUDA_GRID=1` for a solver-only
+build. For grid operations alone, omit `-DOPENMX_USE_CUDA` and `-lcusolver`.
+Set the target architecture explicitly when compiling without access to
+the target GPU.
+
+`OPENMX_GRID_BACKEND=cuda` requests Hamiltonian quadrature and density
+contraction on one MPI rank with a single visible GPU. The grid path
+supports unpolarized, uncontracted orbitals stored in single precision
+with CDDF disabled. It reuses orbitals and directed overlaps within a
+geometry and accumulates in double precision. Partial sums can change
+roundoff and the SCF trajectory. An unsupported configuration or a failed
+device operation switches the grid calculation to the CPU for that geometry.
+Check each `<Grid>` line for positive `cuda_h` and `cuda_d` counts and
+`fallback=0`. The two counts can differ because OpenMX also computes a
+final density.
+
 For a numerical check on the fixed silicon input, use the same executable
 and database twice in new directories. The direct measurement command
-requires one rank and rejects any fallback when `--lno-cuda` is set.
+requires one rank. It rejects fallback for every requested backend.
 
 ```sh
 input=openmx4.0/work/Si8-LNO.dat
 data=openmx4.0/DFT_DATA19
-unset OPENMX_LNO_BACKEND
+unset OPENMX_LNO_BACKEND OPENMX_GRID_BACKEND
 python3 tools/openmx_performance.py measure cpu --exe "$exe" --input "$input" --data "$data" --threads 8
-python3 tools/openmx_performance.py measure gpu --exe "$exe" --input "$input" --data "$data" --threads 8 --lno-cuda
+python3 tools/openmx_performance.py measure gpu --exe "$exe" --input "$input" --data "$data" --threads 8 --lno-cuda --grid-cuda
 ```
 
 Check the input and database against [v1](../benchmarks/v1.json). Compare
@@ -116,7 +133,13 @@ raise SystemExit(comparison["status"] != "passed")
 PYTHON
 ```
 
-Peak RSS measures host memory. The two runs exercise different
+To isolate the grid contribution, keep `--lno-cuda` on both sides and
+toggle only `--grid-cuda`. Use the same executable and check every pair.
+Keep each side's backend selection fixed across repetitions. For scaling
+it must also match between sides. A historical GPU record without a
+backend selection can still serve as a numerical reference.
+
+Peak RSS measures host memory. The CPU and GPU runs exercise different
 devices and cannot establish a source speedup over upstream. Keep them
 separate from the fixed CPU comparisons.
 

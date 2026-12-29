@@ -1,6 +1,6 @@
 ---
 name: openmx-build
-description: Build the OpenMX executable or C API, check MPI and numerical libraries, and configure optional CUDA for DC-LNO.
+description: Build the OpenMX executable or C API, check MPI and numerical libraries, and configure optional CUDA for DC-LNO or real-space grids.
 ---
 
 # Build OpenMX
@@ -11,7 +11,7 @@ for the supported tree layout, checksums, restore procedure and example
 flags. An official archive may already contain the database and binaries.
 Use its own makefile and patch instructions.
 
-For this fork’s local DC-LNO solver, follow the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
+For local DC-LNO solves or orbital grids, follow the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
 A CPU build needs no CUDA libraries.
 
 ## Diagnose the selected environment
