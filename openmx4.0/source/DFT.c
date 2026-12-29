@@ -4066,6 +4066,7 @@ void Allocate_Free_GridData(int todo_flag)
 {
   static int firsttime=1;
   int i,m,spin;
+  Clear_Grid_Pulay();
   const int mix_density = Mixing_switch==3 || Mixing_switch==4;
   const int spinmax = Mixing_Grid_Channels();
 

@@ -283,6 +283,7 @@ double Mix_Grid(Grid_History grid, int iteration, int change, double mix)
     Grid_DIIS(grid, weights, iteration);
   }
   if (iteration<=2){
+    Clear_Grid_Pulay();
     if (pulay){
       change = 0;
       mix = iteration==1 ? 1.0 : Mixing_weight;

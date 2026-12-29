@@ -12,6 +12,7 @@ typedef struct {
 } Grid_History;
 
 Grid_History Density_History(double ***re, double ***im, double **res_re, double **res_im);
+void Clear_Grid_Pulay(void);
 double Grid_Pulay(int iteration, int *count, double **real_part, double **imag_part, double *coeff);
 double Grid_Total_Density(double **re, int k);
 void Grid_Kerker_Weights(Grid_History grid, double *weights, int pulay, int enabled);

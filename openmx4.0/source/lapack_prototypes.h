@@ -97,6 +97,9 @@ void zheevx_(char *JOBZ, char *RANGE, char *UPLO, INTEGER *N, dcomplex *A, INTEG
                         INTEGER *IWORK, INTEGER *IFAIL, INTEGER *INFO);
 
 
+void F77_NAME(dgemv,DGEMV)(char *trans, INTEGER *m, INTEGER *n, double *alpha,
+                           double *a, INTEGER *lda, double *x, INTEGER *incx,
+                           double *beta, double *y, INTEGER *incy);
 void F77_NAME(dsyrk,DSYRK)(char *uplo, char *trans, INTEGER *n, INTEGER *k,
                            double *alpha, double *a, INTEGER *lda, double *beta,
                            double *c, INTEGER *ldc);
