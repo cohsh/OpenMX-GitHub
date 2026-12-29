@@ -169,6 +169,13 @@ typedef struct {
   int *rank, *offset, *count, **index;
 } FFT_Map;
 
+/* A local copy needs no communication buffer. Keep the original offsets
+   for remote peers, dropping any trailing local segment. */
+static int buffered_peers(FFT_Map map, int rank)
+{
+  return map.peers - (map.peers>0 && map.rank[map.peers-1]==rank);
+}
+
 static void transpose_grid(FFT_Map send, FFT_Map recv, int myid,
                            const double *src_re, const double *src_im,
                            double *dst_re, double *dst_im)
@@ -180,11 +187,12 @@ static void transpose_grid(FFT_Map send, FFT_Map recv, int myid,
     dtime(&start);
   }
 
-  size_t ns = send.offset[send.peers], nr = recv.offset[recv.peers];
-  double *out = malloc(2*ns*sizeof(*out));
-  double *in = malloc(2*nr*sizeof(*in));
-  int capacity = send.peers + recv.peers;
-  MPI_Request *requests = malloc(sizeof(*requests)*capacity);
+  const int sends = buffered_peers(send,myid), receives = buffered_peers(recv,myid);
+  size_t ns = send.offset[sends], nr = recv.offset[receives];
+  double *out = ns ? malloc(2*ns*sizeof(*out)) : NULL;
+  double *in = nr ? malloc(2*nr*sizeof(*in)) : NULL;
+  int capacity = sends + receives;
+  MPI_Request *requests = capacity ? malloc(sizeof(*requests)*capacity) : NULL;
   if ((ns && !out) || (nr && !in) || (capacity && !requests)){
     fprintf(stderr, "Cannot allocate FFT transpose buffers.\n");
     MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
@@ -239,8 +247,8 @@ static void transpose_grid(FFT_Map send, FFT_Map recv, int myid,
 
 /* The inverse traverses the same two communication maps in reverse.
    Both arrays must accommodate the intermediate CA partition. */
-static void transform_grid(int direction, double *src_re, double *src_im,
-                           double *dst_re, double *dst_im)
+static void transform_grid(int direction, const double *src_re, const double *src_im,
+                           double *work_re, double *work_im, double *dst_re, double *dst_im)
 {
   static int firsttime = 1;
   int myid;
@@ -261,57 +269,51 @@ static void transform_grid(int direction, double *src_re, double *src_im,
     MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
     exit(EXIT_FAILURE);
   }
-  FFT_Axis(direction, forward ? 3 : 1, myid, in, out, src_re, src_im, src_re, src_im);
+  FFT_Axis(direction, forward ? 3 : 1, myid, in, out, src_re, src_im, work_re, work_im);
   transpose_grid(forward ? ab : cb, forward ? ca_recv : ca_send, myid,
-                 src_re, src_im, dst_re, dst_im);
+                 work_re, work_im, dst_re, dst_im);
   FFT_Axis(direction, 2, myid, in, out, dst_re, dst_im, dst_re, dst_im);
   transpose_grid(forward ? ca_send : ca_recv, forward ? cb : ab, myid,
-                 dst_re, dst_im, src_re, src_im);
-  FFT_Axis(direction, forward ? 1 : 3, myid, in, out, src_re, src_im, dst_re, dst_im);
+                 dst_re, dst_im, work_re, work_im);
+  FFT_Axis(direction, forward ? 1 : 3, myid, in, out, work_re, work_im, dst_re, dst_im);
   fftw_free(in);
   fftw_free(out);
   if (firsttime){
-    size_t a = (size_t)ab.offset[ab.peers] + ca_recv.offset[ca_recv.peers];
-    size_t b = (size_t)cb.offset[cb.peers] + ca_send.offset[ca_send.peers];
-    int na = ab.peers + ca_recv.peers, nb = cb.peers + ca_send.peers;
+    int ab_count = buffered_peers(ab,myid), cb_count = buffered_peers(cb,myid);
+    int incoming = buffered_peers(ca_recv,myid), outgoing = buffered_peers(ca_send,myid);
+    size_t a = (size_t)ab.offset[ab_count] + ca_recv.offset[incoming];
+    size_t b = (size_t)cb.offset[cb_count] + ca_send.offset[outgoing];
+    int na = ab_count + incoming, nb = cb_count + outgoing;
     PrintMemory("Poisson: transpose buffers", 2*sizeof(double)*(a>b ? a : b), NULL);
     PrintMemory("Poisson: MPI requests", sizeof(MPI_Request)*(na>nb ? na : nb), NULL);
     firsttime = 0;
   }
 }
 
-/* Preserve the input on the two public paths. FFT_Density owns its
-   temporary input and can call transform_grid directly. */
-static void transform_preserving_input(int direction, size_t points,
-                                       double *src_re, double *src_im,
-                                       double *dst_re, double *dst_im)
+/* The first transform can write directly to scratch. The second
+   transpose may need more rows than the original input partition. */
+static void transform_preserving_input(int direction, const double *src_re,
+                                       const double *src_im, double *dst_re, double *dst_im)
 {
-  double *saved = malloc(2*points*sizeof(*saved));
-  if (!saved && points){
-    fprintf(stderr, "Cannot preserve the FFT input.\n");
+  const size_t count = My_Max_NumGridB ? My_Max_NumGridB : 1;
+  double *work = malloc(2*count*sizeof(*work));
+  if (!work){
+    fprintf(stderr, "Cannot allocate FFT workspace.\n");
     MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
     exit(EXIT_FAILURE);
   }
-  for (size_t i=0; i<points; i++){
-    saved[i] = src_re[i];
-    saved[i+points] = src_im[i];
-  }
-  transform_grid(direction, src_re, src_im, dst_re, dst_im);
-  for (size_t i=0; i<points; i++){
-    src_re[i] = saved[i];
-    src_im[i] = saved[i+points];
-  }
-  free(saved);
+  transform_grid(direction, src_re, src_im, work, work+count, dst_re, dst_im);
+  free(work);
 }
 
 void FFT_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok)
 {
-  transform_preserving_input(FFTW_FORWARD, My_NumGridB_AB, ReRhor, ImRhor, ReRhok, ImRhok);
+  transform_preserving_input(FFTW_FORWARD, ReRhor, ImRhor, ReRhok, ImRhok);
 }
 
 void Inverse_FFT_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok)
 {
-  transform_preserving_input(FFTW_BACKWARD, My_NumGridB_CB, ReRhok, ImRhok, ReRhor, ImRhor);
+  transform_preserving_input(FFTW_BACKWARD, ReRhok, ImRhok, ReRhor, ImRhor);
 }
 
 double FFT_Density(int den_flag,
@@ -454,7 +456,7 @@ double FFT_Density(int den_flag,
 
   /* These input arrays are disposable once the density is transformed. */
 
-  transform_grid(FFTW_FORWARD, ReRhor, ImRhor, ReRhok, ImRhok);
+  transform_grid(FFTW_FORWARD, ReRhor, ImRhor, ReRhor, ImRhor, ReRhok, ImRhok);
 
   /* freeing of arrays */
 
