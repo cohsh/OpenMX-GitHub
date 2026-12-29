@@ -49,6 +49,11 @@ def topology():
     raw = value_after(Path("/proc/meminfo"), "MemTotal")
     ram = count(raw.split()[0]) if raw.endswith(" kB") else UNKNOWN
     cpu = known(value_after(Path("/proc/cpuinfo"), "model name"), CPU)
+    if cpu == UNKNOWN and os.uname().machine == "aarch64":
+        model = re.search(r"^Model name:\s*(Neoverse)[ -]([NV][0-9])\s*$",
+                          probe(["lscpu"]), re.MULTILINE)
+        if model:
+            cpu = known(" ".join(model.groups()), CPU)
     hw = dict(cpu=cpu, logical_cpus=os.cpu_count() or UNKNOWN, physical_cores=len(set(cores.values())) or UNKNOWN,
               sockets=len({socket for socket, core in cores.values()}) or UNKNOWN,
               memory_kib=ram, numa_nodes=len(numa) or UNKNOWN, numa_logical_cpus=numa or UNKNOWN,
@@ -161,7 +166,8 @@ def library(path):
     if stem in ("mpi", "mpich", "mpi_cray", "mpi_ibm"):
         provider = ("Cray MPICH" if "cray-mpich" in path else
                     "Intel MPI" if "/oneapi/mpi/" in path else
-                    "Open MPI" if "openmpi" in path else "MPICH" if "mpich" in path else "MPI")
+                    "Open MPI" if "openmpi" in path or "/ompi-cuda/" in path else
+                    "MPICH" if "mpich" in path else "MPI")
         return "mpi", provider
     if stem in ("gomp", "omp", "iomp5"):
         return "openmp", "lib"+stem
@@ -170,6 +176,7 @@ def library(path):
         ("scalapack", "scalapack", "ScaLAPACK"), ("lapack", "lapack", "LAPACK"),
         ("fftw", "fftw", "FFTW"), ("elpa", "elpa", "ELPA"), ("pfapack", "pfapack", "PFAPACK"),
         ("blis", "blis", "BLIS"), ("cudart", "cuda", "CUDA"), ("cublas", "cublas", "cuBLAS"),
+        ("nvblas", "nvblas", "NVBLAS"),
         ("cufft", "cufft", "cuFFT"), ("cusolver", "cusolver", "cuSOLVER"),
         ("amdhip64", "rocm", "ROCm"), ("rocblas", "rocblas", "rocBLAS"),
         ("rocfft", "rocfft", "rocFFT"), ("rocsolver", "rocsolver", "rocSOLVER")]:
@@ -178,30 +185,47 @@ def library(path):
     return None
 
 
-def linked_libraries(text):
-    libs = {k: dict(provider=UNKNOWN, version=UNKNOWN, evidence=UNKNOWN) for k in LIBRARIES}
+def linked_paths(text):
     for line in text.splitlines():
         path = line.partition("=>")[-1].strip().split(" (")[0]
         match = library(path)
-        if match is None:
-            continue
-        key, vendor = match
-        # Only accept a release from an explicit versioned package directory.
+        if match:
+            yield match[0], match[1], path
+
+
+def linked_libraries(text):
+    libs = {k: dict(provider=UNKNOWN, version=UNKNOWN, evidence=UNKNOWN) for k in LIBRARIES}
+    for key, vendor, path in linked_paths(text):
         match = re.search(r"/(?:oneapi/(?:mkl|mpi|compiler)|cray-mpich|fftw|openmpi|openblas|blis)/([0-9.]+)/", path)
+        if not match and key == "mpi":
+            match = re.search(r"/ompi-cuda/([0-9.]+)-[0-9.]+/", path)
+        # Report the component version, excluding the packaging build number.
+        # A bare ABI major or major.minor suffix does not identify a release.
+        if not match and key in ("cuda", "nvblas", "cublas", "cusolver"):
+            match = re.fullmatch(r"lib(?:cudart|nvblas|cublas|cusolver)\.so\.(\d+\.\d+\.\d+)(?:\.\d+)?",
+                                 Path(path).resolve().name)
+        if not match and vendor == "OpenBLAS":
+            match = re.fullmatch(r"libopenblas-r(\d+\.\d+\.\d+)\.so", Path(path).resolve().name)
         version = known(match[1], VERSION) if match else UNKNOWN
+        if key == "cublas" and libs[key]["version"] != UNKNOWN and version == UNKNOWN:
+            continue
         libs[key] = dict(provider=vendor, version=version, evidence="linked")
         if key == "mkl" and "scalapack" in Path(path).name:
             libs["scalapack"] = libs[key].copy()
     return libs
 
 
+def linkage(executable):
+    return probe(["ldd", str(executable.resolve())]) if sys.platform == "linux" else ""
+
+
 def runtime_libraries(executable):
-    links = probe(["ldd", str(executable.resolve())]) if sys.platform == "linux" else ""
-    return linked_libraries(links)
+    return linked_libraries(linkage(executable))
 
 
 def verify_linkage(executable, build):
     current = runtime_libraries(executable)
+    require(current.keys() == build["libraries"].keys(), "runtime library set differs from the build record")
     for name, entry in build["libraries"].items():
         if entry["evidence"] == "bundled" and current[name]["evidence"] == UNKNOWN:
             continue

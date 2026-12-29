@@ -89,9 +89,11 @@ def known(value, rule):
 COMPILER = dict(family=COMPILERS, version=maybe(VERSION), flags=maybe([FLAGS]))
 LIBRARY = dict(provider=PROVIDERS, version=maybe(VERSION),
                evidence={"linked", "loaded", "bundled", "runtime", UNKNOWN})
+BASE_LIBRARIES = {key: LIBRARY for key in LIBRARIES}
+GPU_LIBRARIES = dict(BASE_LIBRARIES, nvblas=dict(LIBRARY, provider="NVBLAS", evidence="linked"))
 BUILD = dict(openmx=maybe(VERSION), c=COMPILER, fortran=COMPILER, openmp_spec=maybe(VERSION),
              precision={"binary64", "binary32", "mixed", UNKNOWN},
-             libraries={key: LIBRARY for key in LIBRARIES})
+             libraries=lambda libs: valid(libs, BASE_LIBRARIES) or valid(libs, GPU_LIBRARIES))
 BUILD_RECORD = dict(revision=COMMIT, sha256=SHA, toolchain=BUILD)
 HARDWARE = dict(cpu=maybe(CPU), logical_cpus=maybe(positive), physical_cores=maybe(positive),
                 sockets=maybe(positive), memory_kib=maybe(positive), numa_nodes=maybe(positive),
@@ -109,7 +111,7 @@ OBSERVED = dict(ranks=positive, threads=positive, nodes=maybe(positive), ranks_p
                 affinity_width=maybe([positive]), active_cores=maybe(positive),
                 max_tasks_per_rank=maybe(positive), transport={"none", "shared-memory", "tcp", "infiniband", UNKNOWN},
                 gpu_count=count, gpus_per_rank=maybe([count]), thread_runtime=maybe(positive),
-                cpu_masks=maybe([[count]]), libraries=[set(LIBRARIES)])
+                cpu_masks=maybe([[count]]), libraries=[set(GPU_LIBRARIES)])
 
 
 def check_environment(record):
@@ -138,7 +140,8 @@ def check_observed(row):
             raise ValueError("inconsistent affinity widths")
     if row["thread_runtime"] not in (row["threads"], UNKNOWN):
         raise ValueError("inconsistent thread count")
-    if row["gpu_count"] == 0 and row["gpus_per_rank"] != [0]*size:
+    if (row["gpu_count"] == 0 and row["gpus_per_rank"] != [0]*size or
+            size == 1 and row["gpus_per_rank"] != [row["gpu_count"]]):
         raise ValueError("inconsistent device count")
     return row
 
