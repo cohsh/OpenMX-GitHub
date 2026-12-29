@@ -110,6 +110,13 @@ class WorkflowTests(unittest.TestCase):
             self.workflow("study", "--resume")
         self.assertEqual(len(self.trial.order), 2)
 
+    def test_missing_basis_prevents_build(self):
+        self.trial.pao.unlink()
+        with self.assertRaisesRegex(ValueError, "missing PAO/"):
+            self.workflow()
+        self.compiler.assert_not_called()
+        self.assertFalse(self.store.exists())
+
     def test_changed_source_prevents_build(self):
         (self.root/"candidate/openmx.c").write_text("changed")
         with self.assertRaisesRegex(ValueError, "registered revision"):

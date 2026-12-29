@@ -119,11 +119,11 @@ def workflow(args):
 
     require(not args.export or args.direct, "export requires --direct")
     require(args.resume or not args.directory.exists(), "use a new study directory or --resume")
-    spec = catalog.definition(args.version)
-    require(args.set in spec["sets"], "unknown benchmark set")
-    protocol = spec["sets"][args.set]
-    require(not args.case or args.case in protocol["cases"], "invalid case selection")
-    upstream = spec["references"]["upstream"]
+    # Reject missing or changed data before compiling either solver. The
+    # suite checks again at launch in case files changed during the build.
+    plan, _ = catalog.plan(args.version, args.set, args.data, family=args.family)
+    require(not args.case or args.case in plan["cases"], "invalid case selection")
+    upstream = plan["references"]["upstream"]
     revision = catalog.revision(args.revision)
     require(upstream != revision, "expected two distinct revisions")
     reference_id = reference.verified_source(args.upstream_source, upstream)

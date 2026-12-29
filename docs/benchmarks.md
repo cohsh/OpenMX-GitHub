@@ -273,6 +273,9 @@ directory outside both trees. Use a separate working directory for each
 study. Export the actual `CC` and `FC` commands including flags. Set `LIB`
 and `MKLROOT` if needed. Use expanded options without shell substitutions.
 Run both builds in the same CPU allocation and software environment.
+The workflow checks all inputs, basis files and pseudopotentials in the
+selected set before building and again before measurement. Use the
+`plan` command below to check the data separately.
 Set `PREVIOUS` to the full commit ID from which to inspect source changes.
 
 ```sh
