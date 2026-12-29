@@ -260,66 +260,76 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
 <line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
 <line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
-<line x1="99.96" y1="272.00" x2="99.96" y2="276.00" stroke="black" />
-<line x1="62.00" y1="238.04" x2="66.00" y2="238.04" stroke="black" />
-<text x="99.96" y="293.00" text-anchor="middle">5</text>
-<text x="57.00" y="243.04" text-anchor="end">5</text>
-<line x1="151.33" y1="272.00" x2="151.33" y2="276.00" stroke="black" />
-<line x1="62.00" y1="186.67" x2="66.00" y2="186.67" stroke="black" />
-<text x="151.33" y="293.00" text-anchor="middle">10</text>
-<text x="57.00" y="191.67" text-anchor="end">10</text>
-<line x1="202.71" y1="272.00" x2="202.71" y2="276.00" stroke="black" />
-<line x1="62.00" y1="135.29" x2="66.00" y2="135.29" stroke="black" />
-<text x="202.71" y="293.00" text-anchor="middle">20</text>
-<text x="57.00" y="140.29" text-anchor="end">20</text>
-<line x1="270.62" y1="272.00" x2="270.62" y2="276.00" stroke="black" />
-<line x1="62.00" y1="67.38" x2="66.00" y2="67.38" stroke="black" />
-<text x="270.62" y="293.00" text-anchor="middle">50</text>
-<text x="57.00" y="72.38" text-anchor="end">50</text>
-<line x1="322.00" y1="272.00" x2="322.00" y2="276.00" stroke="black" />
-<line x1="62.00" y1="16.00" x2="66.00" y2="16.00" stroke="black" />
-<text x="322.00" y="293.00" text-anchor="middle">100</text>
-<text x="57.00" y="21.00" text-anchor="end">100</text>
+<line x1="91.47" y1="272.00" x2="91.47" y2="276.00" stroke="black" />
+<line x1="62.00" y1="246.53" x2="66.00" y2="246.53" stroke="black" />
+<text x="91.47" y="293.00" text-anchor="middle">5</text>
+<text x="57.00" y="251.53" text-anchor="end">5</text>
+<line x1="130.00" y1="272.00" x2="130.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="208.00" x2="66.00" y2="208.00" stroke="black" />
+<text x="130.00" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="213.00" text-anchor="end">10</text>
+<line x1="168.53" y1="272.00" x2="168.53" y2="276.00" stroke="black" />
+<line x1="62.00" y1="169.47" x2="66.00" y2="169.47" stroke="black" />
+<text x="168.53" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="174.47" text-anchor="end">20</text>
+<line x1="219.47" y1="272.00" x2="219.47" y2="276.00" stroke="black" />
+<line x1="62.00" y1="118.53" x2="66.00" y2="118.53" stroke="black" />
+<text x="219.47" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="123.53" text-anchor="end">50</text>
+<line x1="258.00" y1="272.00" x2="258.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="80.00" x2="66.00" y2="80.00" stroke="black" />
+<text x="258.00" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="85.00" text-anchor="end">100</text>
+<line x1="296.53" y1="272.00" x2="296.53" y2="276.00" stroke="black" />
+<line x1="62.00" y1="41.47" x2="66.00" y2="41.47" stroke="black" />
+<text x="296.53" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="46.47" text-anchor="end">200</text>
 <line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
-<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="104.53" y1="272.00" x2="322.00" y2="54.53" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="155.47" y1="272.00" x2="322.00" y2="105.47" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="194.00" y1="272.00" x2="322.00" y2="144.00" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="290.04" y1="123.85" x2="366.00" y2="32.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="290.04" cy="123.85" r="3.5" />
-<text x="373.00" y="37.00" text-anchor="start">Mn · fcc, spin off · N=1 · 1 × 4 · 2.784×</text>
-<line x1="258.77" y1="158.36" x2="366.00" y2="64.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="258.77" cy="158.36" r="3.5" />
-<text x="373.00" y="69.00" text-anchor="start">ScN · N=2 · 1 × 4 · 2.909×</text>
-<line x1="249.45" y1="201.66" x2="366.00" y2="96.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="249.45" cy="201.66" r="3.5" />
-<text x="373.00" y="101.00" text-anchor="start">Cu · fcc · N=1 · 1 × 4 · 4.600×</text>
-<line x1="213.86" y1="202.82" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="213.86" cy="202.82" r="3.5" />
-<text x="373.00" y="133.00" text-anchor="start">Ca · fcc · N=1 · 1 × 4 · 2.891×</text>
-<line x1="211.23" y1="209.92" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="211.23" cy="209.92" r="3.5" />
-<text x="373.00" y="165.00" text-anchor="start">TiN · N=2 · 1 × 4 · 3.070×</text>
-<line x1="184.73" y1="217.78" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="184.73" cy="217.78" r="3.5" />
-<text x="373.00" y="197.00" text-anchor="start">MoS₂ · N=3 · 1 × 4 · 2.388×</text>
-<line x1="190.87" y1="230.03" x2="366.00" y2="224.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="190.87" cy="230.03" r="3.5" />
-<text x="373.00" y="229.00" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
-<line x1="156.03" y1="259.94" x2="366.00" y2="256.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="156.03" cy="259.94" r="3.5" />
-<text x="373.00" y="261.00" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
+<line x1="302.42" y1="90.06" x2="366.00" y2="28.80" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="302.42" cy="90.06" r="3.5" />
+<text x="373.00" y="33.80" text-anchor="start">Ni · fcc · N=4 · 1 × 4 · 2.665×</text>
+<line x1="256.28" y1="133.34" x2="366.00" y2="54.40" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="256.28" cy="133.34" r="3.5" />
+<text x="373.00" y="59.40" text-anchor="start">Co · hcp · N=2 · 1 × 4 · 2.531×</text>
+<line x1="234.03" y1="160.89" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="234.03" cy="160.89" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">Mn · fcc, spin off · N=1 · 1 × 4 · 2.784×</text>
+<line x1="210.58" y1="186.77" x2="366.00" y2="105.60" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="210.58" cy="186.77" r="3.5" />
+<text x="373.00" y="110.60" text-anchor="start">ScN · N=2 · 1 × 4 · 2.909×</text>
+<line x1="203.58" y1="219.25" x2="366.00" y2="131.20" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="203.58" cy="219.25" r="3.5" />
+<text x="373.00" y="136.20" text-anchor="start">Cu · fcc · N=1 · 1 × 4 · 4.600×</text>
+<line x1="176.89" y1="220.12" x2="366.00" y2="156.80" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="176.89" cy="220.12" r="3.5" />
+<text x="373.00" y="161.80" text-anchor="start">Ca · fcc · N=1 · 1 × 4 · 2.891×</text>
+<line x1="174.92" y1="225.44" x2="366.00" y2="182.40" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="174.92" cy="225.44" r="3.5" />
+<text x="373.00" y="187.40" text-anchor="start">TiN · N=2 · 1 × 4 · 3.070×</text>
+<line x1="155.05" y1="231.34" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="155.05" cy="231.34" r="3.5" />
+<text x="373.00" y="213.00" text-anchor="start">MoS₂ · N=3 · 1 × 4 · 2.388×</text>
+<line x1="159.65" y1="240.52" x2="366.00" y2="233.60" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="159.65" cy="240.52" r="3.5" />
+<text x="373.00" y="238.60" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
+<line x1="133.52" y1="262.95" x2="366.00" y2="259.20" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="133.52" cy="262.95" r="3.5" />
+<text x="373.00" y="264.20" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
-<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
-<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
-<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+<text x="327.00" y="59.53" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="110.47" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="149.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
 </svg>
 {:/nomarkdown}
 
 </div>
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [mn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [co](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-34d93a55ad20.json) · [ni](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-df9585e26adc.json) · [mn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
 
 <div tabindex="0" markdown="1">
 
@@ -327,6 +337,8 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Ca · fcc | 23.247 | 8.042 | 2.891× | 1151.99 | 693.02 | 1 | 23 | 1 | 4 | 6×6×6 | 36×36×36 | 0 | 0 | Pass |
 | Cu · fcc | 37.574 | 8.168 | 4.600× | 1016.46 | 382.11 | 1 | 34 | 1 | 4 | 6×6×6 | 20×20×20 | 3.01e-12 | 0 | Pass |
+| Co · hcp | 96.959 | 38.304 | 2.531× | 1108.14 | 749.22 | 2 | 36 | 1 | 4 | 5×5×3 | 32×32×60 | 1.09e-10 | 6.9e-11 | Pass |
+| Ni · fcc | 222.348 | 83.439 | 2.665× | 1596.78 | 1259.91 | 4 | 72 | 1 | 4 | 4×4×4 | 54×54×54 | 1.61e-10 | 4.7e-11 | Pass |
 | Mn · fcc, spin off | 64.970 | 23.339 | 2.784× | 1602.64 | 1122.54 | 1 | 34 | 1 | 4 | 6×6×6 | 36×36×36 | 3e-12 | 1e-12 | Pass |
 | ScN | 42.613 | 14.650 | 2.909× | 1079.08 | 704.27 | 2 | 27 | 1 | 4 | 4×4×4 | 28×28×28 | 9.95e-13 | 2e-12 | Pass |
 | TiN | 22.437 | 7.307 | 3.070× | 855.06 | 465.84 | 2 | 27 | 1 | 4 | 4×4×4 | 27×27×27 | 3.91e-10 | 3e-12 | Pass |

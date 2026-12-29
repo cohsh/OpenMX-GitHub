@@ -6,11 +6,13 @@ The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measur
 
 - [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → eef9e8d](2026-12-29-standard-c490b1432158.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Ca · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-fa6d9de90c25.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · Ni · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-df9585e26adc.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · ScN · a4a8d49 → eef9e8d](2026-12-29-materials-bbae49ac9586.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Cu · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-8c196dfe5700.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · MoS₂ · a4a8d49 → eef9e8d](2026-12-29-materials-61e3900e9e06.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · NaCl · a4a8d49 → eef9e8d](2026-12-29-materials-580a6cf631db.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Graphene · buckled · a4a8d49 → eef9e8d](2026-12-29-materials-3a188bb6338e.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · Co · hcp · a4a8d49 → eef9e8d](2026-12-29-materials-34d93a55ad20.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · VN · a4a8d49 → eef9e8d](2026-12-29-materials-2b61ec677498.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Mn · fcc, spin off · a4a8d49 → eef9e8d](2026-12-29-materials-2aa48f99a895.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · TiN · a4a8d49 → eef9e8d](2026-12-29-materials-271f035454af.json)

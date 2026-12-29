@@ -105,12 +105,14 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [mn](benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [co](benchmarks/history/2026-12-29-materials-34d93a55ad20.json) · [ni](benchmarks/history/2026-12-29-materials-df9585e26adc.json) · [mn](benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Ca · fcc | 23.247 | 8.042 | 2.891× | 1151.99 | 693.02 | 1 | 23 | 1 | 4 | 6×6×6 | 36×36×36 | 0 | 0 | Pass |
 | Cu · fcc | 37.574 | 8.168 | 4.600× | 1016.46 | 382.11 | 1 | 34 | 1 | 4 | 6×6×6 | 20×20×20 | 3.01e-12 | 0 | Pass |
+| Co · hcp | 96.959 | 38.304 | 2.531× | 1108.14 | 749.22 | 2 | 36 | 1 | 4 | 5×5×3 | 32×32×60 | 1.09e-10 | 6.9e-11 | Pass |
+| Ni · fcc | 222.348 | 83.439 | 2.665× | 1596.78 | 1259.91 | 4 | 72 | 1 | 4 | 4×4×4 | 54×54×54 | 1.61e-10 | 4.7e-11 | Pass |
 | Mn · fcc, spin off | 64.970 | 23.339 | 2.784× | 1602.64 | 1122.54 | 1 | 34 | 1 | 4 | 6×6×6 | 36×36×36 | 3e-12 | 1e-12 | Pass |
 | ScN | 42.613 | 14.650 | 2.909× | 1079.08 | 704.27 | 2 | 27 | 1 | 4 | 4×4×4 | 28×28×28 | 9.95e-13 | 2e-12 | Pass |
 | TiN | 22.437 | 7.307 | 3.070× | 855.06 | 465.84 | 2 | 27 | 1 | 4 | 4×4×4 | 27×27×27 | 3.91e-10 | 3e-12 | Pass |
@@ -125,6 +127,8 @@ Planned sampling of 1 warm-up and 3 measured pairs.
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | Ca · fcc | 1 × 4 | 12/12, 12/12, 12/12 | -39.84% | — | 0 | 0 | faster |
 | Cu · fcc | 1 × 4 | 15/15, 15/15, 15/15 | -62.41% | — | 0 | 0 | faster |
+| Co · hcp | 1 × 4 | 54/54, 57/54, 58/59 | -32.39% | — | 0 | 2.5e-08 | faster |
+| Ni · fcc | 1 × 4 | 49/49, 53/55, 55/51 | -21.10% | — | 0 | 5.2e-08 | faster |
 | Mn · fcc, spin off | 1 × 4 | 16/16, 16/16, 16/16 | -29.96% | — | 0 | 0 | faster |
 | ScN | 1 × 4 | 23/23, 23/23, 23/23 | -34.73% | — | 0 | 0 | faster |
 | TiN | 1 × 4 | 22/22, 22/22, 22/22 | -45.52% | — | 0 | 0 | faster |
@@ -139,6 +143,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ca · fcc | 1 × 4 | 1.741 → 0.528 | 20.887 → 6.340 | 3.864 → 0.941 | 4.877 → 2.525 | 0.029 → 0.028 | 0.014 → 0.014 | 5.566 → 0.881 |
 | Cu · fcc | 1 × 4 | 2.389 → 0.429 | 35.836 → 6.438 | 13.330 → 2.656 | 1.615 → 0.776 | 0.020 → 0.019 | 0.003 → 0.003 | 11.255 → 1.476 |
+| Co · hcp | 1 × 4 | 1.640 → 0.671 | 94.248 → 36.238 | 24.144 → 5.293 | 31.822 → 16.767 | 0.000 → 0.000 | 0.187 → 0.182 | 6.877 → 1.196 |
+| Ni · fcc | 1 × 4 | 4.118 → 1.582 | 218.202 → 80.510 | 67.279 → 10.160 | 66.813 → 37.251 | 0.000 → 0.000 | 0.343 → 0.323 | 14.667 → 2.631 |
 | Mn · fcc, spin off | 1 × 4 | 3.872 → 1.331 | 61.949 → 21.302 | 21.055 → 4.079 | 15.189 → 7.827 | 0.032 → 0.031 | 0.018 → 0.018 | 9.586 → 2.158 |
 | ScN | 1 × 4 | 1.694 → 0.542 | 38.956 → 12.472 | 4.203 → 1.034 | 7.435 → 4.143 | 0.027 → 0.026 | 0.012 → 0.012 | 11.639 → 2.427 |
 | TiN | 1 × 4 | 0.904 → 0.253 | 19.883 → 5.573 | 3.025 → 0.681 | 2.931 → 1.565 | 0.027 → 0.026 | 0.011 → 0.012 | 5.994 → 1.162 |
