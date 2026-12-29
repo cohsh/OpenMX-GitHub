@@ -8,6 +8,17 @@ from openmx_input import ATOMS, CELL, OpenMXInput
 
 
 class DiamondCatalogTests(unittest.TestCase):
+    def test_materials(self):
+        plan, inputs = catalog.plan("v3", "materials")
+        cases = plan["cases"]
+        self.assertEqual(len(inputs), len(set(inputs.values())))
+        self.assertEqual(len(cases), 31)
+        for name in ("ag", "au", "pd"):
+            self.assertEqual(cases[name]["atoms"], 5)
+            self.assertNotIn("E", cases[name]["basis"])
+        self.assertTrue(cases["bi2se3"]["soc"])
+        self.assertEqual(cases["nio"]["state"]["opposite_sites"][:2], [1, 2])
+
     def test_size_series(self):
         plan, inputs = catalog.plan("v2", "size")
         self.assertEqual([case["atoms"] for case in plan["cases"].values()], [8, 16, 32, 64, 128, 256])

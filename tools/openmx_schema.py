@@ -196,7 +196,7 @@ def gpu_workload(version, suite, reference, cases, profile):
 
 
 ARCHIVE_SETS = {"pilot": {"projectors"}, "v1": {"smoke", "standard", "large", "scaling"},
-                "v2": {"size", "kmesh", "scaling"}}
+                "v2": {"size", "kmesh", "scaling"}, "v3": {"materials"}}
 
 
 def archive_version(record):

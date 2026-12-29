@@ -1,12 +1,13 @@
 """Generate benchmark tables from verified observations."""
 
 import argparse
+from functools import lru_cache
 import re
 from pathlib import Path
 import sys
 
 from openmx_archive import check_environments, history, is_partial, measure_series, record_name, scaling_series
-from openmx_catalog import ROOT, checksum, published_sources, source_id
+from openmx_catalog import ROOT, checksum, definition, published_sources, source_id
 from openmx_cli import digest, require
 from openmx_markup import check_page
 from openmx_scatter import scatter
@@ -36,10 +37,18 @@ def ratio_label(value):
     return "—" if value is None else f"{value:.3f}×"
 
 
+@lru_cache(maxsize=1)
+def material_labels():
+    """Load labels in protocol order only when a material is requested."""
+    spec = definition("v3")
+    return {name: spec["cases"][name]["label"] for name in spec["sets"]["materials"]["cases"]}
+
+
 def system_label(row):
-    if re.fullmatch(r"d[0-9]+-k[0-9]+", row["name"]):
+    name = row["name"]
+    if re.fullmatch(r"d[0-9]+-k[0-9]+", name):
         return f'Diamond · {row["atoms"]} · {mesh(row["kgrid"])}'
-    return LABELS[row["name"]]
+    return LABELS[name] if name in LABELS else material_labels()[name]
 
 
 def observations(record):
@@ -300,13 +309,17 @@ def table_groups(studies, environments):
     groups = {}
     for study in studies:
         cases = study["cases"]
-        if study["set"] in ("size", "kmesh") and len(cases) == 1:
+        if study["set"] in ("size", "kmesh", "materials") and len(cases) == 1:
             key = checksum({k: v for k, v in study.items() if k != "cases"})
             groups.setdefault((key, cases[0]["environment_id"]), []).append(study)
         else:
             yield study, None
     for points in groups.values():
-        points.sort(key=lambda r: (r["cases"][0]["atoms"], r["cases"][0]["kgrid"]))
+        if points[0]["set"] == "materials":
+            order = {name: i for i, name in enumerate(material_labels())}
+            points.sort(key=lambda r: order[r["cases"][0]["name"]])
+        else:
+            points.sort(key=lambda r: (r["cases"][0]["atoms"], r["cases"][0]["kgrid"]))
         cases = [r["cases"][0] for r in points]
         if len(points) > 1 and len({c["name"] for c in cases}) == len(points):
             view = dict(points[0], cases=cases)
@@ -407,9 +420,14 @@ def index(records, environments, groups):
                       "Efficiency divides the development version's wall-time speedup "
                       "by the increase in MPI ranks times OpenMP threads.", "",
                       *parallel_table(records, environments)])
+    versions = ["v1", "v2"]
+    if any(r["version"] == "v3" for r in records):
+        versions.append("v3")
+    links = [f"[{version}](benchmarks/{version}.json)" for version in versions]
+    catalogs = ", ".join(links[:-1])+" and "+links[-1]
     lines.extend(["## Reproduction and scope", "",
                   "Use the [fixed suite protocol](docs/benchmarks.md), the "
-                  "[v1](benchmarks/v1.json) and [v2](benchmarks/v2.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). "
+                  f"{catalogs} catalogs and the [numerical checks](openmx4.0/tests/README.md). "
                   "SCF convergence, parameter convergence and physical accuracy are distinct. "
                   "Agreement of two builds alone cannot establish the latter two.", "",
                   ARCHIVE_LINK, ""])

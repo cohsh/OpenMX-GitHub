@@ -10,7 +10,7 @@ import re
 from openmx_cli import digest, file_digest, require
 from openmx_environment import toolchain
 from openmx_schema import BUILD_RECORD, SHA, check, check_environment, strict_json
-from openmx_input import ATOMS, CELL, OpenMXInput, database_names, logical
+from openmx_input import ATOMS, CELL, SPECIES, OpenMXInput, database_names, logical
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "openmx4.0" / "work"
@@ -107,24 +107,32 @@ def definition(version):
     require(re.fullmatch(r"v[1-9][0-9]*", version), "invalid suite version")
     spec = read_json(ROOT / "benchmarks" / (version + ".json"))
     require(spec["version"] == version, "suite version mismatch")
-    if version == "v2":
-        extend_diamond(spec, definition("v1"))
+    if version in ("v2", "v3"):
+        parent = definition("v1")
+        if version == "v2":
+            extend_diamond(spec, parent)
+        else:
+            extend_materials(spec, parent)
     return spec
 
 
-def extend_diamond(spec, parent):
-    """Resolve the shared controls without changing either released catalog."""
+def inherit_protocol(spec, parent):
+    """Resolve sampling and execution controls from the pinned parent."""
     require(checksum(parent) == spec["parent_sha256"], "changed parent catalog")
     for key in ("references", "environment", "ceilings"):
         spec[key] = parent[key]
-    control = parent["cases"]["diamond-64"]
-    limit = control["tolerances"]
-    spec["tolerances"] = {limit: parent["tolerances"][limit]}
-    spec["database"] = {k: parent["database"][k] for k in ("PAO/C5.0.pao", "VPS/C_CA19.vps")}
     for item in spec["sets"].values():
         sampling = parent["sets"][item.pop("protocol")]
         item.update(sampling, cases=item["cases"],
                     layouts=sampling["layouts"] + item.pop("additional_layouts", []))
+
+
+def extend_diamond(spec, parent):
+    inherit_protocol(spec, parent)
+    control = parent["cases"]["diamond-64"]
+    limit = control["tolerances"]
+    spec["tolerances"] = {limit: parent["tolerances"][limit]}
+    spec["database"] = {k: parent["database"][k] for k in ("PAO/C5.0.pao", "VPS/C_CA19.vps")}
     for name, recipe in spec["cases"].items():
         match = re.fullmatch(r"d([1-9][0-9]*)-k([1-9][0-9]*)", name)
         require(match and match[1] in spec["cells"] and int(match[2]) > 1, "invalid diamond case")
@@ -136,6 +144,41 @@ def extend_diamond(spec, parent):
         settings["scf.Ngrid"] = " ".join(str(spec["grid_per_cell"]*n) for n in repeats)
         recipe.update(template=spec["template"], source_sha256=spec["source_sha256"],
                       repeats=repeats, settings=settings, tolerances=limit, spin_range=control["spin_range"])
+
+
+def extend_materials(spec, parent):
+    """Expand fixed-geometry Band inputs without changing the example files."""
+    group = spec["sets"]["materials"]
+    group["cases"] = list(spec["cases"])
+    inherit_protocol(spec, parent)
+    spec["tolerances"] = parent["tolerances"]
+    spec["stress_ha_bohr3"] = parent["stress_ha_bohr3"]
+    require(not spec["database"].keys() & parent["database"].keys(), "repeated database entry")
+    spec["database"].update(parent["database"])
+    for name, recipe in spec["cases"].items():
+        require(re.fullmatch(r"[A-Za-z0-9₀-₉() +·,.-]{1,32}", recipe["label"]), "invalid material label")
+        recipe["settings"] = {**spec["settings"], "System.Name": name, **recipe["settings"]}
+        recipe.setdefault("spin_range", parent["cases"]["diamond"]["spin_range"])
+        recipe.setdefault("tolerances", "cell")
+
+
+def occupied_sites(doc):
+    """Drop empty basis centers from the five-layer metal slab templates."""
+    lines = doc.lines.copy()
+    empty = {row[0] for _, row in doc.blocks[SPECIES] if row[2] == "E"}
+    require(empty, "missing empty sites")
+    sizes = {}
+    for key, field, column in ((SPECIES, "Species.Number", 0), (ATOMS, "Atoms.Number", 1)):
+        size = 0
+        for index, row in doc.blocks[key]:
+            if row[column] in empty:
+                lines[index] = ""
+                continue
+            size += 1
+            if key == ATOMS:
+                lines[index] = " ".join([str(size), *row[1:]]) + "\n"
+        sizes[field] = str(size)
+    return OpenMXInput("".join(lines)).derive(sizes)
 
 
 def repeat_cell(doc, repeats):
@@ -166,6 +209,13 @@ def generate_input(recipe):
     doc = OpenMXInput(source.read_bytes().decode("utf-8"))
     if "repeats" in recipe:
         doc = repeat_cell(doc, recipe["repeats"])
+    if recipe.get("occupied_only"):
+        doc = occupied_sites(doc)
+    if "spin_columns" in recipe:
+        lines = doc.lines.copy()
+        for index, row in doc.blocks[ATOMS]:
+            lines[index] = " ".join([*row[:7], *recipe["spin_columns"]]) + "\n"
+        doc = OpenMXInput("".join(lines))
     return doc.derive(recipe["settings"])
 
 
@@ -190,7 +240,7 @@ def case_definition(spec, name, data=None, saved=None):
                    for label in species)
     database = {key: spec["database"][key] for key in database_names(basis)}
     if data is not None:
-        doc.check(data)
+        doc.check(data, require_soc=spec.get("version") == "v3")
         for key, expected in database.items():
             require(file_digest(data / key) == expected, "database mismatch for " + key)
 
@@ -202,6 +252,11 @@ def case_definition(spec, name, data=None, saved=None):
         limits["stress_ha_bohr3"] = spec["stress_ha_bohr3"]
     state = dict(species=species, grid=recipe.get("grid", info["fixed_grid"]),
                  spin_min=recipe["spin_range"][0], spin_max=recipe["spin_range"][1])
+    if "opposite_sites" in recipe:
+        state["opposite_sites"] = recipe["opposite_sites"]
+    if spec.get("version") == "v3":
+        require(info["solver"] == "band" and max(info["requested_kgrid"]) > 1 and mode == "nomd",
+                "expected a fixed periodic Band calculation")
     if mode == "ef":
         state["geometry"] = float(doc.value("MD.Opt.criterion"))
     conditions = dict(name=name, template=recipe["template"], sha256=digest(raw),

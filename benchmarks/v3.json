@@ -1,0 +1,498 @@
+{
+  "version": "v3",
+  "parent_sha256": "682688534449f0db9466aeef0ac581867261b9a8075040d1cee0fb1de689668a",
+  "sets": {
+    "materials": {
+      "protocol": "standard"
+    }
+  },
+  "settings": {
+    "MD.Type": "nomd",
+    "MD.maxIter": "1",
+    "scf.restart": "off",
+    "scf.criterion": "1.0e-9",
+    "scf.maxIter": "300",
+    "level.of.stdout": "1",
+    "level.of.fileout": "1"
+  },
+  "cases": {
+    "ca": {
+      "label": "Ca · fcc",
+      "template": "Cafcc_FS.dat",
+      "source_sha256": "6b4d4b3373af6092714a36df41ed5027ac63e9e1fe99acaed46bb9d82a975aa1",
+      "settings": {
+        "scf.Kgrid": "6 6 6",
+        "Dos.fileout": "off",
+        "scf.criterion": "1.0e-10"
+      },
+      "generated_sha256": "281a8d1614873e68ce0c0f2caf009af95fa9c38a5ab93f16aac79388ac5a6689"
+    },
+    "cu": {
+      "label": "Cu · fcc",
+      "template": "Cufcc-CWF0.dat",
+      "source_sha256": "c8803ae18f507bb47f264a70e12c0c9c5d7dbf0b8cf4e3d6d649388b7728444f",
+      "settings": {
+        "scf.Kgrid": "6 6 6",
+        "Band.dispersion": "off",
+        "CWF.Calc": "off",
+        "CWF.dis.vs.H": "off",
+        "CWF.fileout.flag": "off"
+      },
+      "generated_sha256": "6c50751ef4e0aee1527718ffefc79906c6f7d17794d98c1625bae831cf034a58"
+    },
+    "co": {
+      "label": "Co · hcp",
+      "template": "Co_Bulk_jx.dat",
+      "source_sha256": "dadcb07d3e02b5b722dc8ed86cb1a71f5f47ecbfb86a220a64403e8dd06b1f47",
+      "settings": {
+        "scf.Kgrid": "5 5 3",
+        "HS.fileout": "off"
+      },
+      "spin_range": [
+        1,
+        7
+      ],
+      "generated_sha256": "da80098cc4f346021931fa4388c4021ed9c4320e78c1b65fd59a849f4c7550e3"
+    },
+    "ni": {
+      "label": "Ni · fcc",
+      "template": "Ni_Bulk_jx.dat",
+      "source_sha256": "5e05170f42d74750a6dc8bf8d73afd9df4e14c049cb182acaa03969e6a66c90f",
+      "settings": {
+        "scf.Kgrid": "4 4 4",
+        "HS.fileout": "off"
+      },
+      "spin_range": [
+        0.4,
+        6
+      ],
+      "generated_sha256": "89e1265c49fc4c8954fa47f3989324b70ca29669cea0497033cfb71dc14c9236"
+    },
+    "mn": {
+      "label": "Mn · fcc, spin off",
+      "template": "Mnfcc-EvsLC.dat",
+      "source_sha256": "aae2489c30298c0ac06f7cc1a58002f3921ae11708059c2ed8df149f2808c9e6",
+      "settings": {
+        "scf.Kgrid": "6 6 6",
+        "scf.criterion": "1.0e-10"
+      },
+      "generated_sha256": "0e6253f987fc5d33629d8f0d99d3694075986ecad40cdcb645327482f24cbeed"
+    },
+    "fept": {
+      "label": "FePt",
+      "template": "FePt.dat",
+      "source_sha256": "d6f973010abdb7029d855ae1babf8fefaf6cdd07bfad73794584c7fef7129c29",
+      "settings": {
+        "scf.Kgrid": "4 4 4"
+      },
+      "spin_range": [
+        1,
+        12
+      ],
+      "generated_sha256": "e255ff2062ae2ddaf1f4633042d2b20fac10642ae3725073a7c3b00d746912fc"
+    },
+    "scn": {
+      "label": "ScN",
+      "template": "ScN_COHP.dat",
+      "source_sha256": "4f9c15542d1f3167d59009de55e8054a3d0464ef743b4b8d07fc1010420dbe63",
+      "settings": {
+        "scf.Kgrid": "4 4 4",
+        "Dos.fileout": "off",
+        "COHP.calc.flag": "off"
+      },
+      "generated_sha256": "58a080bc3e1d52786d4fb405fb326657851f6ab2a47f343c671503d362b5b13f"
+    },
+    "tin": {
+      "label": "TiN",
+      "template": "TiN_COHP.dat",
+      "source_sha256": "3388624ad72cc1f16afb0251308f69d46c109cd6631595be31184740299bee71",
+      "settings": {
+        "scf.Kgrid": "4 4 4",
+        "Dos.fileout": "off",
+        "COHP.calc.flag": "off"
+      },
+      "generated_sha256": "cd3304e13ef8be7f616b72a4ec0fcf665a448e163761a78f261ca5467b19b7dc"
+    },
+    "vn": {
+      "label": "VN",
+      "template": "VN_COHP.dat",
+      "source_sha256": "276bacab8e4a057891d5e0bb527488100607469d2386d66ded0db03f6f6a6f09",
+      "settings": {
+        "scf.Kgrid": "4 4 4",
+        "Dos.fileout": "off",
+        "COHP.calc.flag": "off"
+      },
+      "generated_sha256": "fbf8a1b06833e4dd92fea55dd4b03b0cf796560d57b3800c9c1a95ebf527a0da"
+    },
+    "nacl": {
+      "label": "NaCl",
+      "template": "NaCl.dat",
+      "source_sha256": "d95e3f159f722b6bc140d3f57eedd372101d2379604fea21a279387bf05ca24e",
+      "settings": {
+        "scf.Kgrid": "4 4 4",
+        "HS.fileout": "off"
+      },
+      "generated_sha256": "31dd3faa858ec2f1898bbbdff1b1556597c5cec2cb26b95d4c3e07050556d2c3"
+    },
+    "bi": {
+      "label": "Bi(111) · SOC",
+      "template": "Bi111-Z2.dat",
+      "source_sha256": "1406bb9d1ddab3acc4e2a6637eac53a3d75e47bcb67d268bfe748851205fbc21",
+      "settings": {
+        "scf.Kgrid": "5 5 1",
+        "HS.fileout": "off",
+        "Band.dispersion": "off",
+        "scf.maxIter": "500"
+      },
+      "spin_range": [
+        -0.0001,
+        0.0001
+      ],
+      "generated_sha256": "e82fe412cafe5e9a182cf2670d4940d79644a6b393a567d76e6db74c5591351a"
+    },
+    "bi2se3": {
+      "label": "Bi₂Se₃ · SOC",
+      "template": "Bi2Se3-wSO-2.dat",
+      "source_sha256": "6c604f75707b9f2c89bff2ca17c46a48d746e58a4d16dad82307f7aa52d16e05",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Band.dispersion": "off",
+        "CWF.Calc": "off",
+        "CWF.dis.vs.H": "off",
+        "CWF.Wannier90.fileout": "off",
+        "CWF.fileout.flag": "off"
+      },
+      "spin_columns": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "spin_range": [
+        -0.0001,
+        0.0001
+      ],
+      "generated_sha256": "45deb7e89e6b92409840028e808fab89d6a5ea27c9b98079919a7ff627f00bcf"
+    },
+    "cugas2": {
+      "label": "CuGaS₂ · SOC",
+      "template": "GaCuS2_mp-5238_symmetrized_SOC.dat",
+      "source_sha256": "ae24877529085be65cdb2c08ea5fa1a11b363e1cd5e72fea0ead4aa63de94c23",
+      "settings": {
+        "scf.Kgrid": "2 2 2",
+        "Dos.fileout": "off",
+        "scf.maxIter": "1000"
+      },
+      "spin_range": [
+        -0.0001,
+        0.0001
+      ],
+      "generated_sha256": "a75924a396e62e0a7a3c767436069323b1ec1a20971a7eb23d84e1a480e08380"
+    },
+    "coo": {
+      "label": "CoO · U",
+      "template": "CoO_NC.dat",
+      "source_sha256": "917d9e1a5bc01942e5532939c84c7b6d7bc77c48f20d612decd05d57c3609d3f",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Voronoi.charge": "off",
+        "scf.SpinPolarization": "on",
+        "scf.SpinOrbit.Coupling": "off"
+      },
+      "spin_columns": [
+        "off"
+      ],
+      "opposite_sites": [
+        1,
+        2,
+        0.5
+      ],
+      "spin_range": [
+        -0.05,
+        0.05
+      ],
+      "generated_sha256": "256d9df1eb000b8fe61ef360ac84ccaf6eb396399b154a67de212f8028b6d18c"
+    },
+    "feo": {
+      "label": "FeO · U",
+      "template": "FeO_NC.dat",
+      "source_sha256": "23dcbab5d907dfb6e789f636126b8d9617351325f4a18565cd888bf3cedbf5d1",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Voronoi.charge": "off",
+        "scf.SpinPolarization": "on",
+        "scf.SpinOrbit.Coupling": "off"
+      },
+      "spin_columns": [
+        "off"
+      ],
+      "opposite_sites": [
+        1,
+        2,
+        0.5
+      ],
+      "spin_range": [
+        -0.05,
+        0.05
+      ],
+      "generated_sha256": "39b385d5b62f86302405c5124f688f70462bfecd900f429f054412b5a3967ca1"
+    },
+    "mno": {
+      "label": "MnO",
+      "template": "force_example/Crys-MnO_GGA.dat",
+      "source_sha256": "04d119a12caf22e06c04a8fdb792d2d3c17d81bd925e67ca2108614ef18e2a6d",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "scf.criterion": "1.0e-10"
+      },
+      "opposite_sites": [
+        1,
+        2,
+        0.5
+      ],
+      "spin_range": [
+        -0.05,
+        0.05
+      ],
+      "generated_sha256": "5ef794bea600eacd21c9ce0c3646dd4a3b846f682f2c0f5ff420a31c53a19fbf"
+    },
+    "nio": {
+      "label": "NiO · U",
+      "template": "NiO-cFLL.dat",
+      "source_sha256": "4d08a48b3eeba5865d3f55970e443e2f4e3587473746e5edf3c3e9dcad0e69a1",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Dos.fileout": "off",
+        "Voronoi.charge": "off"
+      },
+      "opposite_sites": [
+        1,
+        2,
+        0.5
+      ],
+      "spin_range": [
+        -0.05,
+        0.05
+      ],
+      "generated_sha256": "f3473867eb99ad153b48b7431fc50419e45b700d7df58d661005050928ced880"
+    },
+    "mos2": {
+      "label": "MoS₂",
+      "template": "force_example/MoS2-NC2.dat",
+      "source_sha256": "569a00bfd9a13d7c2652210fac4bc3e794d76e107353a4ab56c807bdd8d580c6",
+      "settings": {
+        "scf.Kgrid": "5 5 1",
+        "scf.criterion": "1.0e-12",
+        "scf.XcType": "LDA"
+      },
+      "generated_sha256": "d0b4a9f58c31d9c596c1a154107cf0d444d28d75a95ea0ae1c5cea06b174e976"
+    },
+    "tio2": {
+      "label": "TiO₂",
+      "template": "cellopt_example/TiO2-RFC5.dat",
+      "source_sha256": "16f9e775c459e55207f4c1259009ac30a6168c1100c5e4dff8013426960ef1a4",
+      "settings": {
+        "scf.Kgrid": "3 3 3"
+      },
+      "generated_sha256": "b2fcbdd18bbe63f301bd596f296b5a100db2394e4e644013f517898218459087"
+    },
+    "v2o5": {
+      "label": "V₂O₅",
+      "template": "cellopt_example/V2O5-RFC5.dat",
+      "source_sha256": "a081beb08aa7da224ab434389b800dccfca46486e4700c28e367f30891d693eb",
+      "settings": {
+        "scf.Kgrid": "2 4 2"
+      },
+      "generated_sha256": "b1ac9f3d87e0960c60f788d1c30924a074b19c68bb95561536bd04511f87cd9d"
+    },
+    "vo2": {
+      "label": "VO₂ · rutile",
+      "template": "cddf_example/VO2R-k16xk16x16.dat",
+      "source_sha256": "47bf5cdf228b547e58c57539fc41cb136ef101658b1d676253073be10c1d24c7",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "CDDF.start": "off"
+      },
+      "generated_sha256": "e4a60770cacb807f1450323965539c109d9d21c204a47c985550e48dd9d2ccda"
+    },
+    "cavo3": {
+      "label": "CaVO₃",
+      "template": "wf_example/pmCVO.dat",
+      "source_sha256": "c616991cd3a3cc82e396e88d4d070bee7744157c8943cd118bfef0f2e24b88d4",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Band.dispersion": "off",
+        "Wannier.Func.Calc": "off",
+        "Wannier.Interpolated.Bands": "off",
+        "Wannier.Function.Plot": "off"
+      },
+      "generated_sha256": "93f1c576dc82578b436dd4bb4c1bcbd1097f59c819aa79e7017778bd94f244f2"
+    },
+    "srvo3": {
+      "label": "SrVO₃",
+      "template": "SrVO3-Wannier90.dat",
+      "source_sha256": "bcedc1ef966f46804f1749986ecb24e18e4e6f35939c3a21389f18998ce50f56",
+      "settings": {
+        "scf.Kgrid": "3 3 3",
+        "Band.dispersion": "off",
+        "Wannier.Func.Calc": "off",
+        "Wannier.Interpolated.Bands": "off",
+        "Wannier.Function.Plot": "off",
+        "Wannier.Pauli.Calc": "off"
+      },
+      "generated_sha256": "2c009c083dee4ec9ec319bbb2ab933864e49a77296ff7d4295ced8bfcbd5910c"
+    },
+    "al": {
+      "label": "Al(111)",
+      "template": "Al111_WorkFunc_0E.dat",
+      "source_sha256": "d2124d804a9950eb0acb7f325e26ae520846612ff7494ec348b0d09ec29e65b4",
+      "settings": {
+        "scf.Kgrid": "1 4 4",
+        "ESM.switch": "off"
+      },
+      "generated_sha256": "b5683be9a9fcd71219b6f0faf44452e1ba37c19ae41c78d5f5ee4c9662f12012"
+    },
+    "ag": {
+      "label": "Ag(111)",
+      "template": "Ag111_WorkFunc_7E.dat",
+      "source_sha256": "099d8db16b7c9cb2ccc7d745a9c9cecbf713c5146ae1f081d084d728ac91165b",
+      "settings": {
+        "scf.Kgrid": "1 4 4",
+        "ESM.switch": "off"
+      },
+      "occupied_only": true,
+      "generated_sha256": "0595d1632fb461633b1054f192b7ef74aabebd8b1d236cab68da4e8eeb2d73e9"
+    },
+    "au": {
+      "label": "Au(111)",
+      "template": "Au111_WorkFunc_7E.dat",
+      "source_sha256": "838901e2891e0d9f48804c0e5d350c200bf518d1a2e61acc8c0f9e4c917a102b",
+      "settings": {
+        "scf.Kgrid": "1 4 4",
+        "ESM.switch": "off"
+      },
+      "occupied_only": true,
+      "generated_sha256": "423fe122a0b70873287407e343a9da25575490edb5a0265d536183b1be6ab129"
+    },
+    "pd": {
+      "label": "Pd(111)",
+      "template": "Pd111_WorkFunc_7E.dat",
+      "source_sha256": "160b619991d33a7a16bd1bcb95e775ea0993b5a0366370ec1aeedd1ceff1c76c",
+      "settings": {
+        "scf.Kgrid": "1 4 4",
+        "ESM.switch": "off"
+      },
+      "occupied_only": true,
+      "generated_sha256": "6949a2978db78b1f971dfa678d5f95826e02152f8f435094c8a996f0dcc49ea8"
+    },
+    "si7c": {
+      "label": "Si₇C",
+      "template": "geoopt_example/Si7C_EF.dat",
+      "source_sha256": "d6178322b31dc19f7478adb382b65a36d4a8dda7eb6b5335c0a415a8e5b1da45",
+      "settings": {
+        "scf.Kgrid": "3 3 3"
+      },
+      "generated_sha256": "673023538ee2429ff8d8902a417a2c6e2b46b2183ef1325b2f960e034c48291f"
+    },
+    "alsi": {
+      "label": "Al on Si(111)",
+      "template": "Al-Si111_ESM.dat",
+      "source_sha256": "bb6311a2b1deb45356b0e17ee4df5352bae6ae3048931f95a32010c731e4e936",
+      "settings": {
+        "scf.Kgrid": "1 3 3",
+        "ESM.switch": "off",
+        "scf.system.charge": "0.0"
+      },
+      "generated_sha256": "c21960eb59bd5bd80e09aefb80d6fa2442de914b75090c2ec9f2e4235dab1ba0"
+    },
+    "graphene": {
+      "label": "Graphene · buckled",
+      "template": "Graphene-Chern.dat",
+      "source_sha256": "c1c718ddbd29f6153cb4b98378f02af1cd84c17e762eadd20828e307037c692f",
+      "settings": {
+        "scf.Kgrid": "7 7 1",
+        "Dos.fileout": "off",
+        "HS.fileout": "off",
+        "Band.dispersion": "off"
+      },
+      "generated_sha256": "92856a0908c58d75e04c41a46e273506e7ac86553e6f6378e33807460d93f87d"
+    },
+    "vbz": {
+      "label": "V(C₆H₆) chain",
+      "template": "wf_example/VBz.dat",
+      "source_sha256": "cca2071e0f2bf0db617ccd9d4677988855321dc66c137b96451ecf0d00f467b7",
+      "settings": {
+        "scf.Kgrid": "1 1 7",
+        "Band.dispersion": "off",
+        "Wannier.Func.Calc": "off",
+        "Wannier.Interpolated.Bands": "off",
+        "Wannier.Function.Plot": "off"
+      },
+      "spin_range": [
+        0.1,
+        6
+      ],
+      "generated_sha256": "7d0c4787d372d95ab8be126d33cef9ccdf3503ce48f3e71094ac7c2b23c54451"
+    }
+  },
+  "database": {
+    "PAO/Ag7.0.pao": "5c1682a9126425bd3bcef93a7a1e531908b305341271fdc1456f7626e98f17ec",
+    "PAO/Al7.0.pao": "1ec14c2db55d1921a5b3bb6735324dd02bd374413af32ee208a96f31302244f3",
+    "PAO/Au7.0.pao": "6727ecc6568f185286c0b1286e9ec1b8fa8bccd9edb33b4b53c1c6a1de757cb9",
+    "PAO/Bi8.0.pao": "ea3c91b9786515a45e91f1283890bbc7285e4558a128c11129f86d3e6f98754e",
+    "PAO/Ca9.0.pao": "c6eb13fa399a20a731c80a7fbeca45537bc56b74d215de44c017933710782831",
+    "PAO/Cl7.0.pao": "45d0ae94653dbe6b4fd8d4429b871d05aa862f622393dd3c1ec7d393395f68f0",
+    "PAO/Co6.0H.pao": "053bf5713f0b610dddc38edb43dd6e7fb19c08f62eb91005993427599427b582",
+    "PAO/Co6.0S.pao": "d5469755d9cb10fc68bda2fa1219bde2e133d8d9e7929f70a5ce76b8f010c627",
+    "PAO/Cu6.0H.pao": "049b061193f6913417a9a867a19cc74ee1b8bee601d728cbdbb14570656fc54c",
+    "PAO/Cu6.0S.pao": "ff6e8237c28344444017057c505445279f9cd917c290ad63cac1961478228102",
+    "PAO/Fe8.0H.pao": "e2d6a5befea4b0f214d936dc810f9f219f41c6080f5580242597068dd0a344d6",
+    "PAO/Mn6.0.pao": "6f703434c7520d67cd9145de2e40ed98382f4fabfe462c580297998df8907d31",
+    "PAO/Mo7.0.pao": "ad4477cd0f71d0d5fcf269a4466a38369f0ba6cffd09f7fa846441fe883c8970",
+    "PAO/N6.0.pao": "063efc7ac0674c36e2ccb2c2ba0bc3aa953c94f39046b0c2acc4cf514c048ff7",
+    "PAO/Na9.0.pao": "0adc3fc93b6f8246f30b454a372c9b82caf5ccc1453788ffe4dda91bc58b4e0b",
+    "PAO/Ni6.0H.pao": "9cb346ea90ec72faf07270b4e8e6a719b8e64dfe75a770affdd3c3fd56a0cae1",
+    "PAO/Ni6.0S.pao": "7db801d0a65d9b06dfa1de2347cb6da8d9a021ad1886d47f7752ca9c770ad057",
+    "PAO/O5.0.pao": "2d33f5ce0ea9b6ef4230aba6e2d9761194aff800db3b1465cda090c235d0d40f",
+    "PAO/O6.0.pao": "ed4df18367ad3e4229a6028583d3a2ecd103076a634db86fd5e82f7075eb1cf1",
+    "PAO/Pd7.0.pao": "9602d382bf4b8c5daec415a3cdd9d8c91c7fbe6017aa6c3b80dc9720ef70b54f",
+    "PAO/Pt7.0.pao": "6b538646defba7371d1a8ce6e2b60f5d962642fc1c8dfc2442ab69b48fb0c896",
+    "PAO/S7.0.pao": "494033a0631b2e072fea8a9df165ab1e01f352f7418853f81a3a3af26164b5eb",
+    "PAO/Sc9.0.pao": "2476f898e3496f553e74e81fc2a059c5701776bcf741b10c0a528984ab116a34",
+    "PAO/Se7.0.pao": "f4920b5edd517e4c803fe1ed9c47d1c07dcf1f82410bdd675a036791eada9193",
+    "PAO/Sr10.0.pao": "b9cfc10b045c50a83835f178c843e5a20e9e49ee2b018fc7a69077e9ae3d3563",
+    "PAO/Ti7.0.pao": "5ed62c2e31bc8409dd6fdce207698bd90fa492abf719bb415e4ca0b39c23feca",
+    "PAO/V6.0.pao": "5e12ba24dfacdf698a4ca93071c370ac3580189ad40727728f4f824c8b171f4a",
+    "VPS/Ag_PBE19.vps": "dbfcc71cd073eb8905e4e68af17aba407e8c9920a022da5b1a9dc693a03bdbd7",
+    "VPS/Al_PBE19.vps": "ce8b9706cece01f7f35577ab982a861522afbbe35e83027a442e7f0d4895c690",
+    "VPS/Au_PBE19.vps": "65240de0a2580456e8742034bd42aea9ffcf95fa4a87bc7f0445b38bc8d4592b",
+    "VPS/Bi_CA19.vps": "bb43261e791b1b755a466232f4c5261491de476a174ef3be69efe5376c7579b7",
+    "VPS/Bi_PBE19.vps": "93865ed2b0b7dd41ac9a03885ca94aadae0bf76db7c44110a9ae6d1f566bdcf0",
+    "VPS/Ca_PBE19.vps": "c5c845059a6dbf313a5746bd51554c5a532214e91513e3b900a8c971e32be361",
+    "VPS/Cl_CA19.vps": "bca77093a6ce5ac527d3dfd7b9e7b396156ce532499607a5d58764a03a6393ac",
+    "VPS/Co_CA19S.vps": "a80af3769ba726cd06ad411dc99697487c57e6f509069a40ba576f94d067ac2a",
+    "VPS/Co_PBE19H.vps": "658e038cb1bb376161f8c47891c7371fa9ff5ff251686bb476159a84c0d4d29a",
+    "VPS/Cu_PBE19H.vps": "b11db6d021e27150b6296e739881d102fb772603e3304a69a3b7841382c54b05",
+    "VPS/Cu_PBE19S.vps": "8a7e5b704d5a72ea6e71be0c1dad4214668512dbc57c6dc9d4bd4ee7636aab3f",
+    "VPS/Fe_CA19S.vps": "32062d385db9b69c4d0e86c8fdfa2d2d420cb876b5a8392b5ceb9aaf9da40904",
+    "VPS/Fe_PBE19H.vps": "da6e95d6258557348ea5b242869f22f383033d8014fba701bccec8e16426e358",
+    "VPS/Mn_PBE19.vps": "5a06a9c926b9b586375647ab08509147339529cb2685ffe364ee1babf3e32867",
+    "VPS/Mo_CA19.vps": "60262c34d478a02c158f03d8cb0a62ecba3cd1b4191ced886256fa6524221326",
+    "VPS/N_PBE19.vps": "904c1c6e59a86448830178681a39cd3c4d14fb2daf9be8f4742673ddfc8e3466",
+    "VPS/Na_CA19.vps": "6ee60a9516bfda867406039c5c9f759d2b967640703ddeaeb3e8c16995377b4d",
+    "VPS/Ni_CA19S.vps": "43daac35da9cd0a33c7f670cf4d8fcb1e464f054b7670dab4772508bd8302a35",
+    "VPS/Ni_PBE19H.vps": "eae88b9b1d9c7279a20203fdafa97da38686b0cbfffea5241a69333d07bcc0b2",
+    "VPS/O_CA19.vps": "d5c892ccb655e953da945adf2b8f5fdbc012e7fcab2655a1931ea2e6e3b59af1",
+    "VPS/O_PBE19.vps": "afb469c2da38c80854b1bdf7df1f6da6dc8d7c874a75f0bf7c294a96046410fc",
+    "VPS/Pd_PBE19.vps": "71d075354f6a1e18d40257a900535f9707f4602777ac89bed296922e526fe636",
+    "VPS/Pt_PBE19.vps": "f1fa6e677a2f6f101ade6d728b31486d4720b5aca94fac49b3bf47b24f679ff4",
+    "VPS/S_CA19.vps": "bccec0c4bdb49e713643a6e728f48176b59283bf4c5903156a546f1852f69609",
+    "VPS/S_PBE19.vps": "07a7a505d6a273e52cdcd59ce47cf4f4cdbb1fe29f27ab92fa983120d259df36",
+    "VPS/Sc_PBE19.vps": "0e529a255e01fac092bc6125bd40665e446bec99319ba16c6e4c8592f99ccb68",
+    "VPS/Se_PBE19.vps": "594f5442860fabf86e0379ea823b6bfeea88cbb3b420a3170e046efd2f15cb48",
+    "VPS/Sr_PBE19.vps": "c68d7d67d0cd176d95a900de1b149d35eda50f4976c723861a93ac837beadbf5",
+    "VPS/Ti_PBE19.vps": "12a68ec05dbae219e99178514311f2bce6fcff6e42eb9b38b1ce6cd2e2b5c570",
+    "VPS/V_PBE19.vps": "6b4b5cf6d2858a9d02c7aa692aeeafc82b8f375ef16c869cf13ea3feb84b45f8"
+  }
+}
