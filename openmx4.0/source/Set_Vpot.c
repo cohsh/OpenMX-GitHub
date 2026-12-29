@@ -18,6 +18,9 @@
 #include "mpi.h"
 #include <omp.h>
 #include "atom_grid.h"
+#include "mixing_grid.h"
+#include "grid_potential.h"
+#include "fft_grid.h"
 
 
 static void Make_VNA_Grid();
@@ -36,19 +39,11 @@ void Set_Vpot(int MD_iter,
             2  \epsilon_XC - \mu_XC
   ****************************************************/
 
-  int i,j,k,n,nmax,ri,Mc_AN,Gc_AN,Rn,GNc,GRc;
-  int Nc,Nd,n1,n2,n3,Cwan,spin,MN,BN,DN,ct_AN;
-  int N2D,GNs,BN_AB,GN_AB;
-  int h_AN,Gh_AN,Hwan,Rnh,N3[4];
-  int hNgrid1,hNgrid2,hNgrid3,Ng1,Ng2,Ng3;
-  double Gx,Gy,Gz,sum,x,y,z;
-  double Cxyz[4],dx,dy,dz,r,xc,yc,zc;
+  int i,j,k,n,spin,BN,DN,ct_AN;
+  int BN_AB;
+  int N3[4],Ng1,Ng2,Ng3;
+  double Cxyz[4],dx,dy,dz,xc,yc,zc;
   int numprocs,myid;
-  double Stime_atom,Etime_atom;
-  double time15,time16; 
-
-  /* for OpenMP */
-  int OMPID,Nthrds,Nprocs;
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
@@ -114,21 +109,17 @@ void Set_Vpot(int MD_iter,
     yc = yc/(double)atomnum;
     zc = zc/(double)atomnum;
 
-    hNgrid1 = Ngrid1/2;
-    hNgrid2 = Ngrid2/2;
-    hNgrid3 = Ngrid3/2;
-
     /* calculate VEF_Grid in the partition B */
 
-    N2D = Ngrid1*Ngrid2;
-    GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid3;
+    const size_t first = FFT_LineStart(myid, numprocs, Ngrid1, Ngrid3);
 
     for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
        
-      GN_AB = BN_AB + GNs;
-      i = GN_AB/(Ngrid2*Ngrid3);
-      j = (GN_AB - i*(Ngrid2*Ngrid3))/Ngrid3;
-      k = GN_AB - i*(Ngrid2*Ngrid3) - j*Ngrid3;
+      const size_t point = first+BN_AB;
+      const size_t line = point/Ngrid3;
+      i = (int)(line/Ngrid2);
+      j = (int)(line%Ngrid2);
+      k = (int)(point%Ngrid3);
 
       Find_CGrids(1,i,j,k,Cxyz,N3);
       i = N3[1];
@@ -150,158 +141,17 @@ void Set_Vpot(int MD_iter,
                          Sum
   ****************************************************/
 
-  /* spin non-collinear */
-  if (SpinP_switch==3){  
-
-    /******************************
-     diagonal part 
-     spin=0:  11
-     spin=1:  22
-    ******************************/
-
-    if ( E_Field_switch==1 ){
-
-      if (ProExpn_VNA==0){
-        for (spin=0; spin<=1; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VNA_flag*VNA_Grid_B[MN]
-                                  + F_VEF_flag*VEF_Grid_B[MN];
-          }
-        }
-      }
-      else{
-        for (spin=0; spin<=1; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VEF_flag*VEF_Grid_B[MN];
-          }
-        }
-      }
-
-    }
-
-    else{  
-
-      if (ProExpn_VNA==0){
-        for (spin=0; spin<=1; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN] 
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VNA_flag*VNA_Grid_B[MN];
-          }
-        }
-      }
-      else{
-
-        for (spin=0; spin<=1; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN];
-          }
-        }
-      }
-    }
-
-    /******************************
-     off-diagonal part 
-     spin=2:  real 12
-     spin=3:  imaginary 12
-    ******************************/
-
-    for (spin=2; spin<=3; spin++){
-      for (MN=0; MN<My_NumGridB_AB; MN++){
-        Vpot_Grid_B[spin][MN] = F_Vxc_flag*Vxc_Grid_B[spin][MN];
-      }
+  for (spin=0; spin<=SpinP_switch; spin++){
+    for (int point=0; point<My_NumGridB_AB; point++){
+      Vpot_Grid_B[spin][point] = grid_potential(spin, point, dVHart_Grid_B,
+                                  Vxc_Grid_B[spin], VNA_Grid_B, VEF_Grid_B);
     }
   }
 
-  /* spin collinear */
-  else{
-
-    if ( E_Field_switch==1 ){
-
-      if (ProExpn_VNA==0){
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VNA_flag*VNA_Grid_B[MN]
-                                  + F_VEF_flag*VEF_Grid_B[MN];
-          }
-        }
-      }
-      else{
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VEF_flag*VEF_Grid_B[MN];
-          }
-        }
-      }
-
-    }
-    else{  
-      if (ProExpn_VNA==0){
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN]
-                                  + F_VNA_flag*VNA_Grid_B[MN];
-          }
-        }
-      }
-      else{
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (MN=0; MN<My_NumGridB_AB; MN++){
-            Vpot_Grid_B[spin][MN] = F_dVHart_flag*dVHart_Grid_B[MN]
-                                  + F_Vxc_flag*Vxc_Grid_B[spin][MN];
-          }
-        }
-      }
-    }
-  }
-
-  /*****************************************************
-    RMM-DIISV:
-    if (Mixing_switch==7), 
-    mixing of potential is performed here.
-  *****************************************************/
-
-  if ( Mixing_switch==7 ){
-
-    time15 = 0.0;
-
-    /********************************************* 
-     FFT of VKS, where FFT_Density is used for FFT 
-    *********************************************/
-
-    /* non-spin polarization */
-    if (SpinP_switch==0){
-      time15 += FFT_Density(6,ReVKSk[0][0],ImVKSk[0][0]);
-    }
-
-    /* collinear spin polarization */
-    else if (SpinP_switch==1) {
-      time15 += FFT_Density(6,ReVKSk[0][0],ImVKSk[0][0]);
-      time15 += FFT_Density(7,ReVKSk[0][1],ImVKSk[0][1]);
-    }
-
-    /* non-collinear spin polarization */
-    else if (SpinP_switch==3) {
-      time15 += FFT_Density(6,ReVKSk[0][0],ImVKSk[0][0]);
-      time15 += FFT_Density(7,ReVKSk[0][1],ImVKSk[0][1]);
-      time15 += FFT_Density(8,ReVKSk[0][2],ImVKSk[0][2]);
-    }
-
-    /********************************************* 
-                     call Mixing_V
-    *********************************************/
-
-    time16 = Mixing_V(MD_iter,SCF_iter,SCF_iter0);
+  if (Mixing_switch==7){
+    for (spin=0; spin<Mixing_Grid_Channels(); spin++)
+      FFT_Density(6+spin,ReVKSk[0][spin],ImVKSk[0][spin]);
+    Mixing_V(MD_iter,SCF_iter,SCF_iter0);
   }
 
   /******************************************************

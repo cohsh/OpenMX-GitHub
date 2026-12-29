@@ -335,8 +335,9 @@ DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Fo
 Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o eh0.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h
 radial_transform.o FT_PAO.o FT_NLP.o FT_VNA.o FT_ProExpn_VNA.o FT_ProductPAO.o: radial_transform.h radial_bessel.h force_density.h
 force_projector.o: force_spin.h
-Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o: mixing_grid.h
-FFT_INDEX_OBJECTS = Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
+Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o Set_Vpot.o: mixing_grid.h
+force_grid.o Set_Vpot.o: grid_potential.h
+FFT_INDEX_OBJECTS = Set_Vpot.o Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
 $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
 TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h

@@ -3,11 +3,16 @@
 
 #include "fft_index.h"
 
-/* Local CB slabs start on the first point of a complete k1 line. */
+/* AB and CB partitions own complete lines along different axes. */
+static inline size_t FFT_LineStart(int rank, int ranks, int outer, int width)
+{
+  size_t lines = (size_t)outer*Ngrid2;
+  return ((rank*lines + ranks-1)/ranks)*width;
+}
+
 static inline size_t FFT_CB_Start(int rank, int ranks)
 {
-  size_t lines = (size_t)Ngrid3*Ngrid2;
-  return ((rank*lines + ranks-1)/ranks)*Ngrid1;
+  return FFT_LineStart(rank, ranks, Ngrid3, Ngrid1);
 }
 
 static inline double FFT_CB_Norm2(size_t index, int *k1, int *k2, int *k3)

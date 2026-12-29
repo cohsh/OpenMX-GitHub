@@ -5,6 +5,7 @@
 #include "openmx_common.h"
 #include "force_density.h"
 #include "grid_orbitals.h"
+#include "grid_potential.h"
 
 /* Use the CA-LDA energy for Total_Energy and its potential for the
    derivatives. Only the latter need the B-to-C grid exchange. */
@@ -35,16 +36,9 @@ static inline void derivative_potential(int point, double *v)
     for (int s=0; s<=SpinP_switch; s++) v[s] = 0.0;
     return;
   }
-  int diagonal = SpinP_switch==0 ? 1 : 2;
-  for (int s=0; s<diagonal; s++){
-    double value = F_dVHart_flag*dVHart_Grid[point] + F_Vxc_flag*Vxc_Grid[s][point];
-    if (ProExpn_VNA==0) value += F_VNA_flag*VNA_Grid[point];
-    if (E_Field_switch==1) value += F_VEF_flag*VEF_Grid[point];
-    v[s] = (SpinP_switch==0 ? 4.0 : 2.0)*value;
-  }
-  if (SpinP_switch==3){
-    v[2] = 4.0*(F_Vxc_flag*Vxc_Grid[2][point]);
-    v[3] = 4.0*(-F_Vxc_flag*Vxc_Grid[3][point]);
+  for (int s=0; s<=SpinP_switch; s++){
+    double scale = SpinP_switch==0 ? 4.0 : (s<2 ? 2.0 : (s==2 ? 4.0 : -4.0));
+    v[s] = scale*grid_potential(s, point, dVHart_Grid, Vxc_Grid[s], VNA_Grid, VEF_Grid);
   }
 }
 
