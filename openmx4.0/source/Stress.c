@@ -14,6 +14,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "grid_d_to_b.h"
 #include "force_density.h"
 #include "force_projector.h"
 #include "eh0.h"
@@ -893,7 +894,7 @@ void Stress3()
 
   /* begin(yshiihara) */
   int spin;
-  int Ng1, Ng2, Ng3, DN, BN;
+  int BN;
   int XC_P_switch_stress;
 
   /* Stress */	
@@ -914,7 +915,7 @@ void Stress3()
   /* for GGA stress */
   if (XC_switch == 4) {
 
-    int i, j, k, n, spinmax;
+    int i, spinmax;
     double My_Stress2[2][9], Stress2[2][9];
     double ***Axc_D;
     double ***Axc_B;
@@ -959,36 +960,13 @@ void Stress3()
     /* first argument in Set_XC_Grid was added by S.Ryee */
     Set_XC_Grid(2,XC_P_switch_stress, XC_switch,
 		Density_Grid_D[0], Density_Grid_D[1],
-		Density_Grid_D[2], Density_Grid_D[3],
+		NULL, NULL,
 		NULL, NULL, NULL, NULL,
 		Axc_D, dDen_D);
 
-    /* change data structure: D -> B -> C */
-
-    for (spin = 0; spin <= 1; spin++) {
-      Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-      Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-      Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-      for (n = 0; n<Num_Rcv_Grid_B2D[myid]; n++) {
-	DN = Index_Rcv_Grid_B2D[myid][n];
-	BN = Index_Snd_Grid_B2D[myid][n];
-
-	i = DN / (Ng2*Ng3);
-	j = (DN - i*Ng2*Ng3) / Ng3;
-	k = DN - i*Ng2*Ng3 - j*Ng3;
-
-	if (!(i <= 1 || (Ng1 - 2) <= i || j <= 1 || (Ng2 - 2) <= j || k <= 1 || (Ng3 - 2) <= k)) {
-
-	  Axc_B[spin][0][BN] = Axc_D[spin][0][DN];
-	  Axc_B[spin][1][BN] = Axc_D[spin][1][DN];
-	  Axc_B[spin][2][BN] = Axc_D[spin][2][DN];
-
-	  dDen_B[spin][0][BN] = dDen_D[spin][0][DN];
-	  dDen_B[spin][1][BN] = dDen_D[spin][1][DN];
-	  dDen_B[spin][2][BN] = dDen_D[spin][2][DN];
-	}
-      }
+    for (spin=0; spin<2; spin++){
+      copy_grid_d_to_b(myid, 3, Axc_D[spin], Axc_B[spin]);
+      copy_grid_d_to_b(myid, 3, dDen_D[spin], dDen_B[spin]);
     }
 
     /* loop for BN */

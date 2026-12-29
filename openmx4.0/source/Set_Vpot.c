@@ -22,6 +22,7 @@
 #include "grid_potential.h"
 #include "fft_grid.h"
 #include "openmx_profile.h"
+#include "grid_d_to_b.h"
 
 
 static void Make_VNA_Grid();
@@ -40,9 +41,9 @@ void Set_Vpot(int MD_iter,
             2  \epsilon_XC - \mu_XC
   ****************************************************/
 
-  int i,j,k,n,spin,BN,DN,ct_AN;
+  int i,j,k,spin,ct_AN;
   int BN_AB;
-  int N3[4],Ng1,Ng2,Ng3;
+  int N3[4];
   double Cxyz[4],dx,dy,dz,xc,yc,zc;
   int numprocs,myid;
 
@@ -55,36 +56,11 @@ void Set_Vpot(int MD_iter,
   ****************************************************/
 
   double timer = OpenMX_StartTimer(0);
-  Set_XC_Grid(SCF_iter,XC_P_switch,XC_switch,
-	      Density_Grid_D[0],Density_Grid_D[1],
-	      Density_Grid_D[2],Density_Grid_D[3],
-	      Vxc_Grid_D[0], Vxc_Grid_D[1],
-	      Vxc_Grid_D[2], Vxc_Grid_D[3],
-	      NULL,NULL);
-
+  set_vxc_on_d(SCF_iter, XC_P_switch);
   OpenMX_StopTimer(PROFILE_POTENTIAL_XC, timer, 0);
   timer = OpenMX_StartTimer(0);
-  /* copy Vxc_Grid_D to Vxc_Grid_B */
 
-  Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-  Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-  Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-  for (n=0; n<Num_Rcv_Grid_B2D[myid]; n++){
-    DN = Index_Rcv_Grid_B2D[myid][n];
-    BN = Index_Snd_Grid_B2D[myid][n];
-
-    i = DN/(Ng2*Ng3);
-    j = (DN-i*Ng2*Ng3)/Ng3;
-    k = DN - i*Ng2*Ng3 - j*Ng3; 
-
-    if ( !(i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k)){
-      for (spin=0; spin<=SpinP_switch; spin++){
-	Vxc_Grid_B[spin][BN] = Vxc_Grid_D[spin][DN];
-      }
-    }
-  }
-
+  copy_vxc_d_to_b(myid);
   OpenMX_StopTimer(PROFILE_POTENTIAL_MAP, timer, 0);
   timer = OpenMX_StartTimer(0);
   if (SCF_iter<=2 && ProExpn_VNA==0) Make_VNA_Grid();
