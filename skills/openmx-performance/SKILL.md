@@ -34,6 +34,9 @@ description: Run and resume OpenMX CPU or GPU benchmarks, compare time and memor
   to vary one factor at a time. Report wall time, peak process RSS, SCF
   counts and dominant stage times. Compare the same layout across builds
   and compute strong scaling within one build.
+- **Materials coverage.** Select [periodic Band cases](../../docs/benchmarks.md#compare-periodic-materials)
+  with `plan materials --version v3`. Compare each system to its own
+  upstream run. Keep partial results separate from full-set results.
 - **One fixed structure on a single rank.** Use the
   [paired benchmark](../../docs/profiling.md#compare-two-executables)
   for a custom case or a repeatability check. Set cost limits from

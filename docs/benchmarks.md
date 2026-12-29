@@ -28,6 +28,33 @@ python3 tools/openmx_suite.py plan standard
 python3 tools/openmx_suite.py plan standard --data openmx4.0/DFT_DATA19
 ```
 
+## Compare periodic materials
+
+The optional [v3 materials set](../benchmarks/v3.json) uses 31 distinct
+periodic systems from the OpenMX examples. It covers metals, nitrides,
+oxides, a salt, chalcogenides, slabs, graphene and a periodic chain.
+Each case uses the Band solver at fixed coordinates with the v1 standard
+sampling protocol. The daily regression set stays small.
+
+Inspect the full plan, then use the [CPU workflow](#run-the-cpu-workflow)
+to measure a selected case against unmodified OpenMX 4.0.1.
+
+```sh
+python3 tools/openmx_suite.py plan materials --version v3 --data openmx4.0/DFT_DATA19
+run_study materials salt --version v3 --case nacl --direct --export records
+```
+
+Omit `--case nacl` to measure the full set in a fresh directory. Report
+subsets by name. Check the resolved input before interpreting a result.
+For example, the Ag, Au and Pd slabs omit empty basis centers. CoO, FeO,
+MnO and NiO require opposite signed moments on the two metal sites as
+well as a small net moment. A collapsed magnetic solution can have the
+same net moment as an antiferromagnet.
+
+The meshes and spin constraints define reproducible workloads. Establish
+k-point convergence and the relevant magnetic ground state independently
+before using any of these inputs for materials predictions.
+
 ## Local DC-LNO solves
 
 Use `run_study large silicon --case silicon-lno --direct` with the

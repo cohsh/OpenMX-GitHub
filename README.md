@@ -18,6 +18,8 @@ This fork supports [optional CUDA acceleration](docs/benchmarks.md#optional-cuda
 
 ## CPU development and reproducibility
 
+Use the [periodic materials suite](docs/benchmarks.md#compare-periodic-materials) to compare the Band solver with upstream across bulk crystals, surfaces and low-dimensional systems.
+
 For changes on this branch, record the exact Git revision with the build and input.
 The [CPU checks](openmx4.0/tests/README.md) cover signed FFT indices, SCF mixing
 coefficients and the C API. Run `python3 tools/openmx_scf.py run.std` to summarize

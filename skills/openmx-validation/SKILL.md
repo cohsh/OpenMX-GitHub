@@ -38,6 +38,9 @@ Replay with `python3 tools/openmx_suite.py report study`. Inspect both
   check the case list and layouts against the selected catalog. Keep
   subsets distinct. Verify agreement between layouts before reporting
   efficiency. Repeated cells and denser meshes change the physics sampled.
+- For [periodic materials](../../docs/benchmarks.md#compare-periodic-materials),
+  check the intended magnetic branch, including signed site moments
+  where specified. Agreement in total magnetization alone can hide a collapse.
 - For an invalid case, locate the first rejection, including warm-ups.
   Check the [suite requirements](../../docs/benchmarks.md#interpret-the-checks)
   against the observed layout, grid, species and physical state. Trace a
