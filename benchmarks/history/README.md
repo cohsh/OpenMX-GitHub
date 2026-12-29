@@ -4,6 +4,7 @@
 
 The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measurements](../../docs/band-performance.md) predate the fixed suites.
 
+- [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → 7984a3c](2026-12-29-standard-e4064c1af556.json)
 - [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → c74e398](2026-12-29-standard-da0b2db32f2b.json)
 - [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → eef9e8d](2026-12-29-standard-c490b1432158.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Ca · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-fa6d9de90c25.json)
