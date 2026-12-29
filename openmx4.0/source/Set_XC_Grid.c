@@ -1,10 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
 #include "mpi.h"
 #include "lapack_prototypes.h"
+#include "openmx_profile.h"
 #include <omp.h>
 
 void Inverse(int n, double **a, double **ia);
@@ -103,12 +105,7 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
    OUTPUT    dDen_Grid[2(spin)][3(x,y,z)][My_NumGridD] : dn/dx, dn/dy, dn/dz 
   ***********************************************************************************************/
 
-  static int firsttime=1;
-  int MN,MN1,MN2,i,j,k,ri,ri1,ri2;
-  int i1,i2,j1,j2,k1,k2,n,nmax,po;
-  int Ng1,Ng2,Ng3;
-  int dDen_Grid_NULL_flag;
-  int dEXC_dGD_NULL_flag;
+  int MN, Ng1=0, Ng2=0, Ng3=0;
   double den_min=1.0e-14; 
   double Ec_unif[1],Vc_unif[2],Exc[2],Vxc[2];
   double Ex[2],Ec[2];  
@@ -116,260 +113,78 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
   double ED[2],GDENS[3][2];
   double DEXDD[2],DECDD[2];
   double DEXDGD[3][2],DECDGD[3][2];
-  double up_x_a,up_x_b,up_x_c;
-  double up_y_a,up_y_b,up_y_c;
-  double up_z_a,up_z_b,up_z_c;
-  double dn_x_a,dn_x_b,dn_x_c;
-  double dn_y_a,dn_y_b,dn_y_c;
-  double dn_z_a,dn_z_b,dn_z_c;
-  double up_a,up_b,up_c;
-  double dn_a,dn_b,dn_c;
-
   double tmp0,tmp1;
   double cot,sit,sip,cop,phi,theta;
-  double detA,igtv[4][4];
   XCStencil stencil;
-  int dDen_Grid_calc_method;
-  int OMPID,Nthrds;
+  double *work = NULL;
+  double *fields[2][3], **scratch[2] = {fields[0], fields[1]};
+  double timer = OpenMX_StartTimer(0);
 
-  /****************************************************
-                 allocation of arrays
-  ****************************************************/
-
-  dDen_Grid_NULL_flag = 0;
-
-  if ( XC_switch==4 && dDen_Grid==NULL){
-
-    dDen_Grid_NULL_flag = 1;
-
-    dDen_Grid = (double***)malloc(sizeof(double**)*2); 
-    for (k=0; k<=1; k++){
-      dDen_Grid[k] = (double**)malloc(sizeof(double*)*3); 
-      for (i=0; i<3; i++){
-        dDen_Grid[k][i] = (double*)malloc(sizeof(double)*My_NumGridD); 
-        for (j=0; j<My_NumGridD; j++) dDen_Grid[k][i][j] = 0.0;
-      }
+  /* Each point consumes both spin gradients before writing its derivative.
+     The divergence starts after the parallel loop. Caller-owned gradients
+     and derivatives (e.g. stress) must remain separate. */
+  if (XC_switch==4 && (!dDen_Grid || (XC_P_switch!=0 && !dEXC_dGD))){
+    const size_t points = My_NumGridD ? My_NumGridD : 1;
+    if (points<=SIZE_MAX/(6*sizeof(double))) work = malloc(points*6*sizeof(double));
+    if (!work){
+      fprintf(stderr, "Cannot allocate the exchange-correlation workspace.\n");
+      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+      exit(EXIT_FAILURE);
     }
+    for (int spin=0; spin<2; spin++)
+      for (int axis=0; axis<3; axis++)
+        fields[spin][axis] = work + points*(3*spin+axis);
+    if (!dDen_Grid) dDen_Grid = scratch;
+    if (!dEXC_dGD && XC_P_switch!=0) dEXC_dGD = scratch;
   }
-
-  dEXC_dGD_NULL_flag = 0;
-
-  if ( XC_switch==4 && dEXC_dGD==NULL){
-
-    dEXC_dGD_NULL_flag = 1;
-
-    dEXC_dGD = (double***)malloc(sizeof(double**)*2); 
-    for (k=0; k<=1; k++){
-      dEXC_dGD[k] = (double**)malloc(sizeof(double*)*3); 
-      for (i=0; i<3; i++){
-	dEXC_dGD[k][i] = (double*)malloc(sizeof(double)*My_NumGridD); 
-	for (j=0; j<My_NumGridD; j++) dEXC_dGD[k][i][j] = 0.0;
-      }
-    }
-  }
-
-  /****************************************************
-     calculate dDen_Grid
-  ****************************************************/
-
-  dDen_Grid_calc_method = 2;
+  OpenMX_StopTimer(PROFILE_XC_WORKSPACE, timer, 0);
 
   if (XC_switch==4){
+    timer = OpenMX_StartTimer(0);
+    Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
+    Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
+    Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
 
-    if (dDen_Grid_calc_method==1){
- 
-      detA =
-          gtv[1][1]*gtv[2][2]*gtv[3][3]
-	+ gtv[1][2]*gtv[2][3]*gtv[3][1]
-	+ gtv[1][3]*gtv[2][1]*gtv[3][2]
-	- gtv[1][3]*gtv[2][2]*gtv[3][1]
-	- gtv[1][2]*gtv[2][1]*gtv[3][3]
-	- gtv[1][1]*gtv[2][3]*gtv[3][2];     
+    /* Avoid an inversion on partitions without active interior points. */
+    for (MN=0; MN<My_NumGridD; MN++){
+      if (den_min<Den0[MN]+Den1[MN] && xc_interior(MN, Ng1, Ng2, Ng3, 1)){
+        prepare_xc_stencil(&stencil, Ng2, Ng3);
+        break;
+      }
+    }
 
-      igtv[1][1] =  (gtv[2][2]*gtv[3][3] - gtv[2][3]*gtv[3][2])/detA;
-      igtv[2][1] = -(gtv[2][1]*gtv[3][3] - gtv[2][3]*gtv[3][1])/detA;
-      igtv[3][1] =  (gtv[2][1]*gtv[3][2] - gtv[2][2]*gtv[3][1])/detA; 
-
-      igtv[1][2] = -(gtv[1][2]*gtv[3][3] - gtv[1][3]*gtv[3][2])/detA;
-      igtv[2][2] =  (gtv[1][1]*gtv[3][3] - gtv[1][3]*gtv[3][1])/detA;
-      igtv[3][2] = -(gtv[1][1]*gtv[3][2] - gtv[1][2]*gtv[3][1])/detA; 
-
-      igtv[1][3] =  (gtv[1][2]*gtv[2][3] - gtv[1][3]*gtv[2][2])/detA;
-      igtv[2][3] = -(gtv[1][1]*gtv[2][3] - gtv[1][3]*gtv[2][1])/detA;
-      igtv[3][3] =  (gtv[1][1]*gtv[2][2] - gtv[1][2]*gtv[2][1])/detA; 
-
-#pragma omp parallel shared(My_NumGridD,Min_Grid_Index_D,Max_Grid_Index_D,igtv,dDen_Grid,PCCDensity_Grid_D,PCC_switch,Den0,Den1,Den2,Den3,den_min) private(OMPID,Nthrds,nmax,n,i,j,k,ri,ri1,ri2,i1,i2,j1,j2,k1,k2,MN,MN1,MN2,up_a,dn_a,up_b,dn_b,up_c,dn_c,Ng1,Ng2,Ng3)
-      {
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-
-	Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-	Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-	Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-	for (MN=OMPID; MN<My_NumGridD; MN+=Nthrds){
-
-	  i = MN/(Ng2*Ng3);
-	  j = (MN-i*Ng2*Ng3)/Ng3;
-	  k = MN - i*Ng2*Ng3 - j*Ng3; 
-
-	  if ( i==0 || i==(Ng1-1) || j==0 || j==(Ng2-1) || k==0 || k==(Ng3-1) ){
-
-	    dDen_Grid[0][0][MN] = 0.0;
-	    dDen_Grid[0][1][MN] = 0.0;
-	    dDen_Grid[0][2][MN] = 0.0;
-	    dDen_Grid[1][0][MN] = 0.0;
-	    dDen_Grid[1][1][MN] = 0.0;
-	    dDen_Grid[1][2][MN] = 0.0;
-	  }
-
-	  else {
-
-	    /* set i1, i2, j1, j2, k1, and k2 */ 
-
-	    i1 = i - 1;
-	    i2 = i + 1;
-
-	    j1 = j - 1;
-	    j2 = j + 1;
-
-	    k1 = k - 1;
-	    k2 = k + 1;
-
-	    /* set dDen_Grid */
-
-	    if ( den_min<(Den0[MN]+Den1[MN]) ){
-
-	      /* a-axis */
-
-	      MN1 = i1*Ng2*Ng3 + j*Ng3 + k;
-	      MN2 = i2*Ng2*Ng3 + j*Ng3 + k;
-
-	      if (PCC_switch==0) {
-		up_a = Den0[MN2] - Den0[MN1];
-		dn_a = Den1[MN2] - Den1[MN1];
-	      }
-	      else if (PCC_switch==1) {
-		up_a = Den0[MN2] + PCCDensity_Grid_D[0][MN2]
-		     - Den0[MN1] - PCCDensity_Grid_D[0][MN1];
-		dn_a = Den1[MN2] + PCCDensity_Grid_D[1][MN2]
-		     - Den1[MN1] - PCCDensity_Grid_D[1][MN1];
-	      }
-
-	      /* b-axis */
-
-	      MN1 = i*Ng2*Ng3 + j1*Ng3 + k; 
-	      MN2 = i*Ng2*Ng3 + j2*Ng3 + k; 
-
-	      if (PCC_switch==0) {
-		up_b = Den0[MN2] - Den0[MN1];
-		dn_b = Den1[MN2] - Den1[MN1];
-	      }
-	      else if (PCC_switch==1) {
-		up_b = Den0[MN2] + PCCDensity_Grid_D[0][MN2]
-		     - Den0[MN1] - PCCDensity_Grid_D[0][MN1];
-		dn_b = Den1[MN2] + PCCDensity_Grid_D[1][MN2]
-		     - Den1[MN1] - PCCDensity_Grid_D[1][MN1];
-	      }
-
-	      /* c-axis */
-
-	      MN1 = i*Ng2*Ng3 + j*Ng3 + k1; 
-	      MN2 = i*Ng2*Ng3 + j*Ng3 + k2; 
-
-	      if (PCC_switch==0) {
-		up_c = Den0[MN2] - Den0[MN1];
-		dn_c = Den1[MN2] - Den1[MN1];
-	      }
-	      else if (PCC_switch==1) {
-		up_c = Den0[MN2] + PCCDensity_Grid_D[0][MN2]
-		     - Den0[MN1] - PCCDensity_Grid_D[0][MN1];
-		dn_c = Den1[MN2] + PCCDensity_Grid_D[1][MN2]
-		     - Den1[MN1] - PCCDensity_Grid_D[1][MN1];
-	      }
-
-	      /* up */
-
-	      dDen_Grid[0][0][MN] = 0.5*(igtv[1][1]*up_a + igtv[1][2]*up_b + igtv[1][3]*up_c);
-	      dDen_Grid[0][1][MN] = 0.5*(igtv[2][1]*up_a + igtv[2][2]*up_b + igtv[2][3]*up_c);
-	      dDen_Grid[0][2][MN] = 0.5*(igtv[3][1]*up_a + igtv[3][2]*up_b + igtv[3][3]*up_c);
-
-	      /* down */
-
-	      dDen_Grid[1][0][MN] = 0.5*(igtv[1][1]*dn_a + igtv[1][2]*dn_b + igtv[1][3]*dn_c);
-	      dDen_Grid[1][1][MN] = 0.5*(igtv[2][1]*dn_a + igtv[2][2]*dn_b + igtv[2][3]*dn_c);
-	      dDen_Grid[1][2][MN] = 0.5*(igtv[3][1]*dn_a + igtv[3][2]*dn_b + igtv[3][3]*dn_c);
-	    }
-
-	    else{
-	      dDen_Grid[0][0][MN] = 0.0;
-	      dDen_Grid[0][1][MN] = 0.0;
-	      dDen_Grid[0][2][MN] = 0.0;
-	      dDen_Grid[1][0][MN] = 0.0;
-	      dDen_Grid[1][1][MN] = 0.0;
-	      dDen_Grid[1][2][MN] = 0.0;
-	    }
-
-	  } /* else */
-
-	} /* MN */
-
-#pragma omp flush(dDen_Grid)
-
-      } /* #pragma omp parallel */
-
-    } // end of if (dDen_Grid_calc_method==1)
-
-    else if (dDen_Grid_calc_method==2){
-
-      Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-      Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-      Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-      /* Avoid an inversion on partitions without active interior points. */
-      for (MN=0; MN<My_NumGridD; MN++){
-        if (den_min<Den0[MN]+Den1[MN] && xc_interior(MN, Ng1, Ng2, Ng3, 1)){
-          prepare_xc_stencil(&stencil, Ng2, Ng3);
-          break;
+#pragma omp parallel for schedule(static,256)
+    for (MN=0; MN<My_NumGridD; MN++){
+      if (den_min<Den0[MN]+Den1[MN] && xc_interior(MN, Ng1, Ng2, Ng3, 1)){
+        double up[XCPoints], down[XCPoints];
+        for (int q=0; q<XCPoints; q++){
+          const int n = MN + stencil.offset[q];
+          up[q] = Den0[n];
+          down[q] = Den1[n];
+          if (PCC_switch==1){
+            up[q] += PCCDensity_Grid_D[0][n];
+            down[q] += PCCDensity_Grid_D[1][n];
+          }
+        }
+        for (int axis=0; axis<3; axis++){
+          double sum0 = 0.0, sum1 = 0.0;
+          add_xc_derivative(stencil.weight[axis], NULL, up, down, &sum0, &sum1);
+          dDen_Grid[0][axis][MN] = sum0;
+          dDen_Grid[1][axis][MN] = sum1;
         }
       }
-
-#pragma omp parallel for schedule(static)
-      for (MN=0; MN<My_NumGridD; MN++){
-        if (den_min<Den0[MN]+Den1[MN] && xc_interior(MN, Ng1, Ng2, Ng3, 1)){
-          double up[XCPoints], down[XCPoints];
-          for (int q=0; q<XCPoints; q++){
-            const int n = MN + stencil.offset[q];
-            up[q] = Den0[n];
-            down[q] = Den1[n];
-            if (PCC_switch==1){
-              up[q] += PCCDensity_Grid_D[0][n];
-              down[q] += PCCDensity_Grid_D[1][n];
-            }
-          }
-          for (int axis=0; axis<3; axis++){
-            double sum0 = 0.0, sum1 = 0.0;
-            add_xc_derivative(stencil.weight[axis], NULL, up, down, &sum0, &sum1);
-            dDen_Grid[0][axis][MN] = sum0;
-            dDen_Grid[1][axis][MN] = sum1;
-          }
-        }
-        else {
-          for (int axis=0; axis<3; axis++){
-            dDen_Grid[0][axis][MN] = dDen_Grid[1][axis][MN] = 0.0;
-          }
+      else {
+        for (int axis=0; axis<3; axis++){
+          dDen_Grid[0][axis][MN] = dDen_Grid[1][axis][MN] = 0.0;
         }
       }
-    } // end of else if (dDen_Grid_calc_method==2)
+    }
+    OpenMX_StopTimer(PROFILE_XC_GRADIENT, timer, 0);
+  }
 
-  } /* if (XC_switch==4) */ 
-
-  /****************************************************
-   loop MN
-  ****************************************************/
-
-#pragma omp parallel for schedule(static) private(tot_den,tmp0,tmp1,ED,Exc,Ec_unif,Vc_unif,Vxc,Ex_unif,Vx_unif,GDENS,DEXDD,DECDD,DEXDGD,DECDGD)
+  /* Spread high-density regions over the team without splitting points. */
+  timer = OpenMX_StartTimer(0);
+#pragma omp parallel for schedule(static,256) private(tot_den,tmp0,tmp1,ED,Exc,Ex,Ec,Ec_unif,Vc_unif,Vxc,Ex_unif,Vx_unif,GDENS,DEXDD,DECDD,DEXDGD,DECDGD)
     for (MN=0; MN<My_NumGridD; MN++){
 
       switch (XC_switch){
@@ -675,149 +490,35 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
                when GGA and XC_P_switch!=0
   ****************************************************/
 
+  OpenMX_StopTimer(PROFILE_XC_FUNCTIONAL, timer, 0);
   if (XC_switch==4 && (XC_P_switch==1 || XC_P_switch==2)){
+    timer = OpenMX_StartTimer(0);
 
-    if (dDen_Grid_calc_method==1){
-
-#pragma omp parallel shared(Min_Grid_Index_D,Max_Grid_Index_D,My_NumGridD,XC_P_switch,Vxc0,Vxc1,Vxc2,Vxc3,igtv,dEXC_dGD,Den0,Den1,Den2,Den3,den_min) private(OMPID,Nthrds,nmax,i,j,k,ri,ri1,ri2,i1,i2,j1,j2,k1,k2,MN,MN1,MN2,up_x_a,up_y_a,up_z_a,dn_x_a,dn_y_a,dn_z_a,up_x_b,up_y_b,up_z_b,dn_x_b,dn_y_b,dn_z_b,up_x_c,up_y_c,up_z_c,dn_x_c,dn_y_c,dn_z_c,tmp0,tmp1,Ng1,Ng2,Ng3)
-      {
-
-	OMPID = omp_get_thread_num();
-	Nthrds = omp_get_num_threads();
-
-	Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-	Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-	Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-	for (MN=OMPID; MN<My_NumGridD; MN+=Nthrds){
-
-	  i = MN/(Ng2*Ng3);
-	  j = (MN-i*Ng2*Ng3)/Ng3;
-	  k = MN - i*Ng2*Ng3 - j*Ng3; 
-
-	  if ( i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k ){
-
-	    Vxc0[MN] = 0.0;
-	    Vxc1[MN] = 0.0;
-	  }
- 
-	  else {
-
-	    /* set i1, i2, j1, j2, k1, and k2 */ 
-
-	    i1 = i - 1;
-	    i2 = i + 1;
-
-	    j1 = j - 1;
-	    j2 = j + 1;
-
-	    k1 = k - 1;
-	    k2 = k + 1;
-
-	    /* set Vxc_Grid */
-
-	    if ( den_min<(Den0[MN]+Den1[MN]) ){
-
-	      /* a-axis */
-
-	      MN1 = i1*Ng2*Ng3 + j*Ng3 + k;
-	      MN2 = i2*Ng2*Ng3 + j*Ng3 + k;
-
-	      up_x_a = dEXC_dGD[0][0][MN2] - dEXC_dGD[0][0][MN1];
-	      up_y_a = dEXC_dGD[0][1][MN2] - dEXC_dGD[0][1][MN1];
-	      up_z_a = dEXC_dGD[0][2][MN2] - dEXC_dGD[0][2][MN1];
-
-	      dn_x_a = dEXC_dGD[1][0][MN2] - dEXC_dGD[1][0][MN1];
-	      dn_y_a = dEXC_dGD[1][1][MN2] - dEXC_dGD[1][1][MN1];
-	      dn_z_a = dEXC_dGD[1][2][MN2] - dEXC_dGD[1][2][MN1];
-
-	      /* b-axis */
-
-	      MN1 = i*Ng2*Ng3 + j1*Ng3 + k; 
-	      MN2 = i*Ng2*Ng3 + j2*Ng3 + k; 
-
-	      up_x_b = dEXC_dGD[0][0][MN2] - dEXC_dGD[0][0][MN1];
-	      up_y_b = dEXC_dGD[0][1][MN2] - dEXC_dGD[0][1][MN1];
-	      up_z_b = dEXC_dGD[0][2][MN2] - dEXC_dGD[0][2][MN1];
-
-	      dn_x_b = dEXC_dGD[1][0][MN2] - dEXC_dGD[1][0][MN1];
-	      dn_y_b = dEXC_dGD[1][1][MN2] - dEXC_dGD[1][1][MN1];
-	      dn_z_b = dEXC_dGD[1][2][MN2] - dEXC_dGD[1][2][MN1];
-
-	      /* c-axis */
-
-	      MN1 = i*Ng2*Ng3 + j*Ng3 + k1; 
-	      MN2 = i*Ng2*Ng3 + j*Ng3 + k2; 
-
-	      up_x_c = dEXC_dGD[0][0][MN2] - dEXC_dGD[0][0][MN1];
-	      up_y_c = dEXC_dGD[0][1][MN2] - dEXC_dGD[0][1][MN1];
-	      up_z_c = dEXC_dGD[0][2][MN2] - dEXC_dGD[0][2][MN1];
-
-	      dn_x_c = dEXC_dGD[1][0][MN2] - dEXC_dGD[1][0][MN1];
-	      dn_y_c = dEXC_dGD[1][1][MN2] - dEXC_dGD[1][1][MN1];
-	      dn_z_c = dEXC_dGD[1][2][MN2] - dEXC_dGD[1][2][MN1];
-
-	      /* up */
-
-	      tmp0 = igtv[1][1]*up_x_a + igtv[1][2]*up_x_b + igtv[1][3]*up_x_c
-		   + igtv[2][1]*up_y_a + igtv[2][2]*up_y_b + igtv[2][3]*up_y_c
-		   + igtv[3][1]*up_z_a + igtv[3][2]*up_z_b + igtv[3][3]*up_z_c;
-	      tmp0 = 0.5*tmp0;
-
-	      /* down */
-
-	      tmp1 = igtv[1][1]*dn_x_a + igtv[1][2]*dn_x_b + igtv[1][3]*dn_x_c
-	 	   + igtv[2][1]*dn_y_a + igtv[2][2]*dn_y_b + igtv[2][3]*dn_y_c
-		   + igtv[3][1]*dn_z_a + igtv[3][2]*dn_z_b + igtv[3][3]*dn_z_c;
-	      tmp1 = 0.5*tmp1;
-
-	      /* XC potential */
-
-	      if (XC_P_switch==1){
-		Vxc0[MN] -= tmp0; 
-		Vxc1[MN] -= tmp1;
-	      }
-
-	      /* XC energy density - XC potential */
-
-	      else if (XC_P_switch==2){
-		Vxc0[MN] += tmp0; 
-		Vxc1[MN] += tmp1;
-	      }
-
-	    }
-	  }
-	}
-
+    /* Divergence uses a second layer of neighbors. */
+#pragma omp parallel for schedule(static,256)
+    for (MN=0; MN<My_NumGridD; MN++){
+      if (!(den_min<Den0[MN]+Den1[MN])) continue;
+      if (!xc_interior(MN, Ng1, Ng2, Ng3, 2)){
+        Vxc0[MN] = 0.0;
+        Vxc1[MN] = 0.0;
+        continue;
+      }
+      double sum0 = 0.0, sum1 = 0.0;
+      for (int axis=0; axis<3; axis++){
+        add_xc_derivative(stencil.weight[axis], stencil.offset,
+                          dEXC_dGD[0][axis]+MN, dEXC_dGD[1][axis]+MN,
+                          &sum0, &sum1);
+      }
+      if (XC_P_switch==1){
+        Vxc0[MN] -= sum0;
+        Vxc1[MN] -= sum1;
+      }
+      else {
+        Vxc0[MN] += sum0;
+        Vxc1[MN] += sum1;
       }
     }
-    else if (dDen_Grid_calc_method==2){
-      /* Divergence uses a second layer of neighbors. */
-#pragma omp parallel for schedule(static)
-      for (MN=0; MN<My_NumGridD; MN++){
-        if (!(den_min<Den0[MN]+Den1[MN])) continue;
-        if (!xc_interior(MN, Ng1, Ng2, Ng3, 2)){
-          Vxc0[MN] = 0.0;
-          Vxc1[MN] = 0.0;
-          continue;
-        }
-        double sum0 = 0.0, sum1 = 0.0;
-        for (int axis=0; axis<3; axis++){
-          add_xc_derivative(stencil.weight[axis], stencil.offset,
-                            dEXC_dGD[0][axis]+MN, dEXC_dGD[1][axis]+MN,
-                            &sum0, &sum1);
-        }
-        if (XC_P_switch==1){
-          Vxc0[MN] -= sum0;
-          Vxc1[MN] -= sum1;
-        }
-        else {
-          Vxc0[MN] += sum0;
-          Vxc1[MN] += sum1;
-        }
-      }
-    }
-
+    OpenMX_StopTimer(PROFILE_XC_DIVERGENCE, timer, 0);
   }
 
   /****************************************************
@@ -874,27 +575,9 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
                  freeing of arrays
   ****************************************************/
 
-  if (dDen_Grid_NULL_flag==1){
-    
-    for (k=0; k<=1; k++){
-      for (i=0; i<3; i++){
-        free(dDen_Grid[k][i]);
-      }
-      free(dDen_Grid[k]);
-    }
-    free(dDen_Grid);
-  }
-
-  if (dEXC_dGD_NULL_flag==1){
-    
-    for (k=0; k<=1; k++){
-      for (i=0; i<3; i++){
-	free(dEXC_dGD[k][i]);
-      }
-      free(dEXC_dGD[k]);
-    }
-    free(dEXC_dGD);
-  }
+  timer = OpenMX_StartTimer(0);
+  free(work);
+  OpenMX_StopTimer(PROFILE_XC_RELEASE, timer, 0);
 
 }
 
