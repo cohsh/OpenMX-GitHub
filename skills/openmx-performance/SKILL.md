@@ -55,7 +55,9 @@ Review the [scientific checks](../openmx-validation/SKILL.md#review-a-fixed-benc
 before quoting a gain. Compare the median and spread of complete launches,
 including startup and I/O. Check individual ratios for reversals and
 report slowdowns alongside improvements. The [latest results](../../BENCHMARKS.md)
-cover direct upstream comparisons for the current solver sources.
+retain earlier direct comparisons for workloads awaiting a new run.
+Use the measured revision and date in each caption. Only matching solver
+sources support a performance claim for the current build.
 Use the [measurement history](../../benchmarks/history/README.md)
 to find previous studies with the same conditions.
 

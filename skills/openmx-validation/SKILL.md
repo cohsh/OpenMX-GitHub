@@ -30,6 +30,8 @@ Replay with `python3 tools/openmx_suite.py report study`. Inspect both
   supply the original study with `--reuse-upstream` on replay. Report
   its date separately. Require a direct standard comparison with
   unmodified 4.0.1 and matching current CPU sources for cumulative claims.
+  Rows marked **Previous build** cannot satisfy this requirement. A failed
+  current run must stay visible even if an older comparison passed.
 - For a [GPU comparison](../../docs/benchmarks.md#gpu-comparison), replay
   the private study with its dispatch traces. Reject a CPU-only upstream
   run or any fallback in the requested fork kernels. Report host RSS

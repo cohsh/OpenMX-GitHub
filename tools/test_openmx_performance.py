@@ -186,7 +186,32 @@ class PerformanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one environment"):
             model_groups([mixed], contexts)
 
-    def test_unmeasured_sources_have_no_historical_fallback(self):
+    def test_remeasurements_replace_only_matching_workloads(self):
+        from openmx_report import current_comparisons, published_comparisons
+        contexts = {key: dict(hardware=dict(cpu=cpu, gpu_count=0, memory_kib=ram))
+                    for key, cpu, ram in (("a", "A", 1024), ("b", "A", 1032), ("c", "C", 1024))}
+        old, new = "a"*40, "b"*40
+        sources = {old: "old", new: "new"}
+        def run(name, env, sha, status="passed"):
+            case = dict(name=name, environment_id=env, layout=dict(ranks=1, threads=4), status=status)
+            return dict(version="v3", set="materials", reference="upstream", baseline="c"*40,
+                        date="2026-12-29", profile=False, candidate=sha, cases=[case])
+
+        original = run("ag", "a", old)
+        copper = run("cu", "a", old)
+        other = run("ag", "c", old)
+        retry = run("ag", "b", new, "invalid")
+        inputs = [original, copper, other, retry, dict(original, reference="before"),
+                  dict(other, profile=True)]
+        visible, earlier = published_comparisons(inputs, sources, "new", contexts)
+        self.assertEqual(visible, [retry, copper, other])
+        self.assertEqual(earlier, {old})
+        visible, earlier = published_comparisons(inputs, sources, "unmeasured", contexts)
+        self.assertCountEqual(visible, [copper, other, retry])
+        self.assertEqual(earlier, {old, new})
+        self.assertEqual(current_comparisons(inputs, sources, "unmeasured"), [])
+
+    def test_unmeasured_standard_is_explicit(self):
         from openmx_report import UNMEASURED, direct_tables
         for page in (True, False):
             lines = list(direct_tables({}, {}, page=page))

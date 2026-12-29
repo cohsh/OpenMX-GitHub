@@ -506,11 +506,16 @@ regressions and unavailable comparisons from the checked records.
 
 ## Update the public table
 
-The results page and its detailed tables show only the latest direct
-comparisons against unmodified 4.0.1 for the current solver sources.
-The standard suite appears first. Tables are grouped by processor model
-and separated by environment ID. Each ratio uses the two executables
-within a single study. Atom counts and orbital counts describe the input basis before
+The results page retains direct comparisons against unmodified 4.0.1
+as the fork evolves. For each workload, layout and environment, a run of
+the current solver takes precedence, including a slowdown or a failed check.
+Until it is measured, the previous comparison stays visible with the label
+**Previous build**, its date and the measured revision. Only the current
+solver can satisfy the standard publication check. Size, k-point and
+parallel series are linked from the page and listed in the detailed report.
+
+Each ratio uses the two executables within a single study. Atom counts
+and orbital counts describe the input basis before
 spin multiplicity. The memory capacity is the operating system's
 reported total. Only identified library providers are listed alongside
 the table. The linked environment record includes unknown fields.
@@ -523,13 +528,17 @@ time of half the upstream time. Cases without a valid ratio remain in
 the table and have no plotted point.
 
 Selection is independent for each workload, layout and environment.
-For the materials set, tables and plots group otherwise identical CPU
-environments when their reported memory rounds to the same MiB. Each
+Selection treats otherwise identical CPU environments as the same when
+their reported memory rounds to the same MiB. The materials tables and
+plots use the same convention for grouping individual cases. Each
 pair retains its exact environment ID. No times or memory measurements
 are pooled. In a grouped table, follow the system name to the measurement
 record and the environment links to the full metadata.
 
-The archive records dates without times. When a material has one valid
+The archive records dates without times. On a date with several eligible
+builds, the last revision listed in the [source registry](../benchmarks/published.json)
+breaks the tie. This choice is independent of performance and does not
+establish the order of runs within a day. When a material has one valid
 comparison and rejected attempts in the same daily group, the Checks
 column links to those attempts. Multiple valid measurements stay visible,
 as do failures without a valid comparison. Unmeasured processors are omitted. If no current
