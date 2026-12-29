@@ -206,7 +206,7 @@ def generate_input(recipe):
     source = WORK / recipe["template"]
     require(WORK.resolve() in source.resolve().parents and file_digest(source) == recipe["source_sha256"],
             "changed input template for " + recipe["template"])
-    doc = OpenMXInput(source.read_bytes().decode("utf-8"))
+    doc = OpenMXInput.read(source)
     if "repeats" in recipe:
         doc = repeat_cell(doc, recipe["repeats"])
     if recipe.get("occupied_only"):
@@ -231,7 +231,7 @@ def case_definition(spec, name, data=None, saved=None):
         raw = doc.text.encode("utf-8")
     else:
         raw = (saved / (name+".dat")).read_bytes()
-        doc = OpenMXInput(raw.decode("utf-8"))
+        doc = OpenMXInput(raw)
     require(digest(raw) == recipe["generated_sha256"], "generated input changed for " + name)
     info = doc.check()
     species = [tokens[1] for _, tokens in doc.blocks[ATOMS]]

@@ -137,7 +137,7 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                     require(input_hash == hashes["input"], "different inputs")
                     record = results.read_run(folder)
                     if state and "normalized" in state:
-                        actual = OpenMXInput((folder/"input.dat").read_text(encoding="utf-8"))
+                        actual = OpenMXInput.read(folder/"input.dat")
                         require(normalized_input(actual) == state["normalized"], "different numerical input")
                         record["input_sha256"] = state["normalized"]
                 records[folder] = record
@@ -226,7 +226,7 @@ def run(args):
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
              tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
              environment_id=None, environment_dir=None, saved=None, resume=False, gpu=False):
-    doc = OpenMXInput(source.read_text(encoding="utf-8"))
+    doc = OpenMXInput.read(source)
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
             "paired final-state checks require a fixed structure with MD.Type Nomd or an EF suite case")

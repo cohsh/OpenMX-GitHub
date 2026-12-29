@@ -27,7 +27,7 @@ def variant(doc, axis, value):
 def plan(source, destination, axis, values, data=None):
     require(len(values) >= 2, "supply at least two settings, with the reference last")
     raw = source.read_bytes()
-    doc = OpenMXInput(raw.decode("utf-8"))
+    doc = OpenMXInput(raw)
     template = prepare_case(doc, source, destination / case_name(1), data)
     require(doc.value("MD.Type", "nomd").lower() == "nomd", "use a fixed geometry with MD.Type Nomd")
     if axis == "basis":

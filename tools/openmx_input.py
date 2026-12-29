@@ -136,7 +136,14 @@ def check_database(data, labels, soc, warnings, *, require_soc=False):
 class OpenMXInput:
     """Index source lines so changes preserve all unrelated text."""
 
+    @classmethod
+    def read(cls, path):
+        """Preserve line endings when reading a pinned input or replaying a run."""
+        return cls(path.read_bytes())
+
     def __init__(self, text):
+        if isinstance(text, bytes):
+            text = text.decode("utf-8")
         self.text = text
         self.lines = text.splitlines(keepends=True)
         self.fields = {}
@@ -315,7 +322,7 @@ def main():
             sub.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
             sub.add_argument("--basis", action="append", default=[], metavar="SPECIES=BASIS")
     args = parser.parse_args()
-    doc = OpenMXInput(args.input.read_text(encoding="utf-8"))
+    doc = OpenMXInput.read(args.input)
     if args.action == "derive":
         settings = assignments(args.set, keyword)
         bases = assignments(args.basis)
@@ -323,7 +330,7 @@ def main():
         doc = doc.derive(settings, bases)
     report = doc.check(args.data)
     if args.action == "derive":
-        with args.output.open("x", encoding="utf-8") as stream:
+        with args.output.open("x", encoding="utf-8", newline="") as stream:
             stream.write(doc.text)
     return report, 0
 

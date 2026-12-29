@@ -166,10 +166,10 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
                 "use the OpenMX binary directly, without a launcher")
     for key in ("OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "MV2_COMM_WORLD_SIZE"):
         require(int(os.environ.get(key, "1")) == 1, "start measurement outside an MPI rank")
-    doc = OpenMXInput(source.read_text(encoding="utf-8"))
+    doc = OpenMXInput.read(source)
     case = prepare_case(doc, source, directory, data)
     directory.mkdir(mode=0o700)
-    with (directory / "input.dat").open("x", encoding="utf-8") as stream:
+    with (directory / "input.dat").open("x", encoding="utf-8", newline="") as stream:
         stream.write(case.text)
 
     identity = file_digest(executable)

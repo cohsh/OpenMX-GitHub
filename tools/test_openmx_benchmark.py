@@ -163,6 +163,7 @@ class BenchmarkTests(unittest.TestCase):
                             "--data", self.root, "--candidate", builds[1], *baseline])[0]
 
     def test_fixed_suite_replay(self):
+        self.source.write_bytes(self.source.read_text().replace("\n", "\r\n").encode())
         report = self.suite_run()
         case = report["cases"]["test-1x1"]
         self.assertIsNotNone(case["performance"], case.get("reason"))
