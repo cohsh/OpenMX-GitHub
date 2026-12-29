@@ -195,6 +195,16 @@ PROG    = openmx
 DESTDIR = ../work
 UTIL 	= DosMain cohp jx analysis_example esp polB calB Z2FH bandgnu13 bin2txt cube2xsf intensity_map md2axsf tp kSpin BandDispersion ADenBand FermiLoop GridCalc MulPOnly MulPCalc gcube2oned cif2omx diff_gcube add_gcube diff_geo 
 
+ifeq ($(CUDA_GRID),1)
+NVCC ?= nvcc
+NVCCFLAGS ?= -O3 -Xcompiler=-fPIC
+override CC += -DOPENMX_CUDA_GRID
+OBJS += grid_device.o grid_cuda.o
+GRID_DEP = grid_device.o
+else ifneq ($(wildcard grid_device.o),)
+GRID_DEP = clear-grid-device
+endif
+
 openmx:	$(OBJS)
 	$(CC) $(OBJS) $(LIB) -lm -o openmx
 
@@ -209,6 +219,19 @@ openmx:	$(OBJS)
 	$(CC) -c $< -o $@
 
 band_solver.o: lapack_prototypes.h tran_variables.h force_density.h
+# Invalidate all device callers together when returning to a CPU build.
+GRID_CALLERS = DFT.o Set_Hamiltonian.o Set_Density_Grid.o
+.PHONY: clear-grid-device
+clear-grid-device:
+	rm -f $(GRID_CALLERS) grid_cuda.o grid_device.o
+
+$(GRID_CALLERS): $(GRID_DEP)
+grid_cuda.o: grid_cuda.cu grid_device.h
+	$(NVCC) $(NVCCFLAGS) -DOPENMX_CUDA_GRID -c $< -o $@
+
+grid_device.o $(GRID_CALLERS): grid_device.h
+grid_device.o: openmx_common.h
+grid_device.o Divide_Conquer_LNO.o test-lno: cuda_device.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 

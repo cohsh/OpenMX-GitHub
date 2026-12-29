@@ -1,7 +1,7 @@
 #ifndef OPENMX_LNO_CUDA_H
 #define OPENMX_LNO_CUDA_H
 
-#include <cuda_runtime_api.h>
+#include "cuda_device.h"
 #include <cusolverDn.h>
 
 /* One workspace per local solver. Only allocations survive a change of
@@ -40,8 +40,7 @@ static int lno_cuda_solve(LnoCuda *gpu, int n, const double *h, const double *s,
   size_t elements = (size_t)n*n, bytes = elements*sizeof(double);
   size_t count = 2*elements+n;
   if (!gpu->handle) {
-    int devices;
-    if (cudaGetDeviceCount(&devices) != cudaSuccess || devices != 1 ||
+    if (!single_cuda_device() ||
         cusolverDnCreate(&gpu->handle) != CUSOLVER_STATUS_SUCCESS ||
         cudaMalloc((void **)&gpu->info,sizeof(int)) != cudaSuccess) return 0;
   }

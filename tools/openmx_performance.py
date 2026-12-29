@@ -47,11 +47,35 @@ def rank_file(directory, rank):
     return directory / f"worker-{rank}.json"
 
 
-def cpu_environment(environment):
-    """Reject accelerator requests before collecting CPU-only measurements."""
-    require(environment.get("OPENMX_LNO_BACKEND", "cpu") in ("", "cpu"),
-            "CPU measurements require OPENMX_LNO_BACKEND=cpu")
+CUDA_BACKENDS = {
+    "lno": ("OPENMX_LNO_BACKEND", "<DC-LNO> rank=",
+            r"<DC-LNO> rank=0 cuda=[1-9][0-9]* lapack=0 spectral=0"),
+    "grid": ("OPENMX_GRID_BACKEND", "<Grid> ",
+             r"<Grid> cuda_h=[1-9][0-9]* cuda_d=[1-9][0-9]* fallback=0"),
+}
+
+
+def cpu_environment(environment, enabled=()):
+    """Exclude unrequested device paths, including inherited settings."""
+    for key, (variable, _, _) in CUDA_BACKENDS.items():
+        if key not in enabled:
+            require(environment.get(variable, "cpu") in ("", "cpu"),
+                    f"measurement requires {variable}=cpu")
     return environment
+
+
+def confirmed_cuda(path, enabled):
+    """Require positive counters and no fallback in every reported geometry."""
+    seen = set()
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            for key in enabled:
+                _, prefix, pattern = CUDA_BACKENDS[key]
+                if line.startswith(prefix):
+                    if not re.fullmatch(pattern, line.strip()):
+                        return False
+                    seen.add(key)
+    return seen == set(enabled)
 
 
 def rank_worker(ranks, executable, threads):
@@ -96,15 +120,16 @@ def launcher_args(launcher, ranks):
 
 
 def measure(directory, exe, source, threads=1, data=None, profile=False, *,
-            ranks=1, launcher=None, environment=None, environment_dir=None, lno_cuda=False):
+            ranks=1, launcher=None, environment=None, environment_dir=None, lno_cuda=False,
+            grid_cuda=False):
     """Launch the solver once, directly or through a specified MPI launcher."""
     environment = os.environ if environment is None else environment
     prefix = launcher_args(launcher, ranks)
-    if lno_cuda:
+    enabled = [key for key, active in (("lno", lno_cuda), ("grid", grid_cuda)) if active]
+    cpu_environment(environment, enabled)
+    if enabled:
         require(not prefix and ranks == 1, "CUDA measurements require a single direct rank")
-        environment = dict(environment, OPENMX_LNO_BACKEND="cuda")
-    else:
-        cpu_environment(environment)
+        environment = dict(environment, **{CUDA_BACKENDS[key][0]: "cuda" for key in enabled})
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
             "direct measurement requires Linux or macOS")
     require(threads > 0, "threads must be positive")
@@ -129,25 +154,22 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     environment.setdefault("OMP_DYNAMIC", "FALSE")
     config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain(executable)
     meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct",
-                    single_cuda=lno_cuda)
+                    single_cuda=bool(enabled))
     if prefix:
         argv = prefix + [sys.executable, str(Path(__file__).resolve()), "_rank",
                          str(ranks), str(executable), str(threads)]
     with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
         code, wall, rss, sample = timed_process(argv, directory, environment, log)
-    if lno_cuda:
-        # Never label a CPU fallback, an ineligible path or a mixed run as a GPU measurement.
-        with (directory / "run.std").open(encoding="utf-8", errors="replace") as stream:
-            solves = [line.strip() for line in stream if line.startswith("<DC-LNO> rank=")]
-        if code or not solves or not all(re.fullmatch(
-                r"<DC-LNO> rank=0 cuda=[1-9][0-9]* lapack=0 spectral=0", line) for line in solves):
-            # Exclude these files from the reader for historical, uninstrumented runs.
-            save_json(directory/"metrics.json", dict(status="unconfirmed_cuda", process_returncode=code))
-            raise ValueError("expected successful DC-LNO CUDA solves without fallback")
+    if enabled and (code or not confirmed_cuda(directory/"run.std", enabled)):
+        # Keep failed runs out of the reader for historical measurements.
+        save_json(directory/"metrics.json", dict(status="unconfirmed_cuda", process_returncode=code))
+        raise ValueError("expected successful CUDA execution without fallback")
     environment_id = save_environment(environment_dir or directory/"environments", meta)
     metrics = dict(environment_id=environment_id, timing=TIMING.copy(), wall_seconds=wall, peak_rss_kib=rss,
                    rss_scope="direct_process", returncode=code,
                    mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
+    if enabled:
+        metrics["cuda_backends"] = enabled
     if prefix:
         samples = []
         peaks = rank_peaks(directory, ranks, samples) if code == 0 else []
@@ -156,7 +178,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     else:
         samples = [sample]
     if samples:
-        metrics["observed"] = observed(samples, threads, single_cuda=lno_cuda)
+        metrics["observed"] = observed(samples, threads, single_cuda=bool(enabled))
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")
@@ -310,6 +332,7 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     pairs = []
     layouts = {}
     builds = {}
+    backends = {}
     errors = []
     seen = set()
     for left, right in paths:
@@ -335,6 +358,9 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
                 check_conditions(reference, run)
             binary = run.get("executable_sha256")
             require(builds.setdefault(side, binary) == binary, f"mixed {side} executables")
+            active = run.get("cuda_backends", [])
+            require(active != UNKNOWN, "missing CUDA backend record")
+            require(backends.setdefault(side, active) == active, f"mixed {side} CUDA backends")
             layout = {k: run[k] for k in ("mpi_ranks", "omp_threads")}
             require(all(type(v) is int and v > 0 for v in layout.values()), "unknown parallel layout")
             require(layouts.setdefault(side, layout) == layout, f"mixed {side} layouts")
@@ -369,9 +395,11 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
     if scaling:
         require(reference.get("input_sha256"), "scaling requires input.dat in every run")
         require(builds["baseline"] == builds["candidate"], "different builds in scaling comparison")
+        require(backends["baseline"] == backends["candidate"], "different CUDA backends in scaling comparison")
         sizes = [layouts[k]["mpi_ranks"]*layouts[k]["omp_threads"] for k in ("baseline", "candidate")]
         costs.update(scaling_costs(costs, *sizes))
     return dict(pairs=len(pairs), grid=reference["grid"], layouts=layouts, max_abs_delta=maxima,
+                **({"cuda_backends": backends} if any(backends.values()) else {}),
                 executable_sha256=builds, input_sha256=reference.get("input_sha256"),
                 **profile_summary(pairs, top),
                 scf_samples_by_pair=samples, max_rank_stage_seconds=stages,
@@ -388,6 +416,7 @@ def main():
     single.add_argument("--threads", type=int, default=1)
     single.add_argument("--data", type=Path)
     single.add_argument("--profile", action="store_true", help="request and verify detailed rank data")
+    single.add_argument("--grid-cuda", action="store_true", help="require CUDA for both orbital grid operations")
     single.add_argument("--lno-cuda", action="store_true", help="require CUDA for local DC-LNO solves")
     inspect = commands.add_parser("profile", help="summarize one detailed OpenMX profile")
     inspect.add_argument("run", type=Path)
@@ -410,7 +439,7 @@ def main():
         return summary, int(not has_energy(record))
     if args.action == "measure":
         report = measure(args.directory, args.exe, args.input, args.threads, args.data, args.profile,
-                         lno_cuda=args.lno_cuda)
+                         lno_cuda=args.lno_cuda, grid_cuda=args.grid_cuda)
         if report["returncode"]:
             return dict(report, status="process_failed"), 1
         record = read_run(args.directory)

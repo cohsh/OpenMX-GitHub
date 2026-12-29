@@ -101,6 +101,9 @@ class PerformanceTests(unittest.TestCase):
         with patch("openmx_results.read_run", side_effect=[base, candidate]):
             with self.assertRaisesRegex(ValueError, "different builds"):
                 compare([(Path("a"), Path("b"))], scaling=True)
+        with patch("openmx_results.read_run", side_effect=[base, dict(base, cuda_backends=["grid"])]):
+            with self.assertRaisesRegex(ValueError, "different CUDA backends"):
+                compare([(Path("a"), Path("b"))], scaling=True)
 
     def test_directory_and_stdout_are_one_observation(self):
         with tempfile.TemporaryDirectory(dir=".") as tmp:
@@ -261,8 +264,9 @@ class PerformanceTests(unittest.TestCase):
             exe = Path(sys.executable)
             usage = SimpleNamespace(ru_maxrss=8192)
             with patch("subprocess.Popen") as launch, patch("os.wait4", return_value=(1, 256, usage)):
-                with self.assertRaisesRegex(ValueError, "OPENMX_LNO_BACKEND"):
-                    measure(directory, exe, source, 3, environment={"OPENMX_LNO_BACKEND": "cuda"})
+                for variable in ("OPENMX_LNO_BACKEND", "OPENMX_GRID_BACKEND"):
+                    with self.assertRaisesRegex(ValueError, variable):
+                        measure(directory, exe, source, 3, environment={variable: "cuda"})
                 self.assertFalse(directory.exists())
                 metrics = measure(directory, exe, source, 3)
                 self.assertEqual(launch.call_args[0][0], [str(exe.resolve()), "input.dat", "-nt", "3"])

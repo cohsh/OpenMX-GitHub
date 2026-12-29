@@ -21,6 +21,7 @@
 #include "force_projector.h"
 #include "eh0.h"
 #include "mixing_grid.h"
+#include "grid_device.h"
 #include "band_solver.h"
 #include "Inputtools.h"
 #include "mpi.h"
@@ -1997,6 +1998,9 @@ double DFT(int MD_iter, int Cnt_Now)
 
   if (Cnt_switch==1 && Cnt_Now==1) time10 += Set_Orbitals_Grid(1);
   if (Solver!=12) time11 += Set_Density_Grid(1, 0, DM[0], Density_Grid_B);
+#ifdef OPENMX_CUDA_GRID
+  grid_device_release();
+#endif
 
   if (Solver==4) {
     TRAN_Add_Density_Lead(mpi_comm_level1,

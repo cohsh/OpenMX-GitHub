@@ -39,12 +39,12 @@ def save_json(path, value):
 
 
 def source_files(source):
-    """Select CPU sources and build rules without including build products."""
+    """Select solver sources and build rules without including build products."""
     require(not source.is_symlink(), "expected a source directory")
     for path in source.rglob("*"):
         require(not path.is_symlink(), "expected a source tree without symbolic links")
         if path.name.lower() == "makefile" or path.suffix.lower() in {
-                ".c", ".cc", ".cpp", ".h", ".hpp", ".f", ".f90", ".inc", ".mk"}:
+                ".c", ".cc", ".cpp", ".cu", ".h", ".hpp", ".f", ".f90", ".inc", ".mk"}:
             yield path
 
 

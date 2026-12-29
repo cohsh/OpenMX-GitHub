@@ -22,6 +22,7 @@
 #include <omp.h>
 #include "cpu_dispatch.h"
 #include "grid_orbitals.h"
+#include "grid_device.h"
 #include "atom_grid.h"
 
 #define  measure_time   0
@@ -222,6 +223,77 @@ void atom_grid_free(AtomGrid *grid)
   free(grid->data);
 }
 
+static void contract_grid(int myid, int contracted, double *****CDM, AtomGrid *grid)
+{
+#ifdef OPENMX_CUDA_GRID
+  if (grid_device_density(CDM[0],grid->data)) return;
+#endif
+  double ***Tmp_Den_Grid = grid->atom;
+  int ai_MaxNc = 0;
+  for (int Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
+    int Gc_AN = M2G[Mc_AN];
+    if (ai_MaxNc < GridN_Atom[Gc_AN]) ai_MaxNc = GridN_Atom[Gc_AN];
+  }
+
+  double *(*thread_density)[4];
+
+#pragma omp parallel
+  {
+    const int tid = omp_get_thread_num();
+    const int threads = omp_get_num_threads();
+
+    /* Size the table for this team, including when dynamic teams are enabled. */
+#pragma omp single
+    {
+      thread_density = malloc(sizeof(*thread_density)*threads);
+    }
+
+    const size_t orbitals = List_YOUSO[7];
+    const size_t grid_offset = 2*DensityBlock*orbitals;
+    const size_t grid_stride = ai_MaxNc;
+    const size_t workspace_size = grid_offset + (SpinP_switch+1)*grid_stride;
+    double *workspace = malloc(sizeof(*workspace)*workspace_size);
+    OrbitalBlock *left = (OrbitalBlock *)workspace;
+    OrbitalBlock *right = left + orbitals;
+    double **density = thread_density[tid];
+
+    for (int s=0; s<=SpinP_switch; s++)
+      density[s] = workspace + grid_offset + s*grid_stride;
+
+    for (int atom=1; atom<=Matomnum; atom++){
+      const int global = M2G[atom];
+      const int n0 = Spe_Total_CNO[WhatSpecies[global]];
+      const int points = GridN_Atom[global];
+      double start, end;
+
+      if (tid==0) dtime(&start);
+      for (int s=0; s<=SpinP_switch; s++){
+        for (int point=0; point<points; point++) density[s][point] = 0.0;
+      }
+
+      add_neighbors(atom, global, myid, contracted, n0, CDM, left, right, density);
+
+      /* Workers write only private grids until the reduction. */
+#pragma omp barrier
+      for (int s=0; s<=SpinP_switch; s++){
+#pragma omp for
+        for (int point=0; point<points; point++){
+          double sum = 0.0;
+          for (int t=0; t<threads; t++) sum += thread_density[t][s][point];
+          Tmp_Den_Grid[s][atom][point] = sum;
+        }
+      }
+
+      if (tid==0){
+        dtime(&end);
+        time_per_atom[global] += end-start;
+      }
+    }
+    free(workspace);
+  }
+  free(thread_density);
+}
+
 double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, double **Density_Grid_B0)
 {
   static int firsttime=1;
@@ -250,7 +322,6 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
   AtomGrid grid;
   atom_grid_init(&grid, SpinP_switch+1, firsttime ? "Set_Density_Grid: atom grids and A2B" : NULL);
   firsttime = 0;
-  double ***Tmp_Den_Grid = grid.atom;
 
   /****************************************************
                 when orbital optimization
@@ -431,70 +502,7 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
     
   dtime(&time1);
 
-  int ai_MaxNc = 0;
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    if (ai_MaxNc < GridN_Atom[Gc_AN]) ai_MaxNc = GridN_Atom[Gc_AN];
-  }
-
-  const int contracted = Cnt_kind==0 && Cnt_switch==1;
-  double *(*thread_density)[4];
-
-#pragma omp parallel
-  {
-    const int tid = omp_get_thread_num();
-    const int threads = omp_get_num_threads();
-
-    /* Size the table for this team, including when dynamic teams are enabled. */
-#pragma omp single
-    {
-      thread_density = malloc(sizeof(*thread_density)*threads);
-    }
-
-    const size_t orbitals = List_YOUSO[7];
-    const size_t grid_offset = 2*DensityBlock*orbitals;
-    const size_t grid_stride = ai_MaxNc;
-    const size_t workspace_size = grid_offset + (SpinP_switch+1)*grid_stride;
-    double *workspace = malloc(sizeof(*workspace)*workspace_size);
-    OrbitalBlock *left = (OrbitalBlock *)workspace;
-    OrbitalBlock *right = left + orbitals;
-    double **density = thread_density[tid];
-
-    for (int s=0; s<=SpinP_switch; s++)
-      density[s] = workspace + grid_offset + s*grid_stride;
-
-    for (int atom=1; atom<=Matomnum; atom++){
-      const int global = M2G[atom];
-      const int n0 = Spe_Total_CNO[WhatSpecies[global]];
-      const int points = GridN_Atom[global];
-      double start, end;
-
-      if (tid==0) dtime(&start);
-      for (int s=0; s<=SpinP_switch; s++){
-        for (int point=0; point<points; point++) density[s][point] = 0.0;
-      }
-
-      add_neighbors(atom, global, myid, contracted, n0, CDM, left, right, density);
-
-      /* Workers write only private grids until the reduction. */
-#pragma omp barrier
-      for (int s=0; s<=SpinP_switch; s++){
-#pragma omp for
-        for (int point=0; point<points; point++){
-          double sum = 0.0;
-          for (int t=0; t<threads; t++) sum += thread_density[t][s][point];
-          Tmp_Den_Grid[s][atom][point] = sum;
-        }
-      }
-
-      if (tid==0){
-        dtime(&end);
-        time_per_atom[global] += end-start;
-      }
-    }
-    free(workspace);
-  }
-  free(thread_density);
+  contract_grid(myid,Cnt_kind==0 && Cnt_switch==1,CDM,&grid);
 
   dtime(&time2);
   if(myid==0 && measure_time){

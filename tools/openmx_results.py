@@ -227,6 +227,13 @@ def read_run(path):
     if metrics.exists():
         meta = json.loads(metrics.read_text(encoding="utf-8"))
         require(isinstance(meta, dict) and meta.get("returncode") == 0, "unsuccessful measurement")
+        if "cuda_backends" in meta:
+            from openmx_performance import CUDA_BACKENDS
+            enabled = meta["cuda_backends"]
+            require(isinstance(enabled, list) and enabled and
+                    enabled == [name for name in CUDA_BACKENDS if name in enabled],
+                    "invalid CUDA backend selection")
+            result["cuda_backends"] = enabled
         scope = meta.get("rss_scope", "direct_process")
         if scope == "max_rank_process":
             from openmx_performance import rank_peaks
@@ -245,6 +252,11 @@ def read_run(path):
             require(sample["ranks"] == result["mpi_ranks"] and sample["threads"] == result["omp_threads"],
                     "observed parallel layout mismatch")
             result["observed"] = sample
+            if sample["gpu_count"] and "cuda_backends" not in result:
+                result["cuda_backends"] = "unknown"
+        if "cuda_backends" in meta:
+            require(result.get("observed", {}).get("gpu_count") == 1,
+                    "missing device observation for CUDA measurement")
         wall, rss = meta.get("wall_seconds"), meta.get("peak_rss_kib")
         require(type(wall) in (float, int) and finite(wall) > 0
                 and type(rss) is int and rss > 0, "invalid wall time or peak RSS")

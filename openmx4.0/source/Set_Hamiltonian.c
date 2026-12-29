@@ -21,6 +21,7 @@
 #include <omp.h>
 #include "cpu_dispatch.h"
 #include "grid_orbitals.h"
+#include "grid_device.h"
 
 /* Spin, local atom, neighbor, row and column. */
 typedef double *****SpinBlocks;
@@ -79,6 +80,9 @@ static void integrate_pair(const PotentialPair *pair, int points)
 
 static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix)
 {
+#ifdef OPENMX_CUDA_GRID
+  if (grid_device_potential(matrix[0])) return;
+#endif
   /* Keep the cyclic assignment of atom pairs without building two lists
      of indices on every SCF step. Each block belongs to one thread. */
 #pragma omp parallel
