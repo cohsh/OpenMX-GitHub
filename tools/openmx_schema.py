@@ -187,6 +187,14 @@ REGRESSION = {"wall_seconds", "peak_rss_kib"}
 STATE = {"passed", "regression", "invalid"}
 OUTCOME = {"unconverged", "accuracy", "mismatch", "incomplete", "valid"}
 LAYOUT = dict(ranks=positive, threads=positive)
+GPU_PATHS = dict(baseline="nvblas", candidate="lno+grid")
+GPU_STUDY = dict(GPU_PATHS, dgemm=dict(baseline=[positive], candidate=[count]))
+
+
+def gpu_workload(version, suite, reference, cases, profile):
+    return (version, suite, reference, cases, profile) == ("v1", "large", "upstream", ["silicon-lno"], False)
+
+
 ARCHIVE_SETS = {"pilot": {"projectors"}, "v1": {"smoke", "standard", "large", "scaling"},
                 "v2": {"size", "kmesh", "scaling"}}
 
@@ -212,7 +220,16 @@ def check_record(record, revisions, cases):
         schema["scaling_checks"] = [
             dict(name=cases, baseline=LAYOUT, candidate=LAYOUT, valid=lambda x: type(x) is bool,
                  maximum_difference={key: maybe(nonnegative) for key in OBSERVABLES})]
+    if "gpu" in record:
+        schema["gpu"] = GPU_STUDY
     check(record, schema)
+    if "gpu" in record:
+        if not gpu_workload(version, record["set"], record["reference"],
+                            [row["name"] for row in record["cases"]], record["profile"]):
+            raise ValueError("unexpected GPU workload")
+        expected = 0 if record["cases"][0]["status"] == "invalid" else record["pairs"] + record["warmup_pairs"]
+        if any(len(series) != expected for series in record["gpu"]["dgemm"].values()):
+            raise ValueError("incomplete GPU comparison")
     if (not record["cases"] or record["baseline"] not in revisions
             or record["candidate"] not in revisions or record["candidate"] == record["baseline"]):
         raise ValueError("unregistered revision or empty result")
@@ -224,6 +241,8 @@ def check_record(record, revisions, cases):
         seen.add(key)
         for sample in row["observed"]:
             check_observed(sample)
+            if sample["gpu_count"] != int("gpu" in record):
+                raise ValueError("device selection differs from measurement")
         accepted = row["status"] != "invalid"
         if (accepted != (row["reason"] == "valid") or
                 bool(row["regressions"]) != (row["status"] == "regression")):

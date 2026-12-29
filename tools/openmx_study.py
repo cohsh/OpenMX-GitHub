@@ -1,4 +1,4 @@
-"""Select focused OpenMX workloads and analyze verified CPU measurements."""
+"""Select focused OpenMX workloads and analyze verified measurements."""
 
 from pathlib import Path
 import subprocess
@@ -99,8 +99,9 @@ def _analysis(records, contexts):
         study = {key: record[key] for key in ("date", "version", "set", "reference", "profile",
                                              "baseline", "baseline_sha256", "candidate", "candidate_sha256",
                                              "method", "warmup_pairs", "pairs")}
-        if "reuse" in record:
-            study["reuse"] = record["reuse"]
+        for key in ("reuse", "gpu"):
+            if key in record:
+                study[key] = record[key]
         points = list(_points(record, contexts))
         for point in points:
             if point["status"] == "invalid" or not point.get("scaling", {}).get("valid", True):

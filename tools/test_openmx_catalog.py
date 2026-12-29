@@ -76,8 +76,9 @@ class DiamondCatalogTests(unittest.TestCase):
         from openmx_archive import check_environments
         row = dict(layout=dict(ranks=1, threads=8), status="invalid", environment_id="first")
         record = dict(version="v2", set="size", cases=[row, dict(row, environment_id="second")])
+        contexts = dict.fromkeys(("first", "second"), dict(hardware=dict(gpu_count=0), build=dict(libraries={})))
         with self.assertRaisesRegex(ValueError, "different environments"):
-            check_environments(record, {})
+            check_environments(record, contexts)
         sample = dict(nodes=1, gpu_count=0, libraries={}, transport="unknown", ranks=1, threads=8,
                       ranks_per_node=1, cpu_masks=["ff"], affinity_width=8, gpus_per_rank=0,
                       thread_runtime="unknown")
@@ -89,13 +90,13 @@ class DiamondCatalogTests(unittest.TestCase):
             return dict(series, cases=[dict(row, atoms=atoms, name=name, kgrid=[2]*3)])
 
         base = point("d8-k2", 8, first)
-        groups = list(table_groups([point("d16-k2", 16, first), base], {"first": {}}))
+        groups = list(table_groups([point("d16-k2", 16, first), base], contexts))
         self.assertEqual(len(groups), 1)
         self.assertEqual([row["atoms"] for row in groups[0][0]["cases"]], [8, 16])
         for second in (point("d16-k2", 16, other), dict(base, date="2026-01-02"), base):
-            self.assertEqual(len(list(table_groups([base, second], {"first": {}}))), 2)
+            self.assertEqual(len(list(table_groups([base, second], contexts))), 2)
         with self.assertRaisesRegex(ValueError, "observed.cpu_masks"):
-            check_environments(series, {"first": {}})
+            check_environments(series, contexts)
 
     def test_case_subsets_keep_their_own_history(self):
         from openmx_report import latest, system_label

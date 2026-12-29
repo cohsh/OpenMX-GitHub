@@ -1,4 +1,4 @@
-"""Plan, run and replay fixed OpenMX CPU benchmarks."""
+"""Plan, run and replay fixed OpenMX benchmarks."""
 
 import argparse
 from contextlib import contextmanager
@@ -13,7 +13,7 @@ import openmx_environment as environment
 import openmx_performance as performance
 import openmx_results as results
 from openmx_cli import actions, file_digest, json_main, require
-from openmx_schema import METHOD, SHA, UNKNOWN, check
+from openmx_schema import GPU_PATHS, METHOD, SHA, UNKNOWN, check, gpu_workload
 
 
 REUSE_METHOD = dict(METHOD, order="candidate-only", first="candidate")
@@ -164,6 +164,12 @@ def run_study(args, *, select_upstream=None):
     family = getattr(args, "family", "all")
     plan, inputs = catalog.plan(args.version, args.set, data, family=family)
     chosen = [args.case] if args.case else plan["protocol"]["cases"]
+    gpu = getattr(args, "gpu", False)
+    require(gpu == ("nvblas" in toolchain["libraries"]), "select matching NVBLAS binaries and --gpu")
+    if gpu:
+        require(gpu_workload(args.version, args.set, args.reference, chosen, args.profile)
+                and not args.launcher,
+                "GPU comparison requires the direct v1 large silicon-lno case")
     check_builds(plan, builds, args.reference, args.reference_id)
     env = runtime_settings(plan)
     contexts = {}
@@ -171,7 +177,8 @@ def run_study(args, *, select_upstream=None):
         if layout_id(layout) in contexts:
             continue
         prefix = performance.launcher_args(args.launcher, layout["ranks"])
-        context = environment.metadata(toolchain, env, Path(prefix[0]).name if prefix else "direct")
+        context = environment.metadata(toolchain, env, Path(prefix[0]).name if prefix else "direct",
+                                       single_cuda=gpu)
         contexts[layout_id(layout)] = context
     identities = {key: catalog.checksum(value) for key, value in contexts.items()}
     lock = dict(schema=1, version=args.version, set=args.set, selected=chosen,
@@ -228,7 +235,7 @@ def run_study(args, *, select_upstream=None):
                                args.profile, config["tolerances"], config["max_ratios"],
                                state=config["state"], ranks=layout["ranks"], launcher=args.launcher,
                                environment=env, environment_id=identity, environment_dir=store,
-                               saved=saved, resume=resume)
+                               saved=saved, resume=resume, gpu=gpu)
             lock["manifests"][key] = file_digest(folder/"manifest.json")
             benchmark.save(directory, lock)
         return load(directory, source)
@@ -292,9 +299,12 @@ def load(directory, reuse_upstream=None):
     for key, case, layout in tasks(plan, lock["selected"]):
         folder = directory/key
         identity = lock["environments"][layout_id(layout)]
-        catalog.load_environment(store, identity)
+        context = catalog.load_environment(store, identity)
+        device = {}
+        if context["hardware"]["gpu_count"]:
+            device["gpu"] = dict(GPU_PATHS, dgemm={side: [] for side in benchmark.SIDES})
         if key not in lock["manifests"]:
-            cases[key] = dict(status="incomplete", reason="missing measurement", performance=None)
+            cases[key] = dict(status="incomplete", reason="missing measurement", performance=None, **device)
             continue
         require(file_digest(folder/"manifest.json") == lock["manifests"][key], "changed case manifest")
         config = settings(plan, case, layout, builds, identity, lock["profile"])
@@ -303,7 +313,15 @@ def load(directory, reuse_upstream=None):
         if summary.get("performance"):
             records.update(rows)
             summary["observed"] = [rows[path]["observed"] for path in sorted(rows)]
-        cases[key] = summary
+            if device:
+                counts = device["gpu"]["dgemm"]
+                for _, index, order in benchmark.schedule(plan["protocol"]):
+                    for side in order:
+                        run = rows[folder / f"{index:03d}-{side}"]
+                        require(run.get("cuda_backends") == GPU_PATHS[side].split("+")
+                                and "nvblas_gpu_dgemm" in run, "unexpected GPU execution path")
+                        counts[side].append(run["nvblas_gpu_dgemm"])
+        cases[key] = dict(summary, **device)
     require(set(lock["manifests"]) <= set(cases), "unexpected measurement")
     output = summarize_cases(lock, cases)
     layouts = plan["protocol"]["layouts"]
@@ -385,6 +403,8 @@ def command():
             sub.add_argument("--export", type=Path, help="write a validated direct record to this archive")
             sub.set_defaults(reference="upstream", reference_id=None, profile=False)
             continue
+        sub.add_argument("--gpu", action="store_true",
+                         help="compare upstream NVBLAS and development CUDA on one GPU")
         baseline = sub.add_mutually_exclusive_group(required=True)
         baseline.add_argument("--baseline", type=Path)
         baseline.add_argument("--reuse-upstream", type=Path, metavar="DIR",

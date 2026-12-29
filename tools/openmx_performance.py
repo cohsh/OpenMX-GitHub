@@ -13,7 +13,8 @@ import time
 
 from openmx_catalog import build, build_path, load_environment, save_environment, save_json
 from openmx_cli import actions, file_digest, finite, json_main, require
-from openmx_environment import Observation, local_layout, metadata, observed, toolchain
+from openmx_environment import (Observation, linkage, linked_paths, local_layout, metadata,
+                                observed, toolchain)
 from openmx_input import OpenMXInput, prepare_case
 from openmx_profile import TOTALS, compact_profile
 from openmx_schema import TIMING, UNKNOWN
@@ -55,8 +56,32 @@ CUDA_BACKENDS = {
 }
 
 
+NVBLAS_TRACE = "nvblas.trace"
+
+
+def nvblas_config(directory, exe):
+    """Trace the BLAS dispatch decision in the private run directory."""
+    cpu = {Path(path).resolve() for key, vendor, path in linked_paths(linkage(exe))
+           if key == "blas" and vendor == "OpenBLAS"}
+    require(len(cpu) == 1, "NVBLAS requires one linked OpenBLAS fallback")
+    library = cpu.pop()
+    require(library.is_file() and not re.search(r"\s", str(library)), "invalid CPU BLAS library")
+    config = directory / "nvblas.conf"
+    with config.open("x", encoding="utf-8") as stream:
+        stream.write(f"NVBLAS_CPU_BLAS_LIB {library}\nNVBLAS_GPU_LIST 0\n"
+                     f"NVBLAS_TRACE_LOG_ENABLED\nNVBLAS_LOGFILE {NVBLAS_TRACE}\n")
+    return str(config.resolve())
+
+
+def gpu_dgemm(directory):
+    """Count only calls that NVBLAS dispatched to the GPU."""
+    with (directory / NVBLAS_TRACE).open(encoding="utf-8", errors="replace") as stream:
+        return sum(line.startswith("[NVBLAS] dgemm[gpu]:") for line in stream)
+
+
 def cpu_environment(environment, enabled=()):
     """Exclude unrequested device paths, including inherited settings."""
+    require(not environment.get("NVBLAS_CONFIG_FILE"), "unset inherited NVBLAS_CONFIG_FILE")
     for key, (variable, _, _) in CUDA_BACKENDS.items():
         if key not in enabled:
             require(environment.get(variable, "cpu") in ("", "cpu"),
@@ -121,13 +146,14 @@ def launcher_args(launcher, ranks):
 
 def measure(directory, exe, source, threads=1, data=None, profile=False, *,
             ranks=1, launcher=None, environment=None, environment_dir=None, lno_cuda=False,
-            grid_cuda=False):
+            grid_cuda=False, nvblas=False):
     """Launch the solver once, directly or through a specified MPI launcher."""
     environment = os.environ if environment is None else environment
     prefix = launcher_args(launcher, ranks)
     enabled = [key for key, active in (("lno", lno_cuda), ("grid", grid_cuda)) if active]
     cpu_environment(environment, enabled)
-    if enabled:
+    device = bool(enabled or nvblas)
+    if device:
         require(not prefix and ranks == 1, "CUDA measurements require a single direct rank")
         environment = dict(environment, **{CUDA_BACKENDS[key][0]: "cuda" for key in enabled})
     require(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
@@ -153,14 +179,19 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     environment.setdefault("MKL_NUM_THREADS", "1")
     environment.setdefault("OMP_DYNAMIC", "FALSE")
     config = build(exe)["toolchain"] if build_path(exe).is_file() else toolchain(executable)
+    require(("nvblas" in config["libraries"]) == nvblas, "unexpected NVBLAS linkage")
+    if nvblas:
+        environment["NVBLAS_CONFIG_FILE"] = nvblas_config(directory, executable)
     meta = metadata(config, environment, Path(prefix[0]).name if prefix else "direct",
-                    single_cuda=bool(enabled))
+                    single_cuda=device)
     if prefix:
         argv = prefix + [sys.executable, str(Path(__file__).resolve()), "_rank",
                          str(ranks), str(executable), str(threads)]
     with (directory / ("launcher.log" if prefix else "run.std")).open("xb") as log:
         code, wall, rss, sample = timed_process(argv, directory, environment, log)
-    if enabled and (code or not confirmed_cuda(directory/"run.std", enabled)):
+    count = gpu_dgemm(directory) if nvblas and not code else 0
+    if device and (code or not confirmed_cuda(directory/"run.std", enabled) or
+                   (not enabled and not count)):
         # Keep failed runs out of the reader for historical measurements.
         save_json(directory/"metrics.json", dict(status="unconfirmed_cuda", process_returncode=code))
         raise ValueError("expected successful CUDA execution without fallback")
@@ -168,8 +199,10 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     metrics = dict(environment_id=environment_id, timing=TIMING.copy(), wall_seconds=wall, peak_rss_kib=rss,
                    rss_scope="direct_process", returncode=code,
                    mpi_ranks=ranks, omp_threads=threads, profile=profile, executable_sha256=identity)
-    if enabled:
-        metrics["cuda_backends"] = enabled
+    if device:
+        metrics["cuda_backends"] = enabled or ["nvblas"]
+    if nvblas:
+        metrics["nvblas_gpu_dgemm"] = count
     if prefix:
         samples = []
         peaks = rank_peaks(directory, ranks, samples) if code == 0 else []
@@ -178,7 +211,7 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     else:
         samples = [sample]
     if samples:
-        metrics["observed"] = observed(samples, threads, single_cuda=bool(enabled))
+        metrics["observed"] = observed(samples, threads, single_cuda=device)
     with (directory / "metrics.json").open("x", encoding="utf-8") as stream:
         json.dump(metrics, stream, allow_nan=False)
         stream.write("\n")

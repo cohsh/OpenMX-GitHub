@@ -228,11 +228,17 @@ def read_run(path):
         meta = json.loads(metrics.read_text(encoding="utf-8"))
         require(isinstance(meta, dict) and meta.get("returncode") == 0, "unsuccessful measurement")
         if "cuda_backends" in meta:
-            from openmx_performance import CUDA_BACKENDS
+            from openmx_performance import CUDA_BACKENDS, confirmed_cuda, gpu_dgemm
             enabled = meta["cuda_backends"]
-            require(isinstance(enabled, list) and enabled and
-                    enabled == [name for name in CUDA_BACKENDS if name in enabled],
-                    "invalid CUDA backend selection")
+            dispatch = enabled == ["nvblas"]
+            require(dispatch or (isinstance(enabled, list) and enabled and
+                    enabled == [name for name in CUDA_BACKENDS if name in enabled] and
+                    confirmed_cuda(stdout, enabled)), "unconfirmed CUDA backend selection")
+            if dispatch or "nvblas_gpu_dgemm" in meta:
+                count = meta.get("nvblas_gpu_dgemm")
+                require(type(count) is int and count == gpu_dgemm(folder) and (count or not dispatch),
+                        "missing or inconsistent GPU DGEMM evidence")
+                result["nvblas_gpu_dgemm"] = count
             result["cuda_backends"] = enabled
         scope = meta.get("rss_scope", "direct_process")
         if scope == "max_rank_process":

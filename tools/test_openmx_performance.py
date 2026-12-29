@@ -249,6 +249,17 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(rate["candidate"]["median"], 1.5)
         self.assertEqual(report["wall_seconds"]["mad"], {"baseline": 5, "candidate": 2.5})
 
+    def test_nvblas_dispatch(self):
+        from openmx_performance import NVBLAS_TRACE, gpu_dgemm
+        with tempfile.TemporaryDirectory(dir=".") as root:
+            directory = Path(root)
+            trace = directory / NVBLAS_TRACE
+            cpu = "[NVBLAS] dgemm[cpu]: ta=N, tb=N, m=64, n=64, k=64\n"
+            trace.write_text(cpu)
+            self.assertEqual(gpu_dgemm(directory), 0)
+            trace.write_text(cpu + cpu.replace("[cpu]", "[gpu]"))
+            self.assertEqual(gpu_dgemm(directory), 1)
+
     def test_rss_units(self):
         self.assertEqual(peak_kib(8192, "darwin"), 8)
         self.assertEqual(peak_kib(8192, "linux"), 8192)

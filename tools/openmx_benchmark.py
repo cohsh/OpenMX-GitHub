@@ -33,6 +33,9 @@ def save(directory, plan):
 def evidence_files(folder, ranks):
     paths = dict(input=folder / "input.dat", metrics=folder / "metrics.json",
                  stdout=folder / "run.std", output=results.unique(folder, "*.out"))
+    trace = folder / performance.NVBLAS_TRACE
+    if trace.is_file():
+        paths["nvblas"] = trace
     if ranks > 1:
         for rank in range(ranks):
             path = performance.rank_file(folder, rank)
@@ -222,7 +225,7 @@ def run(args):
 
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
              tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
-             environment_id=None, environment_dir=None, saved=None, resume=False):
+             environment_id=None, environment_dir=None, saved=None, resume=False, gpu=False):
     doc = OpenMXInput(source.read_text(encoding="utf-8"))
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
@@ -247,7 +250,9 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
     environment_dir = environment_dir or directory/"environments"
 
     def launch(folder, side):
+        native = gpu and side == "candidate"
         metrics = performance.measure(folder, binaries[side], source, threads, data, profile=profile,
+                                      nvblas=gpu, lno_cuda=native, grid_cuda=native,
                                       ranks=ranks, launcher=launcher, environment=environment,
                                       environment_dir=environment_dir)
         if metrics["returncode"]:

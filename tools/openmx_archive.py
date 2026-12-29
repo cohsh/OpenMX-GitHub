@@ -188,6 +188,14 @@ def check_environments(record, contexts):
         layout = row["layout"]
         identity = row["environment_id"]
         key = (layout["ranks"], layout["threads"])
+        context = contexts[identity]
+        device = "gpu" in record
+        require(context["hardware"]["gpu_count"] == int(device)
+                and ("nvblas" in context["build"]["libraries"]) == device,
+                "inconsistent GPU environment")
+        if device and row["status"] != "invalid":
+            require(all("nvblas" in s["libraries"] for s in row["observed"]),
+                    "unverified NVBLAS comparison")
         require(by_layout.setdefault(key, identity) == identity,
                 "different environments for the same layout")
         if row["status"] == "invalid":
@@ -237,7 +245,10 @@ def record_from_report(output, plan):
         record[side+"_sha256"] = lock["builds"][side]["sha256"]
     for key, case, layout in tasks(plan, lock["selected"]):
         identity = lock["environments"][layout_id(layout)]
-        record["cases"].append(observation(case["name"], case, layout, identity, output["cases"][key]))
+        result = output["cases"][key]
+        if "gpu" in result:
+            record["gpu"] = result["gpu"]
+        record["cases"].append(observation(case["name"], case, layout, identity, result))
     for first, row in scaling_pairs(record):
         key = row["name"]+"-"+layout_id(row["layout"])
         paired = output["scaling"][key].get("performance")

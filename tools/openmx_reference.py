@@ -122,7 +122,12 @@ def retain(study, source, baseline, destination):
             and os.access(baseline, os.X_OK), "wrong upstream executable")
     for layout in plan["protocol"]["layouts"]:
         context = catalog.load_environment(study / "environments", lock["environments"][suite.layout_id(layout)])
-        require(context["build"] == build["toolchain"], "upstream build conditions differ")
+        expected_build = build["toolchain"]
+        if context["hardware"]["gpu_count"]:
+            # The device driver is observed at launch, outside the build.
+            runtime = context["build"]["libraries"]["gpu_driver"]
+            expected_build = dict(expected_build, libraries=dict(expected_build["libraries"], gpu_driver=runtime))
+        require(context["build"] == expected_build, "upstream build conditions differ")
     key = conditions_id(lock)
     source_id = verified_source(source, expected["revision"])
     root = private_root(destination, study, source)
