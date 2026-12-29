@@ -103,6 +103,29 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 ### AMD EPYC 7763 64-Core Processor
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](benchmarks/history/2026-12-29-materials-17ddd094c289.json) · [tio2](benchmarks/history/2026-12-29-materials-9aaccc557de7.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Bi(111) · SOC | — | — | — | — | — | 2 | 44 | 1 | 4 | 5×5×1 | — | — | — | mismatch |
+| TiO₂ | 20.494 | 9.097 | 2.253× | 1034.65 | 649.78 | 6 | 46 | 1 | 4 | 3×3×3 | 50×50×32 | 5.7e-11 | 4.25e-10 | Pass |
+
+Planned sampling of 1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Bi(111) · SOC | 1 × 4 | — | — | — | — | — | mismatch |
+| TiO₂ | 1 × 4 | 23/23, 23/23, 23/28 | -37.20% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bi(111) · SOC | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
+| TiO₂ | 1 × 4 | 0.753 → 0.299 | 17.308 → 7.119 | 1.880 → 0.396 | 4.049 → 2.419 | 0.051 → 0.048 | 0.044 → 0.044 | 3.043 → 0.963 |
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
 **materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [co](benchmarks/history/2026-12-29-materials-34d93a55ad20.json) · [ni](benchmarks/history/2026-12-29-materials-df9585e26adc.json) · [mn](benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
