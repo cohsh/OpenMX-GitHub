@@ -415,6 +415,66 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 
 </div>
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="66.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
+<text x="66.00" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="277.00" text-anchor="end">10</text>
+<line x1="117.38" y1="272.00" x2="117.38" y2="276.00" stroke="black" />
+<line x1="62.00" y1="220.62" x2="66.00" y2="220.62" stroke="black" />
+<text x="117.38" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="225.62" text-anchor="end">20</text>
+<line x1="185.29" y1="272.00" x2="185.29" y2="276.00" stroke="black" />
+<line x1="62.00" y1="152.71" x2="66.00" y2="152.71" stroke="black" />
+<text x="185.29" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="157.71" text-anchor="end">50</text>
+<line x1="236.67" y1="272.00" x2="236.67" y2="276.00" stroke="black" />
+<line x1="62.00" y1="101.33" x2="66.00" y2="101.33" stroke="black" />
+<text x="236.67" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="106.33" text-anchor="end">100</text>
+<line x1="288.04" y1="272.00" x2="288.04" y2="276.00" stroke="black" />
+<line x1="62.00" y1="49.96" x2="66.00" y2="49.96" stroke="black" />
+<text x="288.04" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="54.96" text-anchor="end">200</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="197.97" y1="182.15" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="197.97" cy="182.15" r="3.5" />
+<text x="373.00" y="133.00" text-anchor="start">Ag(111) · N=5 · 1 × 4 · 1.765×</text>
+<line x1="193.16" y1="189.60" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="193.16" cy="189.60" r="3.5" />
+<text x="373.00" y="165.00" text-anchor="start">Au(111) · N=5 · 1 × 4 · 1.829×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ag](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2e0e8b1b1f76.json) · [au](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-54ee6522073a.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ag(111) | 59.330 | 33.610 | 1.765× | 1774.72 | 1281.81 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 9.21e-11 | 1.9e-11 | Pass |
+| Au(111) | 55.603 | 30.396 | 1.829× | 1842.18 | 1297.07 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 3.96e-10 | 2e-12 | Pass |
+
+</div>
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
 <div tabindex="0" markdown="1">
@@ -488,6 +548,63 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | Bi(111) · SOC | 39.639 | 17.714 | 2.238× | 1509.77 | 1009.08 | 2 | 44 | 1 | 4 | 5×5×1 | 40×40×210 | 9.95e-13 | 6e-12 | Pass |
 | SrVO₃ | 93.969 | 38.901 | 2.416× | 1594.66 | 1062.27 | 5 | 70 | 1 | 4 | 3×3×3 | 40×40×40 | 1.48e-10 | 1.5e-11 | Pass |
 | Graphene · buckled | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass |
+
+</div>
+
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/de2d4460d943ef6774d9cc5f3afe5aec89729e675c4cf658e84a12a45493937e.json)
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="66.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
+<text x="66.00" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="277.00" text-anchor="end">10</text>
+<line x1="117.38" y1="272.00" x2="117.38" y2="276.00" stroke="black" />
+<line x1="62.00" y1="220.62" x2="66.00" y2="220.62" stroke="black" />
+<text x="117.38" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="225.62" text-anchor="end">20</text>
+<line x1="185.29" y1="272.00" x2="185.29" y2="276.00" stroke="black" />
+<line x1="62.00" y1="152.71" x2="66.00" y2="152.71" stroke="black" />
+<text x="185.29" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="157.71" text-anchor="end">50</text>
+<line x1="236.67" y1="272.00" x2="236.67" y2="276.00" stroke="black" />
+<line x1="62.00" y1="101.33" x2="66.00" y2="101.33" stroke="black" />
+<text x="236.67" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="106.33" text-anchor="end">100</text>
+<line x1="288.04" y1="272.00" x2="288.04" y2="276.00" stroke="black" />
+<line x1="62.00" y1="49.96" x2="66.00" y2="49.96" stroke="black" />
+<text x="288.04" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="54.96" text-anchor="end">200</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="196.22" y1="187.60" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="196.22" cy="187.60" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">Al(111) · N=5 · 1 × 4 · 1.856×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [mno](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) · [al](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-d713a99b2094.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| MnO | — | — | — | — | — | 4 | 28 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
+| Al(111) | 57.943 | 31.225 | 1.856× | 1456.33 | 1140.66 | 5 | 70 | 1 | 4 | 1×4×4 | 729×25×25 | 8e-12 | 5e-12 | Pass |
 
 </div>
 

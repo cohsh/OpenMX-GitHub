@@ -185,6 +185,29 @@ Median seconds, reference → development. Stage maxima can overlap.
 | MoS₂ | 1 × 4 | 0.189 → 0.103 | 12.595 → 4.051 | 1.869 → 0.283 | 3.160 → 1.171 | 0.000 → 0.000 | 1.494 → 0.878 | 0.988 → 0.275 |
 | Graphene · buckled | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ag](benchmarks/history/2026-12-29-materials-2e0e8b1b1f76.json) · [au](benchmarks/history/2026-12-29-materials-54ee6522073a.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ag(111) | 59.330 | 33.610 | 1.765× | 1774.72 | 1281.81 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 9.21e-11 | 1.9e-11 | Pass |
+| Au(111) | 55.603 | 30.396 | 1.829× | 1842.18 | 1297.07 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 3.96e-10 | 2e-12 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Ag(111) | 1 × 4 | 55/55, 55/55, 55/55 | -27.77% | — | 0 | 0 | faster |
+| Au(111) | 1 × 4 | 51/51, 51/51, 51/51 | -29.59% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ag(111) | 1 × 4 | 0.987 → 0.529 | 54.264 → 29.073 | 7.110 → 1.924 | 19.833 → 12.980 | 0.648 → 0.610 | 0.750 → 0.769 | 4.119 → 1.063 |
+| Au(111) | 1 × 4 | 0.992 → 0.512 | 50.587 → 26.090 | 7.835 → 1.509 | 16.408 → 11.342 | 0.606 → 0.567 | 0.703 → 0.708 | 4.223 → 1.101 |
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
 **materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](benchmarks/history/2026-12-29-materials-bb29fe969a38.json) · [srvo3](benchmarks/history/2026-12-29-materials-73b0faab932c.json) · [graphene](benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json)
@@ -210,6 +233,29 @@ Median seconds, reference → development. Stage maxima can overlap.
 | Bi(111) · SOC | 1 × 4 | 1.719 → 0.692 | 36.093 → 14.530 | 6.271 → 2.550 | 13.052 → 5.532 | 0.406 → 0.361 | 0.167 → 0.175 | 4.502 → 0.993 |
 | SrVO₃ | 1 × 4 | 1.733 → 0.710 | 88.403 → 36.188 | 14.650 → 2.751 | 30.389 → 15.979 | 0.074 → 0.068 | 0.073 → 0.076 | 12.786 → 3.442 |
 | Graphene · buckled | 1 × 4 | 0.163 → 0.063 | 2.769 → 1.067 | 1.299 → 0.562 | 0.255 → 0.166 | 0.035 → 0.033 | 0.008 → 0.008 | 0.179 → 0.041 |
+
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/de2d4460d943ef6774d9cc5f3afe5aec89729e675c4cf658e84a12a45493937e.json)
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [mno](benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) · [al](benchmarks/history/2026-12-29-materials-d713a99b2094.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| MnO | — | — | — | — | — | 4 | 28 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
+| Al(111) | 57.943 | 31.225 | 1.856× | 1456.33 | 1140.66 | 5 | 70 | 1 | 4 | 1×4×4 | 729×25×25 | 8e-12 | 5e-12 | Pass |
+
+Planned sampling of 1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| MnO | 1 × 4 | — | — | — | — | — | mismatch |
+| Al(111) | 1 × 4 | 64/64, 64/64, 64/64 | -21.68% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| MnO | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
+| Al(111) | 1 × 4 | 0.852 → 0.444 | 54.516 → 28.433 | 8.502 → 1.895 | 18.840 → 12.167 | 0.615 → 0.560 | 0.723 → 0.737 | 3.893 → 0.986 |
 
 ## Reproduction and scope
 
