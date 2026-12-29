@@ -141,6 +141,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 | [NaCl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) | 10.654 | 3.721 | 2.863× | 942.71 | 301.72 | 2 | 21 | 1 | 4 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
 | [Bi(111) · SOC](benchmarks/history/2026-12-29-materials-bb29fe969a38.json) | 39.639 | 17.714 | 2.238× | 1509.77 | 1009.08 | 2 | 44 | 1 | 4 | 5×5×1 | 40×40×210 | 9.95e-13 | 6e-12 | Pass · [rejected run (mismatch)](benchmarks/history/2026-12-29-materials-17ddd094c289.json) |
 | [Bi₂Se₃ · SOC](benchmarks/history/2026-12-29-materials-b3a26c872d34.json) | 183.511 | 80.193 | 2.288× | 2108.39 | 1478.57 | 5 | 109 | 1 | 4 | 3×3×3 | 48×48×48 | 4e-11 | 5.44e-10 | Pass |
+| [CuGaS₂ · SOC](benchmarks/history/2026-12-29-materials-3fdc93340a3d.json) | — | — | — | — | — | 8 | 188 | 1 | 4 | 2×2×2 | — | — | — | incomplete |
 | [CoO · U](benchmarks/history/2026-12-29-materials-943ff1d3a3e4.json) | 57.394 | 18.135 | 3.165× | 1217.77 | 769.55 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 5.39e-09 | 3.2e-11 | Pass |
 | [FeO · U](benchmarks/history/2026-12-29-materials-a316aac71e14.json) | 85.235 | 27.533 | 3.096× | 1423.43 | 765.18 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 6.99e-12 | 9e-12 | Pass |
 | [MnO](benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) | — | — | — | — | — | 4 | 28 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
@@ -156,7 +157,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | [Au(111)](benchmarks/history/2026-12-29-materials-54ee6522073a.json) | 55.603 | 30.396 | 1.829× | 1842.18 | 1297.07 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 3.96e-10 | 2e-12 | Pass |
 | [Pd(111)](benchmarks/history/2026-12-29-materials-9bb37cbd5930.json) | 70.200 | 36.131 | 1.943× | 1525.03 | 1214.01 | 5 | 70 | 1 | 4 | 1×4×4 | 700×25×25 | 8.01e-12 | 1.3e-11 | Pass |
 | [Si₇C](benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json) | 30.585 | 10.227 | 2.991× | 937.32 | 583.48 | 8 | 104 | 1 | 4 | 3×3×3 | 42×42×42 | 0 | 2e-12 | Pass |
+| [Al on Si(111)](benchmarks/history/2026-12-29-materials-acf69c47c807.json) | 26.786 | 10.705 | 2.502× | 859.53 | 615.54 | 10 | 130 | 1 | 4 | 1×3×3 | 256×25×25 | 3.43e-10 | 1.9e-11 | Pass |
 | [Graphene · buckled](benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json) | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass · [rejected run (mismatch)](benchmarks/history/2026-12-29-materials-3a188bb6338e.json) |
+| [V(C₆H₆) chain](benchmarks/history/2026-12-29-materials-6c81d917e033.json) | 62.877 | 36.766 | 1.710× | 2794.77 | 2406.11 | 13 | 151 | 1 | 4 | 1×1×7 | 162×162×32 | 9e-12 | 2e-12 | Pass |
 
 <details>
 <summary>SCF iterations, numerical checks and timings</summary>
@@ -177,6 +180,7 @@ Planned sampling of 1 warm-up and 3 measured pairs.
 | NaCl | 1 × 4 | 20/20, 20/20, 20/20 | -67.99% | — | 0 | 0 | faster |
 | Bi(111) · SOC | 1 × 4 | 21/21, 21/21, 21/21 | -33.16% | — | 0 | 0 | faster |
 | Bi₂Se₃ · SOC | 1 × 4 | 25/27, 27/28, 25/27 | -29.87% | — | 0 | 3.49e-10 | faster |
+| CuGaS₂ · SOC | 1 × 4 | — | — | — | — | — | incomplete |
 | CoO · U | 1 × 4 | 39/39, 39/43, 39/42 | -36.81% | — | 0 | 1e-09 | faster |
 | FeO · U | 1 × 4 | 64/64, 64/64, 64/66 | -46.24% | — | 0 | 0 | faster |
 | MnO | 1 × 4 | — | — | — | — | — | mismatch |
@@ -192,7 +196,9 @@ Planned sampling of 1 warm-up and 3 measured pairs.
 | Au(111) | 1 × 4 | 51/51, 51/51, 51/51 | -29.59% | — | 0 | 0 | faster |
 | Pd(111) | 1 × 4 | 59/59, 59/59, 59/59 | -20.39% | — | 0 | 0 | faster |
 | Si₇C | 1 × 4 | 25/25, 25/25, 25/25 | -37.75% | — | 0 | 0 | faster |
+| Al on Si(111) | 1 × 4 | 31/31, 31/31, 31/31 | -28.39% | — | 0 | 0 | faster |
 | Graphene · buckled | 1 × 4 | 17/17, 17/17, 17/17 | -65.13% | — | 0 | 0 | faster |
+| V(C₆H₆) chain | 1 × 4 | 36/36, 36/36, 36/36 | -13.91% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
@@ -210,6 +216,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 | NaCl | 1 × 4 | 0.420 → 0.108 | 8.397 → 2.153 | 1.285 → 0.329 | 0.820 → 0.436 | 0.023 → 0.022 | 0.007 → 0.007 | 1.986 → 0.412 |
 | Bi(111) · SOC | 1 × 4 | 1.719 → 0.692 | 36.093 → 14.530 | 6.271 → 2.550 | 13.052 → 5.532 | 0.406 → 0.361 | 0.167 → 0.175 | 4.502 → 0.993 |
 | Bi₂Se₃ · SOC | 1 × 4 | 7.174 → 2.863 | 179.675 → 77.669 | 71.492 → 28.334 | 36.166 → 21.136 | 0.160 → 0.155 | 0.070 → 0.076 | 27.328 → 10.407 |
+| CuGaS₂ · SOC | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
 | CoO · U | 1 × 4 | 1.407 → 0.386 | 54.855 → 16.217 | 23.568 → 3.866 | 7.013 → 3.520 | 0.000 → 0.000 | 0.054 → 0.055 | 9.469 → 2.385 |
 | FeO · U | 1 × 4 | 1.294 → 0.400 | 82.794 → 25.666 | 38.467 → 5.939 | 10.401 → 5.031 | 0.000 → 0.000 | 0.078 → 0.075 | 9.632 → 2.446 |
 | MnO | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
@@ -225,7 +232,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | Au(111) | 1 × 4 | 0.992 → 0.512 | 50.587 → 26.090 | 7.835 → 1.509 | 16.408 → 11.342 | 0.606 → 0.567 | 0.703 → 0.708 | 4.223 → 1.101 |
 | Pd(111) | 1 × 4 | 1.125 → 0.542 | 66.371 → 31.995 | 10.152 → 2.239 | 22.746 → 14.541 | 0.507 → 0.462 | 0.637 → 0.649 | 6.956 → 1.807 |
 | Si₇C | 1 × 4 | 1.111 → 0.331 | 27.785 → 8.281 | 10.277 → 1.740 | 4.085 → 2.243 | 0.052 → 0.048 | 0.044 → 0.044 | 4.094 → 1.084 |
+| Al on Si(111) | 1 × 4 | 0.770 → 0.280 | 23.857 → 8.691 | 6.154 → 1.116 | 5.357 → 2.968 | 0.144 → 0.146 | 0.137 → 0.144 | 2.515 → 0.742 |
 | Graphene · buckled | 1 × 4 | 0.163 → 0.063 | 2.769 → 1.067 | 1.299 → 0.562 | 0.255 → 0.166 | 0.035 → 0.033 | 0.008 → 0.008 | 0.179 → 0.041 |
+| V(C₆H₆) chain | 1 × 4 | 1.569 → 0.874 | 56.475 → 31.479 | 10.649 → 3.157 | 14.717 → 9.400 | 1.129 → 1.018 | 0.695 → 0.700 | 3.676 → 0.875 |
 
 </details>
 

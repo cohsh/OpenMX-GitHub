@@ -157,132 +157,138 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <div tabindex="0" markdown="1">
 
 {::nomarkdown}
-<svg xmlns="http://www.w3.org/2000/svg" style="min-width: 1013px" viewBox="0 0 1013 643" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
-<line x1="66.00" y1="16.00" x2="66.00" y2="583.00" stroke="black" />
-<line x1="66.00" y1="583.00" x2="633.00" y2="583.00" stroke="black" />
-<line x1="66.00" y1="583.00" x2="66.00" y2="587.00" stroke="black" />
-<line x1="62.00" y1="583.00" x2="66.00" y2="583.00" stroke="black" />
-<text x="66.00" y="604.00" text-anchor="middle">1</text>
-<text x="57.00" y="588.00" text-anchor="end">1</text>
-<line x1="134.27" y1="583.00" x2="134.27" y2="587.00" stroke="black" />
-<line x1="62.00" y1="514.73" x2="66.00" y2="514.73" stroke="black" />
-<text x="134.27" y="604.00" text-anchor="middle">2</text>
-<text x="57.00" y="519.73" text-anchor="end">2</text>
-<line x1="224.53" y1="583.00" x2="224.53" y2="587.00" stroke="black" />
-<line x1="62.00" y1="424.47" x2="66.00" y2="424.47" stroke="black" />
-<text x="224.53" y="604.00" text-anchor="middle">5</text>
-<text x="57.00" y="429.47" text-anchor="end">5</text>
-<line x1="292.80" y1="583.00" x2="292.80" y2="587.00" stroke="black" />
-<line x1="62.00" y1="356.20" x2="66.00" y2="356.20" stroke="black" />
-<text x="292.80" y="604.00" text-anchor="middle">10</text>
-<text x="57.00" y="361.20" text-anchor="end">10</text>
-<line x1="361.07" y1="583.00" x2="361.07" y2="587.00" stroke="black" />
-<line x1="62.00" y1="287.93" x2="66.00" y2="287.93" stroke="black" />
-<text x="361.07" y="604.00" text-anchor="middle">20</text>
-<text x="57.00" y="292.93" text-anchor="end">20</text>
-<line x1="451.33" y1="583.00" x2="451.33" y2="587.00" stroke="black" />
-<line x1="62.00" y1="197.67" x2="66.00" y2="197.67" stroke="black" />
-<text x="451.33" y="604.00" text-anchor="middle">50</text>
-<text x="57.00" y="202.67" text-anchor="end">50</text>
-<line x1="519.60" y1="583.00" x2="519.60" y2="587.00" stroke="black" />
-<line x1="62.00" y1="129.40" x2="66.00" y2="129.40" stroke="black" />
-<text x="519.60" y="604.00" text-anchor="middle">100</text>
-<text x="57.00" y="134.40" text-anchor="end">100</text>
-<line x1="587.87" y1="583.00" x2="587.87" y2="587.00" stroke="black" />
-<line x1="62.00" y1="61.13" x2="66.00" y2="61.13" stroke="black" />
-<text x="587.87" y="604.00" text-anchor="middle">200</text>
-<text x="57.00" y="66.13" text-anchor="end">200</text>
-<line x1="66.00" y1="583.00" x2="633.00" y2="16.00" stroke="black" />
-<line x1="134.27" y1="583.00" x2="633.00" y2="84.27" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="224.53" y1="583.00" x2="633.00" y2="174.53" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<line x1="292.80" y1="583.00" x2="633.00" y2="242.80" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
-<text x="349.50" y="629.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
-<text x="-299.50" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="598.31" y1="147.23" x2="677.00" y2="26.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="598.31" cy="147.23" r="3.5" />
-<text x="684.00" y="31.50" text-anchor="start">Ni · fcc · N=4 · 1 × 4 · 2.665×</text>
-<line x1="579.40" y1="151.14" x2="677.00" y2="47.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="579.40" cy="151.14" r="3.5" />
-<text x="684.00" y="52.50" text-anchor="start">Bi₂Se₃ · SOC · N=5 · 1 × 4 · 2.288×</text>
-<line x1="513.47" y1="222.40" x2="677.00" y2="68.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="513.47" cy="222.40" r="3.5" />
-<text x="684.00" y="73.50" text-anchor="start">SrVO₃ · N=5 · 1 × 4 · 2.416×</text>
-<line x1="516.56" y1="223.92" x2="677.00" y2="89.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="516.56" cy="223.92" r="3.5" />
-<text x="684.00" y="94.50" text-anchor="start">Co · hcp · N=2 · 1 × 4 · 2.531×</text>
-<line x1="484.75" y1="229.67" x2="677.00" y2="110.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="484.75" cy="229.67" r="3.5" />
-<text x="684.00" y="115.50" text-anchor="start">Pd(111) · N=5 · 1 × 4 · 1.943×</text>
-<line x1="468.18" y1="236.80" x2="677.00" y2="131.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="468.18" cy="236.80" r="3.5" />
-<text x="684.00" y="136.50" text-anchor="start">Ag(111) · N=5 · 1 × 4 · 1.765×</text>
-<line x1="465.85" y1="244.05" x2="677.00" y2="152.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="465.85" cy="244.05" r="3.5" />
-<text x="684.00" y="157.50" text-anchor="start">Al(111) · N=5 · 1 × 4 · 1.856×</text>
-<line x1="461.79" y1="246.70" x2="677.00" y2="173.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="461.79" cy="246.70" r="3.5" />
-<text x="684.00" y="178.50" text-anchor="start">Au(111) · N=5 · 1 × 4 · 1.829×</text>
-<line x1="511.90" y1="254.58" x2="677.00" y2="194.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="511.90" cy="254.58" r="3.5" />
-<text x="684.00" y="199.50" text-anchor="start">FePt · N=4 · 1 × 4 · 3.296×</text>
-<line x1="503.86" y1="256.44" x2="677.00" y2="215.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="503.86" cy="256.44" r="3.5" />
-<text x="684.00" y="220.50" text-anchor="start">FeO · U · N=4 · 1 × 4 · 3.096×</text>
-<line x1="469.06" y1="267.40" x2="677.00" y2="236.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="469.06" cy="267.40" r="3.5" />
-<text x="684.00" y="241.50" text-anchor="start">V₂O₅ · N=14 · 1 × 4 · 2.430×</text>
-<line x1="477.12" y1="272.72" x2="677.00" y2="257.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="477.12" cy="272.72" r="3.5" />
-<text x="684.00" y="262.50" text-anchor="start">Mn · fcc, spin off · N=1 · 1 × 4 · 2.784×</text>
-<line x1="459.41" y1="294.48" x2="677.00" y2="278.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="459.41" cy="294.48" r="3.5" />
-<text x="684.00" y="283.50" text-anchor="start">VO₂ · rutile · N=6 · 1 × 4 · 2.901×</text>
-<line x1="464.91" y1="297.57" x2="677.00" y2="299.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="464.91" cy="297.57" r="3.5" />
-<text x="684.00" y="304.50" text-anchor="start">CoO · U · N=4 · 1 × 4 · 3.165×</text>
-<line x1="457.78" y1="298.32" x2="677.00" y2="320.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="457.78" cy="298.32" r="3.5" />
-<text x="684.00" y="325.50" text-anchor="start">CaVO₃ · N=5 · 1 × 4 · 2.966×</text>
-<line x1="428.45" y1="299.88" x2="677.00" y2="341.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="428.45" cy="299.88" r="3.5" />
-<text x="684.00" y="346.50" text-anchor="start">Bi(111) · SOC · N=2 · 1 × 4 · 2.238×</text>
-<line x1="435.58" y1="318.59" x2="677.00" y2="362.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="435.58" cy="318.59" r="3.5" />
-<text x="684.00" y="367.50" text-anchor="start">ScN · N=2 · 1 × 4 · 2.909×</text>
-<line x1="456.09" y1="324.14" x2="677.00" y2="383.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="456.09" cy="324.14" r="3.5" />
-<text x="684.00" y="388.50" text-anchor="start">NiO · U · N=4 · 1 × 4 · 3.790×</text>
-<line x1="402.91" y1="353.99" x2="677.00" y2="404.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="402.91" cy="353.99" r="3.5" />
-<text x="684.00" y="409.50" text-anchor="start">Si₇C · N=8 · 1 × 4 · 2.991×</text>
-<line x1="363.48" y1="365.52" x2="677.00" y2="425.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="363.48" cy="365.52" r="3.5" />
-<text x="684.00" y="430.50" text-anchor="start">TiO₂ · N=6 · 1 × 4 · 2.253×</text>
-<line x1="423.18" y1="376.13" x2="677.00" y2="446.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="423.18" cy="376.13" r="3.5" />
-<text x="684.00" y="451.50" text-anchor="start">Cu · fcc · N=1 · 1 × 4 · 4.600×</text>
-<line x1="375.89" y1="377.67" x2="677.00" y2="467.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="375.89" cy="377.67" r="3.5" />
-<text x="684.00" y="472.50" text-anchor="start">Ca · fcc · N=1 · 1 × 4 · 2.891×</text>
-<line x1="372.40" y1="387.10" x2="677.00" y2="488.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="372.40" cy="387.10" r="3.5" />
-<text x="684.00" y="493.50" text-anchor="start">TiN · N=2 · 1 × 4 · 3.070×</text>
-<line x1="337.18" y1="397.55" x2="677.00" y2="509.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="337.18" cy="397.55" r="3.5" />
-<text x="684.00" y="514.50" text-anchor="start">MoS₂ · N=3 · 1 × 4 · 2.388×</text>
-<line x1="345.34" y1="413.82" x2="677.00" y2="530.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="345.34" cy="413.82" r="3.5" />
-<text x="684.00" y="535.50" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
-<line x1="299.04" y1="453.57" x2="677.00" y2="551.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="299.04" cy="453.57" r="3.5" />
-<text x="684.00" y="556.50" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
-<line x1="211.45" y1="491.22" x2="677.00" y2="572.50" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="211.45" cy="491.22" r="3.5" />
-<text x="684.00" y="577.50" text-anchor="start">Graphene · buckled · N=2 · 1 × 4 · 1.724×</text>
-<text x="638.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
-<text x="638.00" y="89.27" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
-<text x="638.00" y="179.53" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
-<text x="638.00" y="247.80" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+<svg xmlns="http://www.w3.org/2000/svg" style="min-width: 1055px" viewBox="0 0 1055 685" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="625.00" stroke="black" />
+<line x1="66.00" y1="625.00" x2="675.00" y2="625.00" stroke="black" />
+<line x1="66.00" y1="625.00" x2="66.00" y2="629.00" stroke="black" />
+<line x1="62.00" y1="625.00" x2="66.00" y2="625.00" stroke="black" />
+<text x="66.00" y="646.00" text-anchor="middle">1</text>
+<text x="57.00" y="630.00" text-anchor="end">1</text>
+<line x1="139.33" y1="625.00" x2="139.33" y2="629.00" stroke="black" />
+<line x1="62.00" y1="551.67" x2="66.00" y2="551.67" stroke="black" />
+<text x="139.33" y="646.00" text-anchor="middle">2</text>
+<text x="57.00" y="556.67" text-anchor="end">2</text>
+<line x1="236.27" y1="625.00" x2="236.27" y2="629.00" stroke="black" />
+<line x1="62.00" y1="454.73" x2="66.00" y2="454.73" stroke="black" />
+<text x="236.27" y="646.00" text-anchor="middle">5</text>
+<text x="57.00" y="459.73" text-anchor="end">5</text>
+<line x1="309.60" y1="625.00" x2="309.60" y2="629.00" stroke="black" />
+<line x1="62.00" y1="381.40" x2="66.00" y2="381.40" stroke="black" />
+<text x="309.60" y="646.00" text-anchor="middle">10</text>
+<text x="57.00" y="386.40" text-anchor="end">10</text>
+<line x1="382.93" y1="625.00" x2="382.93" y2="629.00" stroke="black" />
+<line x1="62.00" y1="308.07" x2="66.00" y2="308.07" stroke="black" />
+<text x="382.93" y="646.00" text-anchor="middle">20</text>
+<text x="57.00" y="313.07" text-anchor="end">20</text>
+<line x1="479.87" y1="625.00" x2="479.87" y2="629.00" stroke="black" />
+<line x1="62.00" y1="211.13" x2="66.00" y2="211.13" stroke="black" />
+<text x="479.87" y="646.00" text-anchor="middle">50</text>
+<text x="57.00" y="216.13" text-anchor="end">50</text>
+<line x1="553.20" y1="625.00" x2="553.20" y2="629.00" stroke="black" />
+<line x1="62.00" y1="137.80" x2="66.00" y2="137.80" stroke="black" />
+<text x="553.20" y="646.00" text-anchor="middle">100</text>
+<text x="57.00" y="142.80" text-anchor="end">100</text>
+<line x1="626.53" y1="625.00" x2="626.53" y2="629.00" stroke="black" />
+<line x1="62.00" y1="64.47" x2="66.00" y2="64.47" stroke="black" />
+<text x="626.53" y="646.00" text-anchor="middle">200</text>
+<text x="57.00" y="69.47" text-anchor="end">200</text>
+<line x1="66.00" y1="625.00" x2="675.00" y2="16.00" stroke="black" />
+<line x1="139.33" y1="625.00" x2="675.00" y2="89.33" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="236.27" y1="625.00" x2="675.00" y2="186.27" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="309.60" y1="625.00" x2="675.00" y2="259.60" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="370.50" y="671.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-320.50" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="637.74" y1="156.95" x2="719.00" y2="26.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="637.74" cy="156.95" r="3.5" />
+<text x="726.00" y="31.50" text-anchor="start">Ni · fcc · N=4 · 1 × 4 · 2.665×</text>
+<line x1="617.43" y1="161.15" x2="719.00" y2="47.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="617.43" cy="161.15" r="3.5" />
+<text x="726.00" y="52.50" text-anchor="start">Bi₂Se₃ · SOC · N=5 · 1 × 4 · 2.288×</text>
+<line x1="546.62" y1="237.69" x2="719.00" y2="68.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="546.62" cy="237.69" r="3.5" />
+<text x="726.00" y="73.50" text-anchor="start">SrVO₃ · N=5 · 1 × 4 · 2.416×</text>
+<line x1="549.93" y1="239.32" x2="719.00" y2="89.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="549.93" cy="239.32" r="3.5" />
+<text x="726.00" y="94.50" text-anchor="start">Co · hcp · N=2 · 1 × 4 · 2.531×</text>
+<line x1="504.11" y1="243.66" x2="719.00" y2="110.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="504.11" cy="243.66" r="3.5" />
+<text x="726.00" y="115.50" text-anchor="start">V(C₆H₆) chain · N=13 · 1 × 4 · 1.710×</text>
+<line x1="515.77" y1="245.50" x2="719.00" y2="131.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="515.77" cy="245.50" r="3.5" />
+<text x="726.00" y="136.50" text-anchor="start">Pd(111) · N=5 · 1 × 4 · 1.943×</text>
+<line x1="497.97" y1="253.15" x2="719.00" y2="152.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="497.97" cy="253.15" r="3.5" />
+<text x="726.00" y="157.50" text-anchor="start">Ag(111) · N=5 · 1 × 4 · 1.765×</text>
+<line x1="495.47" y1="260.94" x2="719.00" y2="173.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="495.47" cy="260.94" r="3.5" />
+<text x="726.00" y="178.50" text-anchor="start">Al(111) · N=5 · 1 × 4 · 1.856×</text>
+<line x1="491.11" y1="263.79" x2="719.00" y2="194.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="491.11" cy="263.79" r="3.5" />
+<text x="726.00" y="199.50" text-anchor="start">Au(111) · N=5 · 1 × 4 · 1.829×</text>
+<line x1="544.93" y1="272.25" x2="719.00" y2="215.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="544.93" cy="272.25" r="3.5" />
+<text x="726.00" y="220.50" text-anchor="start">FePt · N=4 · 1 × 4 · 3.296×</text>
+<line x1="536.30" y1="274.25" x2="719.00" y2="236.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="536.30" cy="274.25" r="3.5" />
+<text x="726.00" y="241.50" text-anchor="start">FeO · U · N=4 · 1 × 4 · 3.096×</text>
+<line x1="498.91" y1="286.02" x2="719.00" y2="257.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="498.91" cy="286.02" r="3.5" />
+<text x="726.00" y="262.50" text-anchor="start">V₂O₅ · N=14 · 1 × 4 · 2.430×</text>
+<line x1="507.58" y1="291.74" x2="719.00" y2="278.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="507.58" cy="291.74" r="3.5" />
+<text x="726.00" y="283.50" text-anchor="start">Mn · fcc, spin off · N=1 · 1 × 4 · 2.784×</text>
+<line x1="488.55" y1="315.11" x2="719.00" y2="299.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="488.55" cy="315.11" r="3.5" />
+<text x="726.00" y="304.50" text-anchor="start">VO₂ · rutile · N=6 · 1 × 4 · 2.901×</text>
+<line x1="494.46" y1="318.42" x2="719.00" y2="320.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="494.46" cy="318.42" r="3.5" />
+<text x="726.00" y="325.50" text-anchor="start">CoO · U · N=4 · 1 × 4 · 3.165×</text>
+<line x1="486.80" y1="319.23" x2="719.00" y2="341.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="486.80" cy="319.23" r="3.5" />
+<text x="726.00" y="346.50" text-anchor="start">CaVO₃ · N=5 · 1 × 4 · 2.966×</text>
+<line x1="455.30" y1="320.91" x2="719.00" y2="362.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="455.30" cy="320.91" r="3.5" />
+<text x="726.00" y="367.50" text-anchor="start">Bi(111) · SOC · N=2 · 1 × 4 · 2.238×</text>
+<line x1="462.96" y1="341.00" x2="719.00" y2="383.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="462.96" cy="341.00" r="3.5" />
+<text x="726.00" y="388.50" text-anchor="start">ScN · N=2 · 1 × 4 · 2.909×</text>
+<line x1="484.99" y1="346.96" x2="719.00" y2="404.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="484.99" cy="346.96" r="3.5" />
+<text x="726.00" y="409.50" text-anchor="start">NiO · U · N=4 · 1 × 4 · 3.790×</text>
+<line x1="413.84" y1="374.19" x2="719.00" y2="425.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="413.84" cy="374.19" r="3.5" />
+<text x="726.00" y="430.50" text-anchor="start">Al on Si(111) · N=10 · 1 × 4 · 2.502×</text>
+<line x1="427.87" y1="379.03" x2="719.00" y2="446.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="427.87" cy="379.03" r="3.5" />
+<text x="726.00" y="451.50" text-anchor="start">Si₇C · N=8 · 1 × 4 · 2.991×</text>
+<line x1="385.51" y1="391.41" x2="719.00" y2="467.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="385.51" cy="391.41" r="3.5" />
+<text x="726.00" y="472.50" text-anchor="start">TiO₂ · N=6 · 1 × 4 · 2.253×</text>
+<line x1="449.64" y1="402.80" x2="719.00" y2="488.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="449.64" cy="402.80" r="3.5" />
+<text x="726.00" y="493.50" text-anchor="start">Cu · fcc · N=1 · 1 × 4 · 4.600×</text>
+<line x1="398.85" y1="404.46" x2="719.00" y2="509.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="398.85" cy="404.46" r="3.5" />
+<text x="726.00" y="514.50" text-anchor="start">Ca · fcc · N=1 · 1 × 4 · 2.891×</text>
+<line x1="395.09" y1="414.59" x2="719.00" y2="530.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="395.09" cy="414.59" r="3.5" />
+<text x="726.00" y="535.50" text-anchor="start">TiN · N=2 · 1 × 4 · 3.070×</text>
+<line x1="357.27" y1="425.81" x2="719.00" y2="551.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="357.27" cy="425.81" r="3.5" />
+<text x="726.00" y="556.50" text-anchor="start">MoS₂ · N=3 · 1 × 4 · 2.388×</text>
+<line x1="366.04" y1="443.29" x2="719.00" y2="572.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="366.04" cy="443.29" r="3.5" />
+<text x="726.00" y="577.50" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
+<line x1="316.31" y1="485.98" x2="719.00" y2="593.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="316.31" cy="485.98" r="3.5" />
+<text x="726.00" y="598.50" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
+<line x1="222.23" y1="526.42" x2="719.00" y2="614.50" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="222.23" cy="526.42" r="3.5" />
+<text x="726.00" y="619.50" text-anchor="start">Graphene · buckled · N=2 · 1 × 4 · 1.724×</text>
+<text x="680.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="680.00" y="94.33" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="680.00" y="191.27" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="680.00" y="264.60" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
 </svg>
 {:/nomarkdown}
 
@@ -306,6 +312,7 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | [NaCl](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-580a6cf631db.json) | 10.654 | 3.721 | 2.863× | 942.71 | 301.72 | 2 | 21 | 1 | 4 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
 | [Bi(111) · SOC](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bb29fe969a38.json) | 39.639 | 17.714 | 2.238× | 1509.77 | 1009.08 | 2 | 44 | 1 | 4 | 5×5×1 | 40×40×210 | 9.95e-13 | 6e-12 | Pass · [rejected run (mismatch)](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-17ddd094c289.json) |
 | [Bi₂Se₃ · SOC](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-b3a26c872d34.json) | 183.511 | 80.193 | 2.288× | 2108.39 | 1478.57 | 5 | 109 | 1 | 4 | 3×3×3 | 48×48×48 | 4e-11 | 5.44e-10 | Pass |
+| [CuGaS₂ · SOC](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-3fdc93340a3d.json) | — | — | — | — | — | 8 | 188 | 1 | 4 | 2×2×2 | — | — | — | incomplete |
 | [CoO · U](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-943ff1d3a3e4.json) | 57.394 | 18.135 | 3.165× | 1217.77 | 769.55 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 5.39e-09 | 3.2e-11 | Pass |
 | [FeO · U](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-a316aac71e14.json) | 85.235 | 27.533 | 3.096× | 1423.43 | 765.18 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 6.99e-12 | 9e-12 | Pass |
 | [MnO](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) | — | — | — | — | — | 4 | 28 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
@@ -321,7 +328,9 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | [Au(111)](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-54ee6522073a.json) | 55.603 | 30.396 | 1.829× | 1842.18 | 1297.07 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 3.96e-10 | 2e-12 | Pass |
 | [Pd(111)](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9bb37cbd5930.json) | 70.200 | 36.131 | 1.943× | 1525.03 | 1214.01 | 5 | 70 | 1 | 4 | 1×4×4 | 700×25×25 | 8.01e-12 | 1.3e-11 | Pass |
 | [Si₇C](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json) | 30.585 | 10.227 | 2.991× | 937.32 | 583.48 | 8 | 104 | 1 | 4 | 3×3×3 | 42×42×42 | 0 | 2e-12 | Pass |
+| [Al on Si(111)](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-acf69c47c807.json) | 26.786 | 10.705 | 2.502× | 859.53 | 615.54 | 10 | 130 | 1 | 4 | 1×3×3 | 256×25×25 | 3.43e-10 | 1.9e-11 | Pass |
 | [Graphene · buckled](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json) | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass · [rejected run (mismatch)](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-3a188bb6338e.json) |
+| [V(C₆H₆) chain](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-6c81d917e033.json) | 62.877 | 36.766 | 1.710× | 2794.77 | 2406.11 | 13 | 151 | 1 | 4 | 1×1×7 | 162×162×32 | 9e-12 | 2e-12 | Pass |
 
 </div>
 
