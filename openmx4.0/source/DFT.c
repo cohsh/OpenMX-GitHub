@@ -63,6 +63,19 @@ dcomplex **H_Band_Col,**S_Band;
 double *ReVk,*ImVk,*ReRhoAtomk,*ImRhoAtomk;
 double ***ReRhok,***ImRhok,**Residual_ReRhok,**Residual_ImRhok;
 
+/* The third channel stores the complex off-diagonal spin density.
+   Flag 3 belongs to the atomic reference, which is transformed separately. */
+static void transform_density(int slot, int transport_flag, double *elapsed)
+{
+  const int flags[] = {1, 2, 4};
+  const int planar = Solver==4 && transport_flag!=2;
+  for (int s=0; s<Mixing_Grid_Channels(); s++){
+    double *real = ReRhok[slot][s], *imag = ImRhok[slot][s];
+    *elapsed += planar ? FFT2D_Density(flags[s], real, imag)
+                       : FFT_Density(flags[s], real, imag);
+  }
+}
+
 /* for orbital optimization */
 double ****His_CntCoes,****His_D_CntCoes;
 double ****His_CntCoes_Species,****His_D_CntCoes_Species;
@@ -429,44 +442,8 @@ double DFT(int MD_iter, int Cnt_Now)
        FFT of the initial density for k-space charge mixing 
       *****************************************************/
 
-      if ( (Mixing_switch==3 || Mixing_switch==4) && SCF_iter==1) {
-
-        /* non-spin polarization */
-	if (SpinP_switch==0){
-          if (Solver!=4 || TRAN_Poisson_flag2==2){
-            time15 += FFT_Density(1,ReRhok[1][0],ImRhok[1][0]);
-	  }
-          else{
-            time15 += FFT2D_Density(1,ReRhok[1][0],ImRhok[1][0]);
-	  }
-	}
-
-	/* collinear spin polarization */
-	else if (SpinP_switch==1) {
-	  if (Solver!=4 || TRAN_Poisson_flag2==2){
-            time15 += FFT_Density(1,ReRhok[1][0],ImRhok[1][0]);
-            time15 += FFT_Density(2,ReRhok[1][1],ImRhok[1][1]);
-	  }
-          else{
-            time15 += FFT2D_Density(1,ReRhok[1][0],ImRhok[1][0]);
-            time15 += FFT2D_Density(2,ReRhok[1][1],ImRhok[1][1]);
-          }
-	}
-
-	/* non-collinear spin polarization */
-	else if (SpinP_switch==3) {
-          if (Solver!=4 || TRAN_Poisson_flag2==2){
-  	    time15 += FFT_Density(1,ReRhok[1][0],ImRhok[1][0]);
-	    time15 += FFT_Density(2,ReRhok[1][1],ImRhok[1][1]);
-	    time15 += FFT_Density(4,ReRhok[1][2],ImRhok[1][2]);
-	  }
-          else{
-  	    time15 += FFT2D_Density(1,ReRhok[1][0],ImRhok[1][0]);
-	    time15 += FFT2D_Density(2,ReRhok[1][1],ImRhok[1][1]);
-	    time15 += FFT2D_Density(4,ReRhok[1][2],ImRhok[1][2]);
-          }
-	}
-      }
+      if ((Mixing_switch==3 || Mixing_switch==4) && SCF_iter==1)
+        transform_density(1, TRAN_Poisson_flag2, &time15);
 
       if (SpinP_switch==3) diagonalize_nc_density(Density_Grid_B);
 
@@ -1149,37 +1126,7 @@ double DFT(int MD_iter, int Cnt_Now)
 			      My_NumGridB_AB, Density_Grid_B); 
       }
 
-      /* non-spin polarization */
-      if (SpinP_switch==0){
-	if (Solver!=4 || TRAN_Poisson_flag2==2) time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-	else                                    time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-      }
-
-      /* collinear spin polarization */
-      else if (SpinP_switch==1) {
-	if (Solver!=4 || TRAN_Poisson_flag2==2){
-	  time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-	  time15 += FFT_Density(2,ReRhok[0][1],ImRhok[0][1]);
-	}
-	else{
-	  time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-	  time15 += FFT2D_Density(2,ReRhok[0][1],ImRhok[0][1]);
-	}
-      }
-
-      /* non-collinear spin polarization */
-      else if (SpinP_switch==3) {
-	if (Solver!=4 || TRAN_Poisson_flag2==2){
-	  time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-	  time15 += FFT_Density(2,ReRhok[0][1],ImRhok[0][1]);
-	  time15 += FFT_Density(4,ReRhok[0][2],ImRhok[0][2]);
-	}
-	else{
-	  time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-	  time15 += FFT2D_Density(2,ReRhok[0][1],ImRhok[0][1]);
-	  time15 += FFT2D_Density(4,ReRhok[0][2],ImRhok[0][2]);
-	}
-      }
+      transform_density(0, TRAN_Poisson_flag2, &time15);
 
       if (SCF_iter==1){
 	if (Solver!=4 || TRAN_Poisson_flag2==2)  time15 += FFT_Density(3,ReRhoAtomk,ImRhoAtomk);
@@ -2013,36 +1960,7 @@ double DFT(int MD_iter, int Cnt_Now)
 
   if (Mixing_switch==3 || Mixing_switch==4) {
 
-    /* non-spin polarization */
-    if (SpinP_switch==0){
-      if (Solver!=4 || TRAN_Poisson_flag2==2)  time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-      else                                     time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-    }
-
-    /* collinear spin polarization */
-    else if (SpinP_switch==1) {
-      if (Solver!=4 || TRAN_Poisson_flag2==2){
-        time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-        time15 += FFT_Density(2,ReRhok[0][1],ImRhok[0][1]);
-      }
-      else{
-        time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-        time15 += FFT2D_Density(2,ReRhok[0][1],ImRhok[0][1]);
-      }
-    }
-    /* non-collinear spin polarization */
-    else if (SpinP_switch==3) {
-      if (Solver!=4 || TRAN_Poisson_flag2==2){
-        time15 += FFT_Density(1,ReRhok[0][0],ImRhok[0][0]);
-        time15 += FFT_Density(2,ReRhok[0][1],ImRhok[0][1]);
-        time15 += FFT_Density(4,ReRhok[0][2],ImRhok[0][2]);
-      }
-      else{
-        time15 += FFT2D_Density(1,ReRhok[0][0],ImRhok[0][0]);
-        time15 += FFT2D_Density(2,ReRhok[0][1],ImRhok[0][1]);
-        time15 += FFT2D_Density(4,ReRhok[0][2],ImRhok[0][2]);
-      }
-    }
+    transform_density(0, TRAN_Poisson_flag2, &time15);
 
     time6 += Mixing_DM(1,
                        LSCF_iter-SCF_iter_shift,
