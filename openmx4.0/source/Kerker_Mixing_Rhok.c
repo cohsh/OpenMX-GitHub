@@ -60,6 +60,7 @@ void Grid_Kerker_Weights(Grid_History grid, double *weights, int pulay, int enab
   double numerator, denominator;
   Kerker_Scales(transport ? 2 : 1, enabled, ratio, &numerator, &denominator);
   const int width = transport ? Ngrid1 : 1;
+#pragma omp parallel for schedule(static)
   for (int k=0; k<My_NumGridB_CB; k+=width){
     int a, b, c;
     double g2 = FFT_CB_Norm2(start+k, &a, &b, &c);

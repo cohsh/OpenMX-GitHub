@@ -45,9 +45,22 @@ static void advance_component(double ***values, double **residual)
   double **oldest = values[last];
   for (int m=last; m>1; m--) values[m] = values[m-1];
   values[1] = oldest;
-  for (int s=0; s<Mixing_Grid_Channels(); s++){
-    memcpy(values[1][s], values[0][s], count*sizeof(double));
-    memmove(residual[s]+count, residual[s], last*count*sizeof(double));
+  /* Each worker shifts a disjoint interval of grid points. Move from
+     older to newer columns to avoid overwriting the next source.
+     Column one is written by grid_residual before the next solve. */
+  const int spins = Mixing_Grid_Channels();
+  const int history = Mixing_switch==3 ? 1 : Num_Mixing_pDM;
+  const size_t chunk = 2048;
+#pragma omp parallel for collapse(2) schedule(static)
+  for (int s=0; s<spins; s++){
+    for (size_t k=0; k<count; k+=chunk){
+      size_t bytes = (count-k<chunk ? count-k : chunk)*sizeof(double);
+      memcpy(values[1][s]+k, values[0][s]+k, bytes);
+      for (int m=history; m>1; m--){
+        double *dst = residual[s]+(size_t)m*count+k;
+        memcpy(dst, dst-count, bytes);
+      }
+    }
   }
 }
 
