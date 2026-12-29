@@ -143,7 +143,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [co](benchmarks/history/2026-12-29-materials-34d93a55ad20.json) · [ni](benchmarks/history/2026-12-29-materials-df9585e26adc.json) · [mn](benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [co](benchmarks/history/2026-12-29-materials-34d93a55ad20.json) · [ni](benchmarks/history/2026-12-29-materials-df9585e26adc.json) · [mn](benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [feo](benchmarks/history/2026-12-29-materials-a316aac71e14.json) · [mos2](benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -156,6 +156,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 | TiN | 22.437 | 7.307 | 3.070× | 855.06 | 465.84 | 2 | 27 | 1 | 4 | 4×4×4 | 27×27×27 | 3.91e-10 | 3e-12 | Pass |
 | VN | 17.048 | 5.571 | 3.060× | 715.61 | 360.02 | 2 | 27 | 1 | 4 | 4×4×4 | 25×25×25 | 5.77e-10 | 1e-12 | Pass |
 | NaCl | 10.654 | 3.721 | 2.863× | 942.71 | 301.72 | 2 | 21 | 1 | 4 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
+| FeO · U | 85.235 | 27.533 | 3.096× | 1423.43 | 765.18 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 6.99e-12 | 9e-12 | Pass |
 | MoS₂ | 15.692 | 6.572 | 2.388× | 771.94 | 422.85 | 3 | 31 | 1 | 4 | 5×5×1 | 24×24×840 | 9.95e-13 | 0 | Pass |
 | Graphene · buckled | — | — | — | — | — | 2 | 16 | 1 | 4 | 7×7×1 | — | — | — | mismatch |
 
@@ -172,6 +173,7 @@ Planned sampling of 1 warm-up and 3 measured pairs.
 | TiN | 1 × 4 | 22/22, 22/22, 22/22 | -45.52% | — | 0 | 0 | faster |
 | VN | 1 × 4 | 24/24, 24/24, 24/24 | -49.69% | — | 0 | 0 | faster |
 | NaCl | 1 × 4 | 20/20, 20/20, 20/20 | -67.99% | — | 0 | 0 | faster |
+| FeO · U | 1 × 4 | 64/64, 64/64, 64/66 | -46.24% | — | 0 | 0 | faster |
 | MoS₂ | 1 × 4 | 68/39, 69/39, 63/41 | -45.22% | — | 0 | 0 | faster |
 | Graphene · buckled | 1 × 4 | — | — | — | — | — | mismatch |
 
@@ -188,15 +190,17 @@ Median seconds, reference → development. Stage maxima can overlap.
 | TiN | 1 × 4 | 0.904 → 0.253 | 19.883 → 5.573 | 3.025 → 0.681 | 2.931 → 1.565 | 0.027 → 0.026 | 0.011 → 0.012 | 5.994 → 1.162 |
 | VN | 1 × 4 | 0.618 → 0.164 | 14.842 → 3.938 | 3.210 → 0.666 | 1.859 → 0.969 | 0.025 → 0.024 | 0.009 → 0.009 | 4.041 → 0.752 |
 | NaCl | 1 × 4 | 0.420 → 0.108 | 8.397 → 2.153 | 1.285 → 0.329 | 0.820 → 0.436 | 0.023 → 0.022 | 0.007 → 0.007 | 1.986 → 0.412 |
+| FeO · U | 1 × 4 | 1.294 → 0.400 | 82.794 → 25.666 | 38.467 → 5.939 | 10.401 → 5.031 | 0.000 → 0.000 | 0.078 → 0.075 | 9.632 → 2.446 |
 | MoS₂ | 1 × 4 | 0.189 → 0.103 | 12.595 → 4.051 | 1.869 → 0.283 | 3.160 → 1.171 | 0.000 → 0.000 | 1.494 → 0.878 | 0.988 → 0.275 |
 | Graphene · buckled | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ag](benchmarks/history/2026-12-29-materials-2e0e8b1b1f76.json) · [au](benchmarks/history/2026-12-29-materials-54ee6522073a.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [fept](benchmarks/history/2026-12-29-materials-72e2f59432c6.json) · [ag](benchmarks/history/2026-12-29-materials-2e0e8b1b1f76.json) · [au](benchmarks/history/2026-12-29-materials-54ee6522073a.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| FePt | 92.478 | 28.059 | 3.296× | 1354.50 | 801.66 | 4 | 64 | 1 | 4 | 4×4×4 | 32×32×32 | 1.27e-10 | 1.5e-11 | Pass |
 | Ag(111) | 59.330 | 33.610 | 1.765× | 1774.72 | 1281.81 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 9.21e-11 | 1.9e-11 | Pass |
 | Au(111) | 55.603 | 30.396 | 1.829× | 1842.18 | 1297.07 | 5 | 70 | 1 | 4 | 1×4×4 | 735×27×27 | 3.96e-10 | 2e-12 | Pass |
 
@@ -204,6 +208,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| FePt | 1 × 4 | 25/25, 26/25, 24/24 | -40.81% | — | 0 | 1e-09 | faster |
 | Ag(111) | 1 × 4 | 55/55, 55/55, 55/55 | -27.77% | — | 0 | 0 | faster |
 | Au(111) | 1 × 4 | 51/51, 51/51, 51/51 | -29.59% | — | 0 | 0 | faster |
 
@@ -211,6 +216,7 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FePt | 1 × 4 | 3.519 → 0.991 | 87.967 → 24.669 | 35.164 → 4.839 | 16.243 → 8.442 | 0.045 → 0.041 | 0.021 → 0.022 | 13.982 → 3.252 |
 | Ag(111) | 1 × 4 | 0.987 → 0.529 | 54.264 → 29.073 | 7.110 → 1.924 | 19.833 → 12.980 | 0.648 → 0.610 | 0.750 → 0.769 | 4.119 → 1.063 |
 | Au(111) | 1 × 4 | 0.992 → 0.512 | 50.587 → 26.090 | 7.835 → 1.509 | 16.408 → 11.342 | 0.606 → 0.567 | 0.703 → 0.708 | 4.223 → 1.101 |
 
