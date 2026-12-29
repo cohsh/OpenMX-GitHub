@@ -48,59 +48,59 @@ static inline void derivative_potential(int point, double *v)
   }
 }
 
-/* Preserve the orbital order of both dot products. Neighbor orbitals are
-   indexed by grid point on the owning rank and by overlap elsewhere. */
-static inline int contract_gradient(int rank, int atom, int h, int overlap,
+/* Contract independent overlap points together. Only the central orbital
+   is differentiated, so the neighbor uses the ordinary density kernel. */
+OPENMX_INLINE int contract_gradient(int rank, int atom, int h, int first,
                                     int rows, const GridGradient *gradient,
-                                    double *orbitals, GridGradient *result)
+                                    GridOrbitalBlock *right, GridGradient *result)
 {
   const int neighbor = natn[M2G[atom]][h];
   const int cols = Spe_Total_CNO[WhatSpecies[neighbor]];
-  const int point = GListTAtoms1[atom][h][overlap];
-  const Type_Orbs_Grid *values = grid_row(grid_neighbor(rank, atom, h, neighbor, 0), overlap);
-  const GridGradient *g = gradient + (size_t)point*rows;
-  for (int j=0; j<cols; j++) orbitals[j] = values[j];
+  const int count = grid_block_size(first, NumOLG[atom][h]);
+  const int *center = GListTAtoms1[atom][h]+first;
+  const GridGradient *g[DensityBlock];
+  for (int lane=0; lane<count; lane++)
+    g[lane] = gradient + (size_t)center[lane]*rows;
+  load_orbitals(right, grid_neighbor(rank, atom, h, neighbor, 0), 0, cols, first, count);
 
-  for (int s=0; s<=SpinP_switch; s++){
+  const int channels = SpinP_switch+1;
+  for (int k=0; k<count*channels; k++)
+    for (int axis=0; axis<3; axis++) result[k][axis] = 0.0;
+  for (int s=0; s<channels; s++){
     double **matrix = DM[0][s][atom][h];
-    GridGradient sum = {0};
     for (int i=0; i<rows; i++){
-      double dot = 0.0;
-      for (int j=0; j<cols; j++) dot += orbitals[j]*matrix[i][j];
-      for (int axis=0; axis<3; axis++) sum[axis] += g[i][axis]*dot;
+      GridOrbitalBlock row;
+      contract_grid_row(row, cols, right, matrix[i]);
+      for (int lane=0; lane<count; lane++)
+        for (int axis=0; axis<3; axis++)
+          result[lane*channels+s][axis] += g[lane][i][axis]*row[lane];
     }
-    for (int axis=0; axis<3; axis++) result[s][axis] = sum[axis];
   }
-  return point;
+  return count;
 }
 
-static inline void add_gradient(GridGradient sum, const GridGradient *terms,
-                                const double *potential)
+static inline void add_gradients(GridGradient sum, const GridGradient *terms,
+                                 const double *potential, const int *center, int count)
 {
-  for (int s=0; s<=SpinP_switch; s++)
-    for (int axis=0; axis<3; axis++) sum[axis] += terms[s][axis]*potential[s];
+  const size_t channels = SpinP_switch+1;
+  for (int q=0; q<count; q++){
+    const double *v = potential+channels*center[q];
+    for (int s=0; s<=SpinP_switch; s++)
+      for (int axis=0; axis<3; axis++) sum[axis] += terms[s][axis]*v[s];
+    terms += channels;
+  }
 }
 
 /* Batch adjacent neighbors in one reusable overlap buffer. Only the
    final additions depend on neighbor, overlap and spin order. */
+OPENMX_AVX2
 static void sum_force_gradients(int rank, int atom, int rows, const GridGradient *gradient,
-                                const double *potential, double *orbitals,
+                                const double *potential, GridOrbitalBlock *right,
                                 GridGradient *terms, GridGradient sum)
 {
   const int last = FNAN[M2G[atom]];
   const size_t channels = SpinP_switch+1;
   const int *count = NumOLG[atom];
-
-  if (omp_get_num_threads()==1){
-    for (int h=0; h<=last; h++){
-      for (int q=0; q<count[h]; q++){
-        GridGradient local[4];
-        int point = contract_gradient(rank, atom, h, q, rows, gradient, orbitals, local);
-        add_gradient(sum, local, potential+channels*point);
-      }
-    }
-    return;
-  }
 
   for (int first=0; first<=last; ){
     if (count[first]>Max_NumOLG){
@@ -111,26 +111,28 @@ static void sum_force_gradients(int rank, int atom, int rows, const GridGradient
     size_t used = 0;
     while (end<=last && used+count[end]<=(size_t)Max_NumOLG){
       const int h = end++;
-      GridGradient *block = terms + channels*used;
+      GridGradient local[4*DensityBlock];
 #pragma omp for schedule(static) nowait
-      for (int q=0; q<count[h]; q++)
-        contract_gradient(rank, atom, h, q, rows, gradient, orbitals, block+channels*q);
+      for (int q=0; q<count[h]; q+=DensityBlock){
+        GridGradient *block = terms ? terms + channels*(used+q) : local;
+        int n = contract_gradient(rank, atom, h, q, rows, gradient, right, block);
+        if (!terms) add_gradients(sum, local, potential, GListTAtoms1[atom][h]+q, n);
+      }
       used += count[h];
     }
 
+    if (terms){
 #pragma omp barrier
 #pragma omp master
-    {
-      size_t offset = 0;
-      for (int h=first; h<end; h++){
-        for (int q=0; q<count[h]; q++){
-          int point = GListTAtoms1[atom][h][q];
-          add_gradient(sum, terms+offset, potential+channels*point);
-          offset += channels;
+      {
+        size_t offset = 0;
+        for (int h=first; h<end; h++){
+          add_gradients(sum, terms+offset, potential, GListTAtoms1[atom][h], count[h]);
+          offset += channels*count[h];
         }
       }
-    }
 #pragma omp barrier
+    }
     first = end;
   }
 }
@@ -153,10 +155,10 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
   {
     struct WORK_DORBITAL work;
     Get_dOrbitals_init(&work);
-    double *scratch = Force_Buffer(orbitals, 5*sizeof(double), 0);
+    double *scratch = Force_Buffer(orbitals, 4*sizeof(double)+sizeof(GridOrbitalBlock), 0);
     double *dchi[4];
     for (int i=0; i<4; i++) dchi[i] = scratch+i*orbitals;
-    double *values = scratch+4*orbitals;
+    GridOrbitalBlock *right = (GridOrbitalBlock *)(scratch+4*orbitals);
     double time1=0.0, time2=0.0, start, middle, finish;
 
 #pragma omp master
@@ -200,10 +202,18 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
         /* Keep the reduction for each neighbor. The strain derivative
            contributes the negative outer product with the displacement. */
         for (int h=0; h<=FNAN[global]; h++){
+          /* Keep the work distribution in points, including partial
+             blocks at thread boundaries. */
+          GridGradient block[4*DensityBlock];
+          int first = -1;
 #pragma omp for reduction(+:t0,t1,t2,t3,t4,t5,t6,t7,t8)
           for (int q=0; q<NumOLG[atom][h]; q++){
-            GridGradient local[4];
-            int p = contract_gradient(rank, atom, h, q, rows, gradient, values, local);
+            if (q<first || first<0 || q-first>=DensityBlock){
+              first = q;
+              contract_gradient(rank, atom, h, first, rows, gradient, right, block);
+            }
+            const GridGradient *local = block + channels*(q-first);
+            int p = GListTAtoms1[atom][h][q];
             for (int s=0; s<=SpinP_switch; s++){
               double v = potential[channels*p+s];
               t0 -= offset[p][0]*local[s][0]*v;
@@ -227,7 +237,7 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
       }
       else {
         GridGradient force = {0};
-        sum_force_gradients(rank, atom, rows, gradient, potential, values, terms, force);
+        sum_force_gradients(rank, atom, rows, gradient, potential, right, terms, force);
 #pragma omp master
         {
           for (int k=0; k<3; k++) Gxyz[global][17+k] += force[k]*GridVol;
