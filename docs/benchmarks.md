@@ -515,8 +515,9 @@ spin multiplicity. The memory capacity is the operating system's
 reported total. Only identified library providers are listed alongside
 the table. The linked environment record includes unknown fields.
 
-Each scatter plot uses the same wall-time medians as the direct tables
-for a single environment, date and binary pair. Both logarithmic axes use
+A single valid point appears in the table alone. For two or more points,
+the plot uses the same wall-time medians as the direct tables for each
+environment, date and binary pair. Both logarithmic axes use
 the same scale. A point on the line marked 2× represents a development
 time of half the upstream time. Cases without a valid ratio remain in
 the table and have no plotted point.

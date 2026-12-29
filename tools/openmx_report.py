@@ -261,6 +261,8 @@ def stage_table(record):
 
 def comparison(record, contexts, *, records=None, local=False):
     lines = report_table(record, contexts, records=records, local=local)
+    if not local:
+        lines.extend(["", "<details>", "<summary>SCF iterations, numerical checks and timings</summary>"])
     prefix = "Planned sampling of " if any(row["status"] == "invalid" for row in record["cases"]) else ""
     lines.extend(["", f'{prefix}{record["warmup_pairs"]} warm-up and {record["pairs"]} measured pairs.', "",
                   "| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | "
@@ -282,6 +284,8 @@ def comparison(record, contexts, *, records=None, local=False):
                       "See [force measurements](docs/force-performance.md) for the oneAPI 2025.2 build, "
                       "slower kernels, eight-rank replay, finite differences and an out-of-tolerance GaAs run. "
                       "The fixed standard suite uses a different diamond grid."])
+    if not local:
+        lines.extend(["", "</details>"])
     return "\n".join(lines)
 
 
@@ -436,8 +440,9 @@ def plotted_tables(studies, environments):
                     if report["set"] == "materials":
                         identity = report["cases"][0]["environment_id"]
                     series.setdefault(identity, []).append((row, plot_label(row)))
+        plots = {key: points for key, points in series.items() if len(points) > 1}
         for index, table in enumerate(tables):
-            yield table, (series if not index else {})
+            yield table, (plots if not index else {})
 
 
 def direct_tables(groups, environments, *, page):

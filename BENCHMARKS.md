@@ -17,6 +17,9 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 | GaAs · SOC | 22.936 | 6.964 | 3.294× | 942.61 | 314.74 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 8.98e-12 | 4e-12 | Pass |
 | BCC Fe | 23.785 | 7.905 | 3.009× | 894.59 | 389.98 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3.99e-12 | 1e-12 | Pass |
 
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
 1 warm-up and 3 measured pairs.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
@@ -35,6 +38,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | GaAs · SOC | 1 × 4 | 1.298 → 0.343 | 19.464 → 5.149 | 4.036 → 0.790 | 1.975 → 0.754 | 0.026 → 0.024 | 0.006 → 0.005 | 7.138 → 2.222 | — → — |
 | BCC Fe | 1 × 4 | 1.109 → 0.312 | 21.068 → 5.932 | 7.393 → 1.088 | 5.603 → 2.276 | 0.033 → 0.031 | 0.011 → 0.011 | 2.301 → 0.550 | — → — |
 
+</details>
+
 2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
 
 **large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-large-154e0d445d31.json)
@@ -42,6 +47,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Si · DC-LNO | 248.109 | 73.887 | 3.358× | 1321.42 | 1303.28 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.07e-08 | 2.74e-09 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
 
 1 warm-up and 3 measured pairs.
 
@@ -55,6 +63,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 14.415 → 3.991 | 245.053 → 71.839 | 230.902 → 65.606 | 4.688 → 2.560 | 0.125 → 0.115 | 0.079 → 0.084 | 2.987 → 0.698 |
 
+</details>
+
 ### Neoverse V2
 
 1 socket, 72 physical cores, 212.9 GiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · [Environment](benchmarks/environments/9d297d4cc727aa88da806e2ac574df2510e396721a428613801c0aea9f439f3b.json)
@@ -64,6 +74,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Si · DC-LNO | 363.719 | 97.675 | 3.724× | 1374.38 | 1331.38 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.09e-08 | 3.06e-09 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
 
 1 warm-up and 3 measured pairs.
 
@@ -77,6 +90,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 21.278 → 5.351 | 361.721 → 96.311 | 351.280 → 87.820 | 4.211 → 4.609 | 0.057 → 0.055 | 0.060 → 0.065 | 1.999 → 0.494 |
 
+</details>
+
 ### GPU · NVIDIA GH200
 
 1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
@@ -89,6 +104,9 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Si · DC-LNO | 322.165 | 8.925 | 36.099× | 1771.06 | 1816.50 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 3.11e-08 | 3.5e-09 | Pass |
 
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
 1 warm-up and 3 measured pairs.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
@@ -100,6 +118,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 18.831 → 0.425 | 320.123 → 7.651 | 309.708 → 5.835 | 4.213 → 0.501 | 0.058 → 0.055 | 0.060 → 0.065 | 1.992 → 0.494 |
+
+</details>
 
 ### AMD EPYC 7763 64-Core Processor
 
@@ -137,6 +157,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | [Pd(111)](benchmarks/history/2026-12-29-materials-9bb37cbd5930.json) | 70.200 | 36.131 | 1.943× | 1525.03 | 1214.01 | 5 | 70 | 1 | 4 | 1×4×4 | 700×25×25 | 8.01e-12 | 1.3e-11 | Pass |
 | [Si₇C](benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json) | 30.585 | 10.227 | 2.991× | 937.32 | 583.48 | 8 | 104 | 1 | 4 | 3×3×3 | 42×42×42 | 0 | 2e-12 | Pass |
 | [Graphene · buckled](benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json) | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass · [rejected run (mismatch)](benchmarks/history/2026-12-29-materials-3a188bb6338e.json) |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
 
 Planned sampling of 1 warm-up and 3 measured pairs.
 
@@ -203,6 +226,8 @@ Median seconds, reference → development. Stage maxima can overlap.
 | Pd(111) | 1 × 4 | 1.125 → 0.542 | 66.371 → 31.995 | 10.152 → 2.239 | 22.746 → 14.541 | 0.507 → 0.462 | 0.637 → 0.649 | 6.956 → 1.807 |
 | Si₇C | 1 × 4 | 1.111 → 0.331 | 27.785 → 8.281 | 10.277 → 1.740 | 4.085 → 2.243 | 0.052 → 0.048 | 0.044 → 0.044 | 4.094 → 1.084 |
 | Graphene · buckled | 1 × 4 | 0.163 → 0.063 | 2.769 → 1.067 | 1.299 → 0.562 | 0.255 → 0.166 | 0.035 → 0.033 | 0.008 → 0.008 | 0.179 → 0.041 |
+
+</details>
 
 ## Reproduction and scope
 
