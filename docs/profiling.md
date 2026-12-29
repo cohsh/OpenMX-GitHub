@@ -191,6 +191,11 @@ call counts and rank-local values. Several scopes overlap.
   history movement. Inspect `Mix_Weights`, `Mix_Residual`, `Mix_Update`,
   `Mix_Inverse` and `Mix_Output` for the remaining grid work. Potential
   mixing also uses these counters inside Hamiltonian construction.
+  For consecutive Pulay steps, only inner products with the newest
+  residual need updating. The retained triangle contains local products
+  before MPI reduction. A new grid, a Kerker step or a change of history
+  layout requires a full rebuild. Check the SCF trajectory as well as
+  `Mix_Pulay` time because BLAS reduction order can change.
 - `Band_Pack` times local packing and unpacking. `Band_Redistribute`
   includes packing, exchange and reconstruction on a distributed grid.
   `Band_Exchange` is nested in redistribution. Its calls cover a count
