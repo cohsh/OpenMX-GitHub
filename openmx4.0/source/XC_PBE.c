@@ -39,17 +39,18 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
 {
   int IS,IX;
   double Ec_unif[1],Vc_unif[2];
-  double dt,rs,zeta;
+  double dt,zeta;
   double den_min,gd_min,phi,t,ks,kF,f1,f2,f3,f4;
   double A,H,Fc,Fx;
   double GDMT,GDT[3];
-  double DRSDD,DKFDD,DKSDD,DZDD[2],DPDZ;
+  double DKFDD,DKSDD,DZDD[2],DPDZ;
   double DECUDD,DPDD,DTDD,DF1DD,DF2DD,DF3DD,DF4DD,DADD;
   double DHDD,DFCDD[2],DTDGD,DF3DGD,DF4DGD,DHDGD,DFCDGD[3][2];
   double DS[2],GDMS,KFS,s,f,DFDD,DFXDD[2],Vx_unif[2],Ex_unif[1];
   double GDS,DSDGD,DSDD,DF1DGD,DFDGD,DFXDGD[3][2];
   double D[2],GD[3][2],GDM[2];
   double gamma,mu;
+  const int average_spin = (dc_Type==3 || dc_Type==4) && SCF_iter>1;
 
   gamma = (1.0 - log(TWO))/(PI*PI);
   mu = beta*PI*PI/3.0; 
@@ -69,7 +70,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
   dens[0] = largest(0.5*den_min,dens[0]);
   dens[1] = largest(0.5*den_min,dens[1]);
 
-  if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
+  if (average_spin){  /* for LDA+U with cFLL by S.Ryee */
     D[0] = (dens[0]+dens[1])/2.0;
     D[1] = (dens[0]+dens[1])/2.0;
   }
@@ -81,7 +82,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
   dt = dens[0] + dens[1];
 
   for (IX=0; IX<=2; IX++){
-    if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
+    if (average_spin){  /* for LDA+U with cFLL by S.Ryee */
       GD[IX][0] = (GDENS[IX][0]+GDENS[IX][1])/2.0;
       GD[IX][1] = (GDENS[IX][0]+GDENS[IX][1])/2.0;
     }
@@ -117,7 +118,6 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
                 Total correlation energy
   ****************************************************/
 
-  rs = pow(3.0/(4.0*PI*dt),THD);
   kF = pow(3.0*PI*PI*dt,THD);
   ks = sqrt(4.0*kF/PI);
   zeta = (dens[0] - dens[1])/dt;
@@ -125,7 +125,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
   if (0.99<zeta) zeta =  0.99;
   if (zeta<-1.0) zeta = -0.99;
 
-  if((dc_Type==3 || dc_Type==4) && SCF_iter>1){
+  if (average_spin){
     zeta=0.0;
   }
 
@@ -133,7 +133,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
   printf("zeta=%50.45f\n",zeta);
   */
 
-  phi = 0.50*(pow(1.0 + zeta,TWOTHD)
+  phi = zeta==0.0 ? 1.0 : 0.50*(pow(1.0 + zeta,TWOTHD)
             + pow(1.0 - zeta,TWOTHD));
   t = GDMT/(2.0*phi*ks*dt);
   f1 = Ec_unif[0]/(gamma*phi*phi*phi);
@@ -176,13 +176,12 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
               Correlation energy derivatives
   ****************************************************/
 
-  DRSDD = -(THD*rs/dt);
   DKFDD =   THD*kF/dt;
   DKSDD = HALF*ks*DKFDD/kF;
   DZDD[0] = 1.0/dt - zeta/dt;
   DZDD[1] = -(1.0/dt) - zeta/dt;
 
-  DPDZ = HALF*TWOTHD*(1.0/pow(1.0+zeta,THD) - 1.0/pow(1.0-zeta,THD));
+  DPDZ = zeta==0.0 ? 0.0 : HALF*TWOTHD*(1.0/pow(1.0+zeta,THD) - 1.0/pow(1.0-zeta,THD));
 
   for (IS=0; IS<=1; IS++){
     DECUDD = (Vc_unif[IS] - Ec_unif[0])/dt;
@@ -211,21 +210,26 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
     printf("IS=%2d Vc_unif=%15.12f H=%15.12f dt=%15.12f DHDD=%15.12f\n",IS,Vc_unif[IS],H,dt,DHDD);
     */
 
-    for (IX=0; IX<=2; IX++){
-      DTDGD = (t/GDMT)*GDT[IX]/GDMT;
-      DF3DGD = DTDGD*(2.0*t + 4.0*A*t*t*t);
-      DF4DGD = f4*DF3DGD*(1.0/f3 - A/(1.0 + A*f3));
-      DHDGD = gamma*phi*phi*phi*DF4DGD/(1.0 + f4);
-      DFCDGD[IX][IS] = dt*DHDGD;
-    }
+  }
+
+  /* Both spin derivatives use the gradient of the total density. */
+  for (IX=0; IX<=2; IX++){
+    DTDGD = (t/GDMT)*GDT[IX]/GDMT;
+    DF3DGD = DTDGD*(2.0*t + 4.0*A*t*t*t);
+    DF4DGD = f4*DF3DGD*(1.0/f3 - A/(1.0 + A*f3));
+    DHDGD = gamma*phi*phi*phi*DF4DGD/(1.0 + f4);
+    DFCDGD[IX][0] = DFCDGD[IX][1] = dt*DHDGD;
   }
 
   /****************************************************
               Exchange energy and potential
   ****************************************************/
 
+  /* Equal densities alone do not imply equal spin gradients. */
+  const int equal = D[0]==D[1] && GD[0][0]==GD[0][1] &&
+                    GD[1][0]==GD[1][1] && GD[2][0]==GD[2][1];
   Fx = 0.0;
-  for (IS=0; IS<=1; IS++){
+  for (IS=0; IS<(equal ? 1 : 2); IS++){
 
     DS[IS] = largest(den_min,2.0*D[IS]);
     GDMS = largest(gd_min, 2.0*GDM[IS]);
@@ -255,6 +259,11 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
     }
   }
   
+  if (equal){
+    Fx += Fx;
+    DFXDD[1] = DFXDD[0];
+    for (IX=0; IX<3; IX++) DFXDGD[IX][1] = DFXDGD[IX][0];
+  }
   Fx = HALF*Fx/dt;
 
   /****************************************************

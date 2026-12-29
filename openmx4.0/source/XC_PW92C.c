@@ -90,7 +90,9 @@ void XC_PW92C(int SCF_iter, double dens[2], double Ec[1], double Vc[2])
 
   srs = sqrt(rs);
 
-  for (i=0; i<=2; i++){
+  /* At zero polarization f and its first derivative both vanish. */
+  const int terms = zeta==0.0 ? 1 : 3;
+  for (i=0; i<terms; i++){
     b = beta1[i]*srs + rs*(beta2[i] + beta3[i]*srs + beta4[i]*rs);
 
     dbdrs =  beta1[i]*0.50/srs
@@ -106,61 +108,47 @@ void XC_PW92C(int SCF_iter, double dens[2], double Ec[1], double Vc[2])
     dGdrs[i] = -2.0*A[i]*(alpha1[i]*dum + dum1*dcdrs/c);
   }
 
-  /****************************************************
-            f''(0) and f(zeta) from eq.(9)
-  ****************************************************/
+  if (zeta==0.0){
+    Ec[0] = G[0];
+    dEcdrs = dGdrs[0];
+    dEcdz = 0.0;
+  }
+  else {
+    /****************************************************
+              f''(0) and f(zeta) from eq.(9)
+    ****************************************************/
 
-  c = 1.92366105093154;       /* 1/(2*(2^{1/3}-1)) */
-  fpp0 = 1.70992093416137;
-  dum1 = 1.0 + zeta;
-  dum2 = 1.0 - zeta;
+    c = 1.92366105093154;       /* 1/(2*(2^{1/3}-1)) */
+    fpp0 = 1.70992093416137;
+    dum1 = 1.0 + zeta;
+    dum2 = 1.0 - zeta;
 
-  tmp1  = pow(dum1,0.333333333333333333);
-  tmp2  = pow(dum2,0.333333333333333333);
+    tmp1  = pow(dum1,0.333333333333333333);
+    tmp2  = pow(dum2,0.333333333333333333);
 
-  tmp12 = tmp1*tmp1;
-  tmp22 = tmp2*tmp2;
-  tmp14 = tmp12*tmp12;
-  tmp24 = tmp22*tmp22;
+    tmp12 = tmp1*tmp1;
+    tmp22 = tmp2*tmp2;
+    tmp14 = tmp12*tmp12;
+    tmp24 = tmp22*tmp22;
 
-  f = (tmp14 + tmp24 - 2.0)*c;
-  dfdz = 1.333333333333333333*(tmp1 - tmp2)*c;
+    f = (tmp14 + tmp24 - 2.0)*c;
+    dfdz = 1.333333333333333333*(tmp1 - tmp2)*c;
 
-  /****************************************************
-               eps_c(rs,zeta) from eq.(8)
-  ****************************************************/
+    /****************************************************
+                 eps_c(rs,zeta) from eq.(8)
+    ****************************************************/
 
-  dum1 = zeta*zeta*zeta;
-  dum  = dum1*zeta;
+    dum1 = zeta*zeta*zeta;
+    dum  = dum1*zeta;
 
-  Ec[0] = G[0] - G[2]*f/fpp0*(1.0 - dum) + (G[1] - G[0])*f*dum;
+    Ec[0] = G[0] - G[2]*f/fpp0*(1.0 - dum) + (G[1] - G[0])*f*dum;
 
-  dEcdrs =   dGdrs[0] - dGdrs[2]*f/fpp0*(1.0 - dum)
-          + (dGdrs[1] - dGdrs[0])*f*dum;
+    dEcdrs =   dGdrs[0] - dGdrs[2]*f/fpp0*(1.0 - dum)
+            + (dGdrs[1] - dGdrs[0])*f*dum;
 
-  dEcdz = - G[2]/fpp0*(dfdz*(1.0 - dum) - f*4.0*dum1)
-          + (G[1] - G[0])*(dfdz*dum + f*4.0*dum1);
-
-  /*
-  printf("rs     = %18.15f\n",rs);
-  printf("zeta   = %18.15f\n",zeta);
-  printf("Ec     = %18.15f\n",Ec[0]);
-  printf("Ec2    = %18.15f  %18.15f\n",
-         -G[2]*f/fpp0*(1.0 - dum),-dGdrs[2]*f/fpp0*(1.0 - dum));
-  printf("Ec3    = %18.15f %18.15f\n",
-         (G[1] - G[0])*f*dum,(dGdrs[1] - dGdrs[0])*f*dum);
-
-  printf("G0 dGdrs0    = %18.15f %18.15f\n",G[0],dGdrs[0]);
-  printf("G1 dGdrs1    = %18.15f %18.15f\n",G[1],dGdrs[1]);
-  printf("G2 dGdrs2    = %18.15f %18.15f\n",G[2],dGdrs[2]);
-
-  printf("dEcdrs = %18.15f\n",dEcdrs);
-  printf("dEcdz  = %18.15f\n",dEcdz);
-  */
-
-  /****************************************************
-                Find correlation potential
-  ****************************************************/
+    dEcdz = - G[2]/fpp0*(dfdz*(1.0 - dum) - f*4.0*dum1)
+            + (G[1] - G[0])*(dfdz*dum + f*4.0*dum1);
+  }
 
   dum = dEcdrs*drsdd;
   dEcdd[0] = dum + dEcdz*dzdd[0];
