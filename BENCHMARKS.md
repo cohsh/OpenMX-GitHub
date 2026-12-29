@@ -185,6 +185,32 @@ Median seconds, reference → development. Stage maxima can overlap.
 | MoS₂ | 1 × 4 | 0.189 → 0.103 | 12.595 → 4.051 | 1.869 → 0.283 | 3.160 → 1.171 | 0.000 → 0.000 | 1.494 → 0.878 | 0.988 → 0.275 |
 | Graphene · buckled | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](benchmarks/history/2026-12-29-materials-bb29fe969a38.json) · [srvo3](benchmarks/history/2026-12-29-materials-73b0faab932c.json) · [graphene](benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Bi(111) · SOC | 39.639 | 17.714 | 2.238× | 1509.77 | 1009.08 | 2 | 44 | 1 | 4 | 5×5×1 | 40×40×210 | 9.95e-13 | 6e-12 | Pass |
+| SrVO₃ | 93.969 | 38.901 | 2.416× | 1594.66 | 1062.27 | 5 | 70 | 1 | 4 | 3×3×3 | 40×40×40 | 1.48e-10 | 1.5e-11 | Pass |
+| Graphene · buckled | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Bi(111) · SOC | 1 × 4 | 21/21, 21/21, 21/21 | -33.16% | — | 0 | 0 | faster |
+| SrVO₃ | 1 × 4 | 50/51, 51/52, 52/51 | -33.39% | — | 0 | 0 | faster |
+| Graphene · buckled | 1 × 4 | 17/17, 17/17, 17/17 | -65.13% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bi(111) · SOC | 1 × 4 | 1.719 → 0.692 | 36.093 → 14.530 | 6.271 → 2.550 | 13.052 → 5.532 | 0.406 → 0.361 | 0.167 → 0.175 | 4.502 → 0.993 |
+| SrVO₃ | 1 × 4 | 1.733 → 0.710 | 88.403 → 36.188 | 14.650 → 2.751 | 30.389 → 15.979 | 0.074 → 0.068 | 0.073 → 0.076 | 12.786 → 3.442 |
+| Graphene · buckled | 1 × 4 | 0.163 → 0.063 | 2.769 → 1.067 | 1.299 → 0.562 | 0.255 → 0.166 | 0.035 → 0.033 | 0.008 → 0.008 | 0.179 → 0.041 |
+
 ## Reproduction and scope
 
 Use the [fixed suite protocol](docs/benchmarks.md), the [v1](benchmarks/v1.json), [v2](benchmarks/v2.json) and [v3](benchmarks/v3.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.

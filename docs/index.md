@@ -415,6 +415,82 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 
 </div>
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="66.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="272.00" x2="66.00" y2="272.00" stroke="black" />
+<text x="66.00" y="293.00" text-anchor="middle">1</text>
+<text x="57.00" y="277.00" text-anchor="end">1</text>
+<line x1="96.83" y1="272.00" x2="96.83" y2="276.00" stroke="black" />
+<line x1="62.00" y1="241.17" x2="66.00" y2="241.17" stroke="black" />
+<text x="96.83" y="293.00" text-anchor="middle">2</text>
+<text x="57.00" y="246.17" text-anchor="end">2</text>
+<line x1="137.57" y1="272.00" x2="137.57" y2="276.00" stroke="black" />
+<line x1="62.00" y1="200.43" x2="66.00" y2="200.43" stroke="black" />
+<text x="137.57" y="293.00" text-anchor="middle">5</text>
+<text x="57.00" y="205.43" text-anchor="end">5</text>
+<line x1="168.40" y1="272.00" x2="168.40" y2="276.00" stroke="black" />
+<line x1="62.00" y1="169.60" x2="66.00" y2="169.60" stroke="black" />
+<text x="168.40" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="174.60" text-anchor="end">10</text>
+<line x1="199.23" y1="272.00" x2="199.23" y2="276.00" stroke="black" />
+<line x1="62.00" y1="138.77" x2="66.00" y2="138.77" stroke="black" />
+<text x="199.23" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="143.77" text-anchor="end">20</text>
+<line x1="239.97" y1="272.00" x2="239.97" y2="276.00" stroke="black" />
+<line x1="62.00" y1="98.03" x2="66.00" y2="98.03" stroke="black" />
+<text x="239.97" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="103.03" text-anchor="end">50</text>
+<line x1="270.80" y1="272.00" x2="270.80" y2="276.00" stroke="black" />
+<line x1="62.00" y1="67.20" x2="66.00" y2="67.20" stroke="black" />
+<text x="270.80" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="72.20" text-anchor="end">100</text>
+<line x1="301.63" y1="272.00" x2="301.63" y2="276.00" stroke="black" />
+<line x1="62.00" y1="36.37" x2="66.00" y2="36.37" stroke="black" />
+<text x="301.63" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="41.37" text-anchor="end">200</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="96.83" y1="272.00" x2="322.00" y2="46.83" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="137.57" y1="272.00" x2="322.00" y2="87.57" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="168.40" y1="272.00" x2="322.00" y2="118.40" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="268.03" y1="109.19" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="268.03" cy="109.19" r="3.5" />
+<text x="373.00" y="117.00" text-anchor="start">SrVO₃ · N=5 · 1 × 4 · 2.416×</text>
+<line x1="229.65" y1="144.17" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="229.65" cy="144.17" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">Bi(111) · SOC · N=2 · 1 × 4 · 2.238×</text>
+<line x1="131.67" y1="230.56" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="131.67" cy="230.56" r="3.5" />
+<text x="373.00" y="181.00" text-anchor="start">Graphene · buckled · N=2 · 1 × 4 · 1.724×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="51.83" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="92.57" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="123.40" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bb29fe969a38.json) · [srvo3](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-73b0faab932c.json) · [graphene](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-72c6fafe7b1d.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Bi(111) · SOC | 39.639 | 17.714 | 2.238× | 1509.77 | 1009.08 | 2 | 44 | 1 | 4 | 5×5×1 | 40×40×210 | 9.95e-13 | 6e-12 | Pass |
+| SrVO₃ | 93.969 | 38.901 | 2.416× | 1594.66 | 1062.27 | 5 | 70 | 1 | 4 | 3×3×3 | 40×40×40 | 1.48e-10 | 1.5e-11 | Pass |
+| Graphene · buckled | 4.378 | 2.539 | 1.724× | 496.00 | 172.94 | 2 | 16 | 1 | 4 | 7×7×1 | 16×16×75 | 9e-11 | 4.45e-10 | Pass |
+
+</div>
+
 The axes use the same log scale. Points below the diagonal are faster. N counts atoms. Layouts are MPI ranks × threads. Times and peak process RSS are medians. ΔE and ΔF are the largest absolute differences.
 
 [Methods](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md) · [Details](https://github.com/cohsh/OpenMX-GitHub/blob/develop/BENCHMARKS.md) · [Measurement history](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/README.md)
