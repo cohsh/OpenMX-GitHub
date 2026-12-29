@@ -16,6 +16,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "grid_d_to_b.h"
 #include "force_density.h"
 #include "eh0.h"
 #include "mpi.h"
@@ -530,184 +531,101 @@ static double Calc_EH0(int MD_iter, const EH0Atom *atoms)
   return energy;
 }
 
+typedef struct {
+  int spins;
+  double hartree, xc[2];
+} GridEnergy;
+
+/* The Harris double-counting terms use the XC potential. The energy
+   uses the XC energy density and includes the atomic reference. */
 #pragma optimization_level 1
-void Calc_Edc(double ECE[])
+static GridEnergy integrate_grid_energy(int rank, int double_counting, double ECE[])
 {
-  /************************************************************
+  GridEnergy local = {.spins = SpinP_switch==0 ? 1 : 2};
+  double neutral = 0.0, field = 0.0;
 
-   This routine calculates two terms relavant to 
-   the double counting terms, which are used to evaluate the 
-   total energy in the contracted diagonalization method. 
+  final_xc_on_b(rank, double_counting);
+  if (!double_counting) Prepare_Reference_Grid(0);
 
-   Based on the Harris functional, the total energy is given by 
-   Utot = Uele + Udc,
-   where 
-   Udc = UH1
-         - \int dr rho(r) delta VH(r) 
-         Uxc0 + Uxc1
-         - \sum_{\sigma} \int dr rho_{\sigma}(r) Vxc_{\sigma}(r) 
-         + Ucore + UH0
-         + other terms such as UvdW. 
+  for (int b=0; b<My_NumGridB_AB; b++){
+    const double density[2] = {Density_Grid_B[0][b], Density_Grid_B[1][b]};
+    const double total = density[0] + density[1];
 
-   In this routine, 
+    if (double_counting){
+      local.hartree -= total*dVHart_Grid_B[b];
+      for (int spin=0; spin<local.spins; spin++)
+        local.xc[spin] -= density[spin]*Vxc_Grid_B[spin][b];
+      continue;
+    }
 
-         - \int dr rho(r) delta VH(r) 
-   and 
-         - \sum_{\sigma} \int dr rho_{\sigma}(r) Vxc_{\sigma}(r) 
+    const double atom = ADensity_Grid_B[b];
+    if (ProExpn_VNA==0) neutral += total*VNA_Grid_B[b];
+    if (E_Field_switch==1) field += total*VEF_Grid_B[b];
+    local.hartree += (total - 2.0*atom)*dVHart_Grid_B[b];
+    for (int spin=0; spin<local.spins; spin++){
+      const double pcc = PCCDensity_Grid_B[spin][b];
+      const double xc = (density[spin]+pcc)*Vxc_Grid_B[spin][b];
+      if (Exc0_correction_flag==1)
+        local.xc[spin] += xc - (atom+pcc)*RefVxc_Grid_B[b];
+      else
+        local.xc[spin] += xc;
+    }
+  }
 
-   are calculated, and they are stored as 
-
-     ECE[15] = EH1;
-     ECE[16] = EXC[0];
-     ECE[17] = EXC[1];
-
-  ************************************************************/
-
-  static int firsttime=1;
-  int i,spin,spinmax,XC_P_switch;
-  int numS,numR,My_GNum,BN_AB;
-  int n,n1,n2,n3,Ng1,Ng2,Ng3,j,k;
-  int GNc,GRc,MNc;
-  int GN,GNs,BN,DN,LN,N2D,n2D,N3[4];
-  double EXC[2],EH1,sum,tot_den;
-  double My_EXC[2],My_EH1;
-  double My_EXC_VolumeTerm[2];
-  double EXC_VolumeTerm[2];
-  double My_Eef,Eef;
-  double sum_charge,My_charge;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  double Cxyz[4],gradxyz[4];
-  double Stime_atom,Etime_atom;
-  double time0,time1;
-  double sden[2],tden,aden,pden[2];
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  if      (SpinP_switch==0) spinmax = 0;
-  else if (SpinP_switch==1) spinmax = 1;
-  else if (SpinP_switch==3) spinmax = 1;
-
-  /****************************************************
-   set Vxc_Grid
-  ****************************************************/
-
-  XC_P_switch = 1;
-
-  Set_XC_Grid(2, XC_P_switch,XC_switch,
-	      Density_Grid_D[0],Density_Grid_D[1],
-	      Density_Grid_D[2],Density_Grid_D[3],
-	      Vxc_Grid_D[0], Vxc_Grid_D[1],
-	      Vxc_Grid_D[2], Vxc_Grid_D[3],
-	      NULL,NULL);
-
-  /* copy Vxc_Grid_D to Vxc_Grid_B */
-
-  Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-  Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-  Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-  for (n=0; n<Num_Rcv_Grid_B2D[myid]; n++){
-    DN = Index_Rcv_Grid_B2D[myid][n];
-    BN = Index_Snd_Grid_B2D[myid][n];
-
-    i = DN/(Ng2*Ng3);
-    j = (DN-i*Ng2*Ng3)/Ng3;
-    k = DN - i*Ng2*Ng3 - j*Ng3; 
-
-    if ( !(i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k)){
-      for (spin=0; spin<=SpinP_switch; spin++){
-	Vxc_Grid_B[spin][BN] = Vxc_Grid_D[spin][DN];
+  MPI_Barrier(mpi_comm_level1);
+  if (!double_counting){
+    if (ProExpn_VNA==0){
+      if (F_VNA_flag==1){
+        neutral *= GridVol;
+        MPI_Allreduce(&neutral, &ECE[3], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
       }
+      else ECE[3] = 0.0;
     }
+    if (E_Field_switch==1){
+      field *= GridVol;
+      MPI_Allreduce(&field, &ECE[12], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+    }
+    else ECE[12] = 0.0;
+    if (F_VEF_flag==0) ECE[12] = 0.0;
   }
 
-  /****************************************************
-    calculate contributions to the double counting terms 
-    arising from EH1 and EXC
-  ****************************************************/
-
-  My_EH1 = 0.0;
-  My_EXC[0] = 0.0;
-  My_EXC[1] = 0.0;
-
-  for (BN=0; BN<My_NumGridB_AB; BN++){
-
-    sden[0] = Density_Grid_B[0][BN];
-    sden[1] = Density_Grid_B[1][BN];
-    tden = sden[0] + sden[1];
-
-    /* The dc term for EH1 = -\int \delta n(r) \delta V_H dr */
-    My_EH1 -= tden*dVHart_Grid_B[BN];
-
-    /* -\sum_{\sigma} n_{\sigma}\v_{\sigma,xc} */
-
-    for (spin=0; spin<=spinmax; spin++){
-      My_EXC[spin] -= sden[spin]*Vxc_Grid_B[spin][BN];
-    }
-
-  } /* BN */
-
-  /****************************************************
-       multiplying GridVol and MPI communication
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-
-  /* The dc term EH1 = \int \delta n(r) \delta V_H dr */
-  My_EH1 *= GridVol;
-  My_EXC[0] *= GridVol;
-  My_EXC[1] *= GridVol;
-
-  /****************************************************
-   MPI:
-
-   EH1, EXC
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_EH1, &EH1, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  for (spin=0; spin<=spinmax; spin++){
-    MPI_Allreduce(&My_EXC[spin], &EXC[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  }
-
-  if (SpinP_switch==0) EXC[1] = EXC[0];
-
-  ECE[15] = EH1;
-  ECE[16] = EXC[0];
-  ECE[17] = EXC[1];
-  
-  //printf("VVV1 dc %18.15f %18.15f %18.15f\n",EH1,EXC[0],EXC[1]);
+  local.hartree *= double_counting ? GridVol : (0.5*GridVol);
+  local.xc[0] *= GridVol;
+  local.xc[1] *= GridVol;
+  return local;
 }
 
+/* Keep each spin's volume contribution next to its XC reduction. */
+static void reduce_grid_energy(GridEnergy *local, double energy[3],
+                               double *local_volume, double *volume)
+{
+  MPI_Barrier(mpi_comm_level1);
+  MPI_Allreduce(&local->hartree, &energy[0], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  for (int spin=0; spin<local->spins; spin++){
+    MPI_Allreduce(&local->xc[spin], &energy[1+spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+    if (volume)
+      MPI_Allreduce(&local_volume[spin], &volume[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  }
+  if (local->spins==1){
+    energy[2] = energy[1];
+    if (volume) volume[1] = volume[0];
+  }
+}
+
+static void Calc_Edc(double ECE[])
+{
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
+  GridEnergy local = integrate_grid_energy(rank, 1, ECE);
+  reduce_grid_energy(&local, ECE+15, NULL, NULL);
+}
 
 #pragma optimization_level 1
-void Calc_EXC_EH1(double ECE[])
+static void Calc_EXC_EH1(double ECE[])
 {
-  /************************************************************
-     EXC = \sum_{\sigma} (n_{\sigma}(r)+n_pcc(r)\epsilon_{xc}
-     EH1 = 1/2\int {n(r)-n_a(r)} \delta V_H dr
-  ************************************************************/
-
-  static int firsttime=1;
-  int i,spin,spinmax,XC_P_switch;
-  int numS,numR,My_GNum,BN_AB;
-  int n,n1,n2,n3,Ng1,Ng2,Ng3,j,k;
-  int GNc,GRc,MNc;
-  int GN,GNs,BN,DN,LN,N2D,n2D,N3[4];
-  double EXC[2],EH1,sum,tot_den;
-  double My_EXC[2],My_EH1;
-  double My_EXC_VolumeTerm[2];
-  double EXC_VolumeTerm[2];
-  double My_Eef,Eef;
-  double My_Ena,Ena;
-  double sum_charge,My_charge;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  double Cxyz[4],gradxyz[4];
-  double Stime_atom,Etime_atom;
-  double time0,time1;
-  double sden[2],tden,aden,pden[2];
+  int i,j,n1,n2,n3,GN,GNs,BN,N2D;
+  int numprocs,myid,ID;
+  double sum,gradxyz[4],EXC_VolumeTerm[2];
 
   /* dipole moment */
   int Gc_AN,Mc_AN,spe;
@@ -734,8 +652,6 @@ void Calc_EXC_EH1(double ECE[])
   char file_DPM[YOUSO10] = ".dpm";
   FILE *fp_DPM;
   char buf[fp_bsize];          /* setvbuf */
-  MPI_Status stat;
-  MPI_Request request;
   /* for OpenMP */
   int OMPID,Nthrds,Nthrds0,Nprocs,Nloop;
 
@@ -743,147 +659,9 @@ void Calc_EXC_EH1(double ECE[])
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
-  if      (SpinP_switch==0) spinmax = 0;
-  else if (SpinP_switch==1) spinmax = 1;
-  else if (SpinP_switch==3) spinmax = 1;
-
-  /****************************************************
-   set Vxc_Grid
-  ****************************************************/
-
-  XC_P_switch = 0;
-
-  Set_XC_Grid(2, XC_P_switch,XC_switch,
-	      Density_Grid_D[0],Density_Grid_D[1],
-	      Density_Grid_D[2],Density_Grid_D[3],
-	      Vxc_Grid_D[0], Vxc_Grid_D[1],
-	      Vxc_Grid_D[2], Vxc_Grid_D[3],
-	      NULL,NULL);
-
-  /* copy Vxc_Grid_D to Vxc_Grid_B */
-
-  Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-  Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-  Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-  for (n=0; n<Num_Rcv_Grid_B2D[myid]; n++){
-    DN = Index_Rcv_Grid_B2D[myid][n];
-    BN = Index_Snd_Grid_B2D[myid][n];
-
-    i = DN/(Ng2*Ng3);
-    j = (DN-i*Ng2*Ng3)/Ng3;
-    k = DN - i*Ng2*Ng3 - j*Ng3; 
-
-    if ( !(i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k)){
-      for (spin=0; spin<=SpinP_switch; spin++){
-	Vxc_Grid_B[spin][BN] = Vxc_Grid_D[spin][DN];
-      }
-    }
-  }
-
-  Prepare_Reference_Grid(0);
-
-  /****************************************************
-        calculations of Ena, Eef, EH1, and EXC
-  ****************************************************/
-
-  My_Ena = 0.0;
-  My_Eef = 0.0;
-  My_EH1 = 0.0;
-  My_EXC[0] = 0.0;
-  My_EXC[1] = 0.0;
-
-  for (BN=0; BN<My_NumGridB_AB; BN++){
-
-    sden[0] = Density_Grid_B[0][BN];
-    sden[1] = Density_Grid_B[1][BN];
-    tden = sden[0] + sden[1];
-    aden = ADensity_Grid_B[BN];
-    pden[0] = PCCDensity_Grid_B[0][BN];
-    pden[1] = PCCDensity_Grid_B[1][BN];
-
-    /* if (ProExpn_VNA==off), Ena is calculated here. */
-    if (ProExpn_VNA==0) My_Ena += tden*VNA_Grid_B[BN];
-
-    /* electric energy by electric field */
-    if (E_Field_switch==1) My_Eef += tden*VEF_Grid_B[BN];
-
-    /* EH1 = 1/2\int \delta n(r) \delta V_H dr */
-    My_EH1 += (tden - 2.0*aden)*dVHart_Grid_B[BN];
-
-    /*   EXC = \sum_{\sigma} (n_{\sigma}+n_pcc)\epsilon_{xc}
-              -(n_{atom}+n_pcc)\epsilon_{xc}(n_{atom})
-
-        calculation of the difference between the xc energies 
-        calculated by wave-function-charge and atomic charge
-        on the coarse grid.  */
-
-    if (Exc0_correction_flag==1){
-      for (spin=0; spin<=spinmax; spin++){
-        My_EXC[spin] += (sden[spin]+pden[spin])*Vxc_Grid_B[spin][BN] - (aden+pden[spin])*RefVxc_Grid_B[BN];
-      }
-    }
-    else{
-      for (spin=0; spin<=spinmax; spin++){
-        My_EXC[spin] += (sden[spin]+pden[spin])*Vxc_Grid_B[spin][BN];
-      }
-    }
-
-  } /* BN */
-
-  /****************************************************
-       multiplying GridVol and MPI communication
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-
-  /* if (ProExpn_VNA==off), Ena is calculated here. */
-
-  if (ProExpn_VNA==0){
-
-    if (F_VNA_flag==1){
-      My_Ena *= GridVol;
-      MPI_Allreduce(&My_Ena, &Ena, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-      ECE[3] = Ena;
-    }
-    else{
-      ECE[3] = 0.0;
-    }
-  }
-
-  /* electric energy by electric field */
-  if (E_Field_switch==1){
-    My_Eef *= GridVol;
-    MPI_Allreduce(&My_Eef, &Eef, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    ECE[12] = Eef;
-  }
-  else {
-    ECE[12] = 0.0;
-  }
-  if (F_VEF_flag==0){
-    ECE[12] = 0.0;
-  }
-
-  /* EH1 = 1/2\int \delta n(r) \delta V_H dr */
-  My_EH1 *= (0.5*GridVol);
-
-  /************************************************************
-    EXC = \sum_{\sigma} n_{\sigma}\epsilon_{xc}
-       - n_{atom}\epsilon_{xc}(n_{atom})
-
-       calculation of the difference between the xc energies 
-       calculated by wave-function-charge and atomic charge
-       on the coarse grid.  
-
-       My_EXC_VolumeTerm will be used to take account of 
-       volume term for stress. 
-  *************************************************************/
-
-  My_EXC[0] *= GridVol;
-  My_EXC[1] *= GridVol;
-
-  My_EXC_VolumeTerm[0] = My_EXC[0];
-  My_EXC_VolumeTerm[1] = My_EXC[1];
+  GridEnergy local = integrate_grid_energy(myid, 0, ECE);
+  /* Stress uses the coarse-grid XC terms before the fine-mesh correction. */
+  double My_EXC_VolumeTerm[2] = {local.xc[0], local.xc[1]};
 
   /****************************************************
     calculation of Exc^(0) and its contribution 
@@ -984,7 +762,7 @@ void Calc_EXC_EH1(double ECE[])
 	  r = 0.50*(Dr*CoarseGL_Abscissae[ir] + Sr);
 	  sumt  = 0.0; 
 
-	  for (i=0; i<(FNAN[Gc_AN]+1); i++){
+	  for (int i=0; i<(FNAN[Gc_AN]+1); i++){
 	    sum_gx[i] = 0.0;
 	    sum_gy[i] = 0.0;
 	    sum_gz[i] = 0.0;
@@ -1141,10 +919,8 @@ void Calc_EXC_EH1(double ECE[])
 
     } /* Mc_AN */
 
-    /* add Exc^0 calculated on the fine mesh to My_EXC */
-
-    My_EXC[0] += 0.5*sum;
-    My_EXC[1] += 0.5*sum;
+    local.xc[0] += 0.5*sum;
+    local.xc[1] += 0.5*sum;
 
     for (i=0; i<Num_Leb_Grid; i++){
       free(Leb_Grid_XYZW[i]);
@@ -1182,30 +958,7 @@ void Calc_EXC_EH1(double ECE[])
     }
   }
 
-  /****************************************************
-   MPI:
-
-   EH1, EXC
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_EH1, &EH1, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  for (spin=0; spin<=spinmax; spin++){
-    MPI_Allreduce(&My_EXC[spin], &EXC[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    MPI_Allreduce(&My_EXC_VolumeTerm[spin], &EXC_VolumeTerm[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  }
-
-  if (SpinP_switch==0){
-    ECE[5] = EH1;
-    ECE[6] = EXC[0];
-    ECE[7] = EXC[0];
-    EXC_VolumeTerm[1] = EXC_VolumeTerm[0];
-  }
-  else if (SpinP_switch==1 || SpinP_switch==3) {
-    ECE[5] = EH1;
-    ECE[6] = EXC[0];
-    ECE[7] = EXC[1];
-  }
+  reduce_grid_energy(&local, ECE+5, My_EXC_VolumeTerm, EXC_VolumeTerm);
 
   if (F_dVHart_flag==0){
     ECE[5] = 0.0;
@@ -3002,11 +2755,11 @@ void Energy_Decomposition(double ECE[])
 
 void Energy_Decomposition_CWF(double ECE[])
 {
-  int i,i0,spin,spinmax,spinmax1,XC_P_switch;
+  int i,i0,spin,spinmax,spinmax1;
   int numS,numR,My_GNum,BN_AB,Gc_AN;
-  int n,n1,n2,n3,Ng1,Ng2,Ng3,j,k,Ncwf;
+  int n,n1,n2,n3,j,k,Ncwf;
   int GNc,GRc,MNc,h_AN,Gh_AN,Rn,Mc_AN,Cwan,Hwan;
-  int GN,GNs,BN,DN,LN,N2D,n2D,N3[4];
+  int GN,GNs,BN,LN,N2D,n2D,N3[4];
   double My_dcEXC[2],My_dcEH1[2];
   double dcEXC[2],dcEH1[2],Edc[2];
   double Ne[2],c[2],LNe;
@@ -3038,39 +2791,7 @@ void Energy_Decomposition_CWF(double ECE[])
     for (i=0; i<TNum_CWFs; i++) CWF_Energy3[spin][i] = 0.0;
   }
   
-  /****************************************************
-   set Vxc_Grid
-  ****************************************************/
-
-  XC_P_switch = 1;
-
-  Set_XC_Grid(2, XC_P_switch,XC_switch,
-	      Density_Grid_D[0],Density_Grid_D[1],
-	      Density_Grid_D[2],Density_Grid_D[3],
-	      Vxc_Grid_D[0], Vxc_Grid_D[1],
-	      Vxc_Grid_D[2], Vxc_Grid_D[3],
-	      NULL,NULL);
-
-  /* copy Vxc_Grid_D to Vxc_Grid_B */
-
-  Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-  Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-  Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-  for (n=0; n<Num_Rcv_Grid_B2D[myid]; n++){
-    DN = Index_Rcv_Grid_B2D[myid][n];
-    BN = Index_Snd_Grid_B2D[myid][n];
-
-    i = DN/(Ng2*Ng3);
-    j = (DN-i*Ng2*Ng3)/Ng3;
-    k = DN - i*Ng2*Ng3 - j*Ng3; 
-
-    if ( !(i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k)){
-      for (spin=0; spin<=SpinP_switch; spin++){
-	Vxc_Grid_B[spin][BN] = Vxc_Grid_D[spin][DN];
-      }
-    }
-  }
+  final_xc_on_b(myid, 1);
 
   /*******************************************************************
   Calculations of dcEH1 and dcEXC
