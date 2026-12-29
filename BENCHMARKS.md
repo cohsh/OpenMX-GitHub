@@ -105,12 +105,15 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](benchmarks/history/2026-12-29-materials-17ddd094c289.json) · [tio2](benchmarks/history/2026-12-29-materials-9aaccc557de7.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](benchmarks/history/2026-12-29-materials-17ddd094c289.json) · [tio2](benchmarks/history/2026-12-29-materials-9aaccc557de7.json) · [cavo3](benchmarks/history/2026-12-29-materials-0d9db52d6b59.json) · [srvo3](benchmarks/history/2026-12-29-materials-77d02242f215.json) · [si7c](benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Bi(111) · SOC | — | — | — | — | — | 2 | 44 | 1 | 4 | 5×5×1 | — | — | — | mismatch |
 | TiO₂ | 20.494 | 9.097 | 2.253× | 1034.65 | 649.78 | 6 | 46 | 1 | 4 | 3×3×3 | 50×50×32 | 5.7e-11 | 4.25e-10 | Pass |
+| CaVO₃ | 53.387 | 17.997 | 2.966× | 1454.90 | 883.77 | 5 | 77 | 1 | 4 | 3×3×3 | 36×36×36 | 1.99e-12 | 1.1e-11 | Pass |
+| SrVO₃ | — | — | — | — | — | 5 | 70 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
+| Si₇C | 30.585 | 10.227 | 2.991× | 937.32 | 583.48 | 8 | 104 | 1 | 4 | 3×3×3 | 42×42×42 | 0 | 2e-12 | Pass |
 
 Planned sampling of 1 warm-up and 3 measured pairs.
 
@@ -118,6 +121,9 @@ Planned sampling of 1 warm-up and 3 measured pairs.
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
 | Bi(111) · SOC | 1 × 4 | — | — | — | — | — | mismatch |
 | TiO₂ | 1 × 4 | 23/23, 23/23, 23/28 | -37.20% | — | 0 | 0 | faster |
+| CaVO₃ | 1 × 4 | 19/19, 19/19, 19/19 | -39.26% | — | 0 | 0 | faster |
+| SrVO₃ | 1 × 4 | — | — | — | — | — | mismatch |
+| Si₇C | 1 × 4 | 25/25, 25/25, 25/25 | -37.75% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
@@ -125,6 +131,9 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Bi(111) · SOC | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
 | TiO₂ | 1 × 4 | 0.753 → 0.299 | 17.308 → 7.119 | 1.880 → 0.396 | 4.049 → 2.419 | 0.051 → 0.048 | 0.044 → 0.044 | 3.043 → 0.963 |
+| CaVO₃ | 1 × 4 | 2.575 → 0.823 | 48.925 → 15.631 | 6.714 → 1.100 | 7.586 → 4.198 | 0.035 → 0.034 | 0.022 → 0.022 | 16.201 → 3.692 |
+| SrVO₃ | 1 × 4 | — → — | — → — | — → — | — → — | — → — | — → — | — → — |
+| Si₇C | 1 × 4 | 1.111 → 0.331 | 27.785 → 8.281 | 10.277 → 1.740 | 4.085 → 2.243 | 0.052 → 0.048 | 0.044 → 0.044 | 4.094 → 1.084 |
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
