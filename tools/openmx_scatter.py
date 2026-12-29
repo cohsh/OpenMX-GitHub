@@ -19,7 +19,9 @@ def scatter(points):
     right, bottom = x0 + side, y0 + side
     scale = side / (upper - lower)
     width = right + 380
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {bottom+60}" '
+    # Let the table container scroll before dense labels become too small.
+    minimum = f' style="min-width: {width}px"' if side > 256 else ""
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg"{minimum} viewBox="0 0 {width} {bottom+60}" '
            'role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">']
 
     def line(x, y, u, v, style=""):

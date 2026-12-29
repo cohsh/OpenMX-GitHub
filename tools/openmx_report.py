@@ -1,6 +1,7 @@
 """Generate benchmark tables from verified observations."""
 
 import argparse
+from collections import Counter
 from functools import lru_cache
 import re
 from pathlib import Path
@@ -55,6 +56,8 @@ def observations(record):
     for case in record["cases"]:
         name = system_label(case)
         if case["status"] == "invalid":
+            # Diagnostics can compare two attempts of the same build.
+            case = dict(case, maximum_difference=dict.fromkeys(case["maximum_difference"], UNKNOWN))
             yield dict(name=name, layout=layout(case), status=case["reason"], ratio=None,
                        case=case, baseline=None, candidate=None)
             continue
@@ -78,21 +81,27 @@ def study_key(rec):
 
 
 def latest(records):
-    # Keep distinct workloads, controls and machines separate.
-    groups = {}
-    for rec in records:
+    """Keep all ties on the latest date, including failed comparisons."""
+    ordered = sorted(records, key=lambda row: (row["version"] == "v1", row["set"] == "standard",
+                     row["reference"] == "upstream", row["date"]), reverse=True)
+    dates = {}
+    studies = []
+    for rec in ordered:
         if rec["profile"]:
             continue
-        key = study_key(rec)
-        # The archive records dates only. Show every study tied for the latest day.
-        if key not in groups or rec["date"] > groups[key][0]["date"]:
-            groups[key] = [rec]
-        elif rec["date"] == groups[key][0]["date"]:
-            groups[key].append(rec)
-    # Lead with the direct upstream comparison even after a newer incremental study.
-    studies = [row for group in groups.values() for row in group]
-    return sorted(studies, key=lambda row: (row["version"] == "v1", row["set"] == "standard",
-                  row["reference"] == "upstream", row["date"]), reverse=True)
+        # Only the materials set treats each case as an independent workload.
+        selections = ([case] for case in rec["cases"]) if rec["set"] == "materials" else [rec["cases"]]
+        visible = []
+        for cases in selections:
+            key = study_key(dict(rec, cases=cases))
+            if dates.setdefault(key, rec["date"]) == rec["date"]:
+                visible.extend(cases)
+        if len(visible) == len(rec["cases"]):
+            studies.append(rec)
+        elif visible:
+            # Link a partial view to the complete, unchanged archive.
+            studies.append(dict(rec, cases=visible, source_record=rec))
+    return studies
 
 
 def mesh(grid):
@@ -150,7 +159,8 @@ def report_table(record, contexts, *, records=None, local=False):
         links = " · ".join(f'[{item["cases"][0]["name"]}](benchmarks/history/{record_name(item)})'
                            for item in records)
     else:
-        links = f'[Record](benchmarks/history/{record_name(record)})'
+        source = record.get("source_record", record)
+        links = f'[Record](benchmarks/history/{record_name(source)})'
     title = (f'**{label}** · {REFERENCES[record["reference"]]} '
              f'{commit(record["baseline"])} → Development {commit(record["candidate"])} · {record["date"]}'
              f' · {links}')
@@ -309,7 +319,7 @@ def table_groups(studies, environments):
     groups = {}
     for study in studies:
         cases = study["cases"]
-        if study["set"] in ("size", "kmesh", "materials") and len(cases) == 1:
+        if study["set"] in ("size", "kmesh", "materials") and len(cases) == 1 and "source_record" not in study:
             key = checksum({k: v for k, v in study.items() if k != "cases"})
             groups.setdefault((key, cases[0]["environment_id"]), []).append(study)
         else:
@@ -320,8 +330,17 @@ def table_groups(studies, environments):
             points.sort(key=lambda r: order[r["cases"][0]["name"]])
         else:
             points.sort(key=lambda r: (r["cases"][0]["atoms"], r["cases"][0]["kgrid"]))
-        cases = [r["cases"][0] for r in points]
-        if len(points) > 1 and len({c["name"] for c in cases}) == len(points):
+        # Keep same-day repeats separate without splitting the other cases.
+        counts = Counter(r["cases"][0]["name"] for r in points)
+        unique = []
+        for point in points:
+            if counts[point["cases"][0]["name"]] > 1:
+                yield point, None
+            else:
+                unique.append(point)
+        points = unique
+        if len(points) > 1:
+            cases = [r["cases"][0] for r in points]
             view = dict(points[0], cases=cases)
             try:
                 check_environments(view, environments)
@@ -444,6 +463,8 @@ def archive_index(records):
             mode += " · GPU"
         if is_partial(rec):
             mode += " · subset"
+            if rec["set"] == "materials":
+                mode += " · "+system_label(rec["cases"][0])
         lines.append(f'- [{rec["date"]} · {rec["set"]} · {rec["version"]} · {mode} · '
                      f'{rec["baseline"][:7]} → {rec["candidate"][:7]}]({record_name(rec)})')
     lines.extend(["", "Regenerate these tables with `python3 tools/openmx_report.py`.", ""])

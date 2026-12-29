@@ -83,6 +83,22 @@ class DiamondCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no OpenMP"):
             catalog.plan("v2", "size", family="openmp")
 
+    def test_material_retry_replaces_only_the_matching_case(self):
+        from openmx_report import latest, observations
+        salt = dict(name="nacl", environment_id="cpu", layout=dict(ranks=1, threads=4))
+        copper = dict(salt, name="cu")
+        original = dict(version="v3", set="materials", reference="upstream", baseline="a"*40,
+                        profile=False, cases=[salt, copper], date="2026-01-01")
+        failure = dict(salt, status="invalid", reason="accuracy", maximum_difference={"energy_hartree": 1})
+        retry = dict(original, cases=[failure], date="2026-01-02")
+        current, rest = latest([original, retry])
+        self.assertEqual(rest["cases"], [copper])
+        self.assertIs(rest["source_record"], original)
+        row = next(observations(current))
+        self.assertIsNone(row["ratio"])
+        self.assertEqual(row["case"]["maximum_difference"]["energy_hartree"], "unknown")
+        self.assertEqual(failure["maximum_difference"]["energy_hartree"], 1)
+
     def test_mixed_series(self):
         from openmx_archive import check_environments
         row = dict(layout=dict(ranks=1, threads=8), status="invalid", environment_id="first")
