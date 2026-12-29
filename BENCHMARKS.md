@@ -55,6 +55,28 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 14.415 → 3.991 | 245.053 → 71.839 | 230.902 → 65.606 | 4.688 → 2.560 | 0.125 → 0.115 | 0.079 → 0.084 | 2.987 → 0.698 |
 
+### Neoverse V2
+
+1 socket, 72 physical cores, 212.9 GiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · [Environment](benchmarks/environments/9d297d4cc727aa88da806e2ac574df2510e396721a428613801c0aea9f439f3b.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-large-27f42f2dac3c.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 363.719 | 97.675 | 3.724× | 1374.38 | 1331.38 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.09e-08 | 3.06e-09 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 1 × 8 | 17/18, 17/18, 17/18 | -3.13% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Si · DC-LNO | 1 × 8 | 21.278 → 5.351 | 361.721 → 96.311 | 351.280 → 87.820 | 4.211 → 4.609 | 0.057 → 0.055 | 0.060 → 0.065 | 1.999 → 0.494 |
+
 ### GPU · NVIDIA GH200
 
 1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)

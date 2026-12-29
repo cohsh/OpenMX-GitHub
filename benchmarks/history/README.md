@@ -6,6 +6,7 @@ The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measur
 
 - [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → eef9e8d](2026-12-29-standard-c490b1432158.json)
 - [2026-12-29 · large · v1 · ordinary timing · GPU · subset · a4a8d49 → eef9e8d](2026-12-29-large-fe78cedaec92.json)
+- [2026-12-29 · large · v1 · ordinary timing · subset · a4a8d49 → eef9e8d](2026-12-29-large-27f42f2dac3c.json)
 - [2026-12-29 · large · v1 · ordinary timing · subset · a4a8d49 → eef9e8d](2026-12-29-large-154e0d445d31.json)
 - [2026-12-28 · standard · v1 · diagnostic counters · f9e1aff → b12529e](2026-12-28-standard-f86404051be2.json)
 - [2026-12-28 · standard · v1 · ordinary timing · a4a8d49 → 2f7773a](2026-12-28-standard-ca0ea764db1c.json)

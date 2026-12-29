@@ -120,6 +120,64 @@ td { white-space: nowrap; }
 
 </div>
 
+### Neoverse V2
+
+1 socket, 72 physical cores, 212.9 GiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/9d297d4cc727aa88da806e2ac574df2510e396721a428613801c0aea9f439f3b.json)
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="99.96" y1="272.00" x2="99.96" y2="276.00" stroke="black" />
+<line x1="62.00" y1="238.04" x2="66.00" y2="238.04" stroke="black" />
+<text x="99.96" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="243.04" text-anchor="end">50</text>
+<line x1="151.33" y1="272.00" x2="151.33" y2="276.00" stroke="black" />
+<line x1="62.00" y1="186.67" x2="66.00" y2="186.67" stroke="black" />
+<text x="151.33" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="191.67" text-anchor="end">100</text>
+<line x1="202.71" y1="272.00" x2="202.71" y2="276.00" stroke="black" />
+<line x1="62.00" y1="135.29" x2="66.00" y2="135.29" stroke="black" />
+<text x="202.71" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="140.29" text-anchor="end">200</text>
+<line x1="270.62" y1="272.00" x2="270.62" y2="276.00" stroke="black" />
+<line x1="62.00" y1="67.38" x2="66.00" y2="67.38" stroke="black" />
+<text x="270.62" y="293.00" text-anchor="middle">500</text>
+<text x="57.00" y="72.38" text-anchor="end">500</text>
+<line x1="322.00" y1="272.00" x2="322.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="16.00" x2="66.00" y2="16.00" stroke="black" />
+<text x="322.00" y="293.00" text-anchor="middle">1000</text>
+<text x="57.00" y="21.00" text-anchor="end">1000</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="117.38" y1="272.00" x2="322.00" y2="67.38" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="185.29" y1="272.00" x2="322.00" y2="135.29" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="247.04" y1="188.41" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="247.04" cy="188.41" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 3.724×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="191.67" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-large-27f42f2dac3c.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 363.719 | 97.675 | 3.724× | 1374.38 | 1331.38 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.09e-08 | 3.06e-09 | Pass |
+
+</div>
+
 ### GPU · NVIDIA GH200
 
 1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
