@@ -199,14 +199,10 @@ def report_table(record, contexts, *, records=None, local=False, previous=False)
     if "gpu" in record:
         reference += " + NVBLAS"
         candidate += " + CUDA"
-        calls = record["gpu"]["dgemm"]
-        if calls["baseline"]:
-            counts = {side: ", ".join(map(str, series[record["warmup_pairs"]:]))
-                      for side, series in calls.items()}
-            lines.extend(["Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. "
-                          f'GPU DGEMM calls through NVBLAS were {counts["baseline"]} upstream and '
-                          f'{counts["candidate"]} in the fork. The ratio includes all solver changes. '
-                          "Peak RSS covers host memory only.", ""])
+        solver = "cuSOLVER and " if "lno" in record["gpu"]["candidate"].split("+") else ""
+        lines.extend([f"Both builds link NVBLAS. The fork also uses {solver}CUDA grid kernels. "
+                      "Each record lists GPU DGEMM calls through NVBLAS for both builds. "
+                      "The ratio includes all solver changes. Peak RSS covers host memory only.", ""])
     lines.extend([title, "",
                   f"| System | {reference} (s) | {candidate} (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | "
                   "Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |",
@@ -394,8 +390,14 @@ def table_groups(studies, environments, *, publication=False):
     groups = {}
     for study in studies:
         cases = study["cases"]
-        if study["set"] in ("size", "kmesh", "materials") and len(cases) == 1 and "source_record" not in study:
-            key = checksum({k: v for k, v in study.items() if k != "cases"})
+        gpu = publication and "gpu" in study
+        grouped = gpu or study["set"] in ("size", "kmesh", "materials")
+        if grouped and len(cases) == 1 and "source_record" not in study:
+            metadata = {k: v for k, v in study.items() if k != "cases"}
+            if gpu:
+                # Dispatch counts belong to the individual measurements.
+                metadata["gpu"] = {k: v for k, v in study["gpu"].items() if k != "dgemm"}
+            key = checksum(metadata)
             identity = cases[0]["environment_id"]
             if publication and study["set"] == "materials":
                 identity = display_id(cases[0], environments)

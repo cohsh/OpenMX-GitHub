@@ -13,7 +13,7 @@ import openmx_environment as environment
 import openmx_performance as performance
 import openmx_results as results
 from openmx_cli import actions, file_digest, json_main, require
-from openmx_schema import GPU_PATHS, METHOD, SHA, UNKNOWN, check, gpu_workload
+from openmx_schema import METHOD, SHA, UNKNOWN, check, gpu_paths
 
 
 REUSE_METHOD = dict(METHOD, order="candidate-only", first="candidate")
@@ -166,10 +166,10 @@ def run_study(args, *, select_upstream=None):
     chosen = [args.case] if args.case else plan["protocol"]["cases"]
     gpu = getattr(args, "gpu", False)
     require(gpu == ("nvblas" in toolchain["libraries"]), "select matching NVBLAS binaries and --gpu")
+    paths = None
     if gpu:
-        require(gpu_workload(args.version, args.set, args.reference, chosen, args.profile)
-                and not args.launcher,
-                "GPU comparison requires the direct v1 large silicon-lno case")
+        require(not args.launcher, "GPU comparisons require direct execution")
+        paths = gpu_paths(args.version, args.set, args.reference, chosen, args.profile)
     check_builds(plan, builds, args.reference, args.reference_id)
     env = runtime_settings(plan)
     contexts = {}
@@ -235,7 +235,7 @@ def run_study(args, *, select_upstream=None):
                                args.profile, config["tolerances"], config["max_ratios"],
                                state=config["state"], ranks=layout["ranks"], launcher=args.launcher,
                                environment=env, environment_id=identity, environment_dir=store,
-                               saved=saved, resume=resume, gpu=gpu)
+                               saved=saved, resume=resume, gpu_paths=paths)
             lock["manifests"][key] = file_digest(folder/"manifest.json")
             benchmark.save(directory, lock)
         return load(directory, source)
@@ -302,7 +302,8 @@ def load(directory, reuse_upstream=None):
         context = catalog.load_environment(store, identity)
         device = {}
         if context["hardware"]["gpu_count"]:
-            device["gpu"] = dict(GPU_PATHS, dgemm={side: [] for side in benchmark.SIDES})
+            paths = gpu_paths(lock["version"], lock["set"], lock["reference"], lock["selected"], lock["profile"])
+            device["gpu"] = dict(paths, dgemm={side: [] for side in benchmark.SIDES})
         if key not in lock["manifests"]:
             cases[key] = dict(status="incomplete", reason=benchmark.MISSING_MEASUREMENT, performance=None, **device)
             continue
@@ -318,7 +319,7 @@ def load(directory, reuse_upstream=None):
                 for _, index, order in benchmark.schedule(plan["protocol"]):
                     for side in order:
                         run = rows[folder / f"{index:03d}-{side}"]
-                        require(run.get("cuda_backends") == GPU_PATHS[side].split("+")
+                        require(run.get("cuda_backends") == paths[side].split("+")
                                 and "nvblas_gpu_dgemm" in run, "unexpected GPU execution path")
                         counts[side].append(run["nvblas_gpu_dgemm"])
         cases[key] = dict(summary, **device)

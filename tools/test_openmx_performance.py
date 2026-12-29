@@ -274,6 +274,16 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(rate["candidate"]["median"], 1.5)
         self.assertEqual(report["wall_seconds"]["mad"], {"baseline": 5, "candidate": 2.5})
 
+    def test_gpu_solver_selection(self):
+        from openmx_schema import gpu_paths
+        for suite, case, path in (("standard", "bcc-fe", "grid"), ("standard", "gaas-soc", "grid"),
+                                  ("large", "silicon-lno", "lno+grid")):
+            self.assertEqual(gpu_paths("v1", suite, "upstream", [case], False),
+                             dict(baseline="nvblas", candidate=path))
+        for cases in (["silicon-lno"], ["bcc-fe", "gaas-soc"]):
+            with self.assertRaises(ValueError):
+                gpu_paths("v1", "standard", "upstream", cases, False)
+
     def test_nvblas_dispatch(self):
         from openmx_performance import NVBLAS_TRACE, gpu_dgemm
         with tempfile.TemporaryDirectory(dir=".") as root:

@@ -226,7 +226,7 @@ def run(args):
 
 def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, profile,
              tolerances, ceilings, *, top=None, state=None, environment=None, ranks=1, launcher=None,
-             environment_id=None, environment_dir=None, saved=None, resume=False, gpu=False):
+             environment_id=None, environment_dir=None, saved=None, resume=False, gpu_paths=None):
     doc = OpenMXInput.read(source)
     mode = doc.value("MD.Type", "nomd").lower()
     require(mode == "nomd" or (state and state.get("geometry") and mode == "ef"),
@@ -251,9 +251,10 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
     environment_dir = environment_dir or directory/"environments"
 
     def launch(folder, side):
-        native = gpu and side == "candidate"
+        backends = gpu_paths[side].split("+") if gpu_paths else ()
         metrics = performance.measure(folder, binaries[side], source, threads, data, profile=profile,
-                                      nvblas=gpu, lno_cuda=native, grid_cuda=native,
+                                      nvblas=gpu_paths is not None, lno_cuda="lno" in backends,
+                                      grid_cuda="grid" in backends,
                                       ranks=ranks, launcher=launcher, environment=environment,
                                       environment_dir=environment_dir)
         if metrics["returncode"]:

@@ -187,12 +187,20 @@ REGRESSION = {"wall_seconds", "peak_rss_kib"}
 STATE = {"passed", "regression", "invalid"}
 OUTCOME = {"unconverged", "accuracy", "mismatch", "incomplete", "valid"}
 LAYOUT = dict(ranks=positive, threads=positive)
-GPU_PATHS = dict(baseline="nvblas", candidate="lno+grid")
-GPU_STUDY = dict(GPU_PATHS, dgemm=dict(baseline=[positive], candidate=[count]))
+GPU_CASES = {("large", "silicon-lno"): "lno+grid",
+             ("standard", "bcc-fe"): "grid", ("standard", "gaas-soc"): "grid"}
+GPU_STUDY = dict(baseline="nvblas", candidate=set(GPU_CASES.values()),
+                 dgemm=dict(baseline=[positive], candidate=[count]))
 
 
-def gpu_workload(version, suite, reference, cases, profile):
-    return (version, suite, reference, cases, profile) == ("v1", "large", "upstream", ["silicon-lno"], False)
+def gpu_paths(version, suite, reference, cases, profile):
+    """Use the same case-specific backends at launch, replay and export."""
+    if version != "v1" or reference != "upstream" or profile or len(cases) != 1:
+        raise ValueError("expected one direct v1 upstream GPU comparison")
+    backend = GPU_CASES.get((suite, cases[0]))
+    if backend is None:
+        raise ValueError("unsupported GPU workload")
+    return dict(baseline=GPU_STUDY["baseline"], candidate=backend)
 
 
 ARCHIVE_SETS = {"pilot": {"projectors"}, "v1": {"smoke", "standard", "large", "scaling"},
@@ -224,9 +232,10 @@ def check_record(record, revisions, cases):
         schema["gpu"] = GPU_STUDY
     check(record, schema)
     if "gpu" in record:
-        if not gpu_workload(version, record["set"], record["reference"],
-                            [row["name"] for row in record["cases"]], record["profile"]):
-            raise ValueError("unexpected GPU workload")
+        paths = gpu_paths(version, record["set"], record["reference"],
+                          [row["name"] for row in record["cases"]], record["profile"])
+        if record["gpu"]["candidate"] != paths["candidate"]:
+            raise ValueError("unexpected GPU backend for this workload")
         expected = 0 if record["cases"][0]["status"] == "invalid" else record["pairs"] + record["warmup_pairs"]
         if any(len(series) != expected for series in record["gpu"]["dgemm"].values()):
             raise ValueError("incomplete GPU comparison")

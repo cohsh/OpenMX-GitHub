@@ -177,10 +177,11 @@ separate from the fixed CPU comparisons.
 
 ## GPU comparison
 
-The v1 `large` silicon case compares two GPU runs on the same host.
+The v1 GPU cases compare two GPU runs on the same host.
 Unmodified 4.0.1 delegates eligible matrix products to
 [NVBLAS](https://docs.nvidia.com/cuda/nvblas/index.html). Both executables
-link the same libraries. The fork also uses cuSOLVER and CUDA grid kernels.
+link the same libraries. The fork uses CUDA grid kernels for all three
+cases and cuSOLVER for the silicon DC-LNO case.
 The ratio describes the complete programs with these backends. It cannot
 isolate GPU acceleration relative to a CPU run.
 
@@ -203,20 +204,27 @@ done
 The example targets Hopper. Adjust the architecture for the device.
 Only the fork implements the two OpenMX CUDA switches.
 [Record both builds](#record-the-builds) with the same exported variables,
-then run the fixed input on one rank with eight threads.
+then run one case per directory. All use one MPI rank. The standard
+cases use four threads, and silicon uses eight.
 
 ```sh
-python3 tools/openmx_suite.py run large gpu-study --case silicon-lno --gpu \
-  --baseline "$REF/openmx4.0/source/openmx" --candidate "$NEW/openmx4.0/source/openmx"
-python3 tools/openmx_suite.py report gpu-study
-python3 tools/openmx_suite.py analyze gpu-study
+gpu_case() {
+  python3 tools/openmx_suite.py run "$1" "gpu-$2" --case "$2" --gpu \
+    --baseline "$REF/openmx4.0/source/openmx" --candidate "$NEW/openmx4.0/source/openmx"
+  python3 tools/openmx_suite.py report "gpu-$2"
+  python3 tools/openmx_suite.py analyze "gpu-$2"
+}
+gpu_case large silicon-lno
+gpu_case standard bcc-fe
+gpu_case standard gaas-soc
 ```
 
 Each upstream run must include a GPU dispatch of double-precision matrix
 multiplication. NVBLAS may run smaller operations on the CPU. Its dispatch
 trace is enabled on both sides and its overhead is included. Every fork
-run must report successful CUDA execution in both the solver and grid
-counters. The runner checks warm-up and measured pairs against the same
+run must report successful CUDA execution for the requested paths, with
+no fallback. The two individual standard cases do not qualify as a full
+CPU standard comparison. The runner checks warm-up and measured pairs against the same
 numerical limits and verifies the trace again on replay. The public record
 contains GPU DGEMM counts in run order, starting with the warm-up.
 Keep the configuration files and traces with the private study. Peak RSS

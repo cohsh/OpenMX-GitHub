@@ -16,9 +16,10 @@ description: Run and resume OpenMX CPU or GPU benchmarks, compare time and memor
   Remeasure both binaries with `--direct` after environment changes and before
   publishing gains. Apply the [publication checks](../../docs/benchmarks.md#update-the-public-table).
 - **GPU comparison.** Follow the [GPU protocol](../../docs/benchmarks.md#gpu-comparison)
-  for `run large` with `--case silicon-lno --gpu`. Verify that NVBLAS
-  dispatched DGEMM to the GPU in every upstream run, including warm-up.
-  Check the fork's solver and grid counters for fallback. The ratio
+  with `--gpu` and one case per study. Use `large` for `silicon-lno` or
+  `standard` for `bcc-fe` and `gaas-soc`. Require GPU DGEMM via NVBLAS
+  in every upstream run, including warm-up. Check grid counters in all
+  fork runs and solver counters for silicon. The ratio
   compares complete runs with different GPU work. Keep it separate
   from CPU timings and single-backend experiments.
 - **CUDA diagnostics.** Follow the [device checks](../../docs/benchmarks.md#optional-cuda-check).

@@ -78,7 +78,9 @@ def verify_selection(record, protocol):
     names = protocol["cases"]
     layouts = protocol["layouts"]
     rows = record["cases"]
-    if record["set"] not in ("standard", "smoke") and all(r["name"] == rows[0]["name"] for r in rows):
+    # GPU records have one case with a verified backend for that solver.
+    single = "gpu" in record or record["set"] not in ("standard", "smoke")
+    if single and all(r["name"] == rows[0]["name"] for r in rows):
         require(rows[0]["name"] in names, "workload outside the selected set")
         names = [rows[0]["name"]]
     if record["set"] == "scaling" and len(rows) < len(names)*len(layouts):
