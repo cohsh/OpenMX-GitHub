@@ -19,16 +19,13 @@
 #include <time.h>
 #include <unistd.h>
 #include "openmx_common.h"
+#include "potential_output.h"
 #include "mpi.h"
 #include <omp.h>
 
 #define CUBE_EXTENSION ".cube.bin"
 
 static void out_density();
-static void out_Veff();
-static void out_Vhart();
-static void out_Vna();
-static void out_Vxc();
 static void out_grid();
 static void out_atomxyz();
 static void out_atomxsf();
@@ -44,6 +41,11 @@ static void Print_CubeData(FILE *fp, char fext[], double *data, double *data1,ch
 static void Print_VectorData(FILE *fp, char fext[],
                              double *data0, double *data1,
                              double *data2, double *data3);
+
+static void potential_title(FILE *fp)
+{
+  Print_CubeTitle(fp,0,0.0);
+}
 
 double OutData_Binary(char *inputfile)
 {
@@ -65,18 +67,21 @@ double OutData_Binary(char *inputfile)
 
   if (myid==Host_ID && 0<level_stdout) printf("\noutputting data on grids to files...\n\n");
 
+  const PotentialOutput potentials = {
+    myid, numprocs, CUBE_EXTENSION, "wb", "w", buf,
+    potential_title, Print_CubeData
+  };
   out_atomxyz();
 
   if (1<=level_fileout){
     out_density(); 
-    out_Veff();
-    out_Vhart(); 
+    output_potential(&potentials, CubeEffective);
+    output_potential(&potentials, CubeHartree);
   }
 
   if (2<=level_fileout){
     out_grid();
-    if (ProExpn_VNA==0) out_Vna();
-    out_Vxc();
+    output_additional_potentials(&potentials);
   }
 
   if (specified_system!=0) out_coordinates_bulk();
@@ -407,222 +412,6 @@ void out_density()
   } /* if (SpinP_switch==3) */
 
 }
-
-
-
-static void out_Vhart()
-{
-  int ct_AN,spe,i1,i2,i3,GN,i,j,k,digit;
-  char fname[YOUSO10];
-  char file1[YOUSO10] = ".vhart";
-  FILE *fp;
-  char buf[fp_bsize];          /* setvbuf */
-  int numprocs,myid,ID;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
-
-  strcat(file1,CUBE_EXTENSION);
-
-  /****************************************************
-                     Hartree potential
-  ****************************************************/
-
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file1,digit,myid);
-  if ((fp = fopen(fname,"wb")) != NULL){
-
-    setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-    Print_CubeData(fp,file1,dVHart_Grid_B,NULL,NULL);
-  }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
-
-}
-
-
-
-
-static void out_Vna()
-{
-  int ct_AN,spe,i1,i2,i3,GN,i,j,k;
-  char fname[YOUSO10];
-  char file1[YOUSO10] = ".vna";
-  FILE *fp;
-  char buf[fp_bsize];          /* setvbuf */
-  int numprocs,myid,ID,digit;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
-
-  strcat(file1,CUBE_EXTENSION);
-
-  /****************************************************
-                   neutral atom potential
-  ****************************************************/
-
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file1,digit,myid);
-
-  if ((fp = fopen(fname,"wb")) != NULL){
-
-    setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-    Print_CubeData(fp,file1,VNA_Grid_B,NULL,NULL);
-  }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
-}
-
-
-
-
-
-static void out_Vxc()
-{
-  int ct_AN,spe,i1,i2,i3,GN,i,j,k;
-  int n,Ng1,Ng2,Ng3,spin,DN,BN;
-  char fname[YOUSO10];
-  char file1[YOUSO10] = ".vxc0";
-  char file2[YOUSO10] = ".vxc1";
-  FILE *fp;
-  int numprocs,myid,ID,IDS,IDR,tag=999;
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  strcat(file1,CUBE_EXTENSION);
-  strcat(file2,CUBE_EXTENSION);
-
-  /****************************************************
-                       Vxc on grid
-  ****************************************************/
-
-  Set_XC_Grid(2,1,XC_switch,
-              Density_Grid_D[0],Density_Grid_D[1],
-              Density_Grid_D[2],Density_Grid_D[3],
-              Vxc_Grid_D[0], Vxc_Grid_D[1],
-	      Vxc_Grid_D[2], Vxc_Grid_D[3],
-              NULL,NULL);
-
-  /****************************************************
-             copy Vxc_Grid_D to Vxc_Grid_B
-  ****************************************************/
-
-  Ng1 = Max_Grid_Index_D[1] - Min_Grid_Index_D[1] + 1;
-  Ng2 = Max_Grid_Index_D[2] - Min_Grid_Index_D[2] + 1;
-  Ng3 = Max_Grid_Index_D[3] - Min_Grid_Index_D[3] + 1;
-
-  for (n=0; n<Num_Rcv_Grid_B2D[myid]; n++){
-    DN = Index_Rcv_Grid_B2D[myid][n];
-    BN = Index_Snd_Grid_B2D[myid][n];
-
-    i = DN/(Ng2*Ng3);
-    j = (DN-i*Ng2*Ng3)/Ng3;
-    k = DN - i*Ng2*Ng3 - j*Ng3; 
-
-    if ( !(i<=1 || (Ng1-2)<=i || j<=1 || (Ng2-2)<=j || k<=1 || (Ng3-2)<=k)){
-      for (spin=0; spin<=SpinP_switch; spin++){
-        Vxc_Grid_B[spin][BN] = Vxc_Grid_D[spin][DN];
-      }
-    }
-  }
-
-  /****************************************************
-       exchange-correlation potential for up-spin
-  ****************************************************/
-
-  sprintf(fname,"%s%s%s%i",filepath,filename,file1,myid);
-  if ((fp = fopen(fname,"w")) != NULL){
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-    Print_CubeData(fp,file1,Vxc_Grid_B[0],NULL,NULL);
-  }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
-
-  /****************************************************
-     exchange-correlation potential for down-spin
-  ****************************************************/
-
-  if (1<=SpinP_switch){
-
-    sprintf(fname,"%s%s%s%i",filepath,filename,file2,myid);
-
-    if ((fp = fopen(fname,"w")) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-      Print_CubeData(fp,file2,Vxc_Grid_B[1],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-  }
-
-}
-
-
-
-
-static void out_Veff()
-{
-  char fname[YOUSO10];
-  char file1[YOUSO10] = ".v0";
-  char file2[YOUSO10] = ".v1";
-  FILE *fp;
-  int numprocs,myid,digit;
-  
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
-
-  strcat(file1,CUBE_EXTENSION);
-  strcat(file2,CUBE_EXTENSION);
-
-  /****************************************************
-            Kohn-Sham potential for up-spin
-  ****************************************************/
-
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file1,digit,myid);
-  if ((fp = fopen(fname,"w")) != NULL){
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-    Print_CubeData(fp,file1,Vpot_Grid_B[0],NULL,NULL);
-  }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
-
-  /****************************************************
-           Kohn-Sham potential for down-spin
-  ****************************************************/
-
-  if (1<=SpinP_switch){
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file2,digit,myid);
-    if ((fp = fopen(fname,"w")) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0);
-      Print_CubeData(fp,file2,Vpot_Grid_B[1],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-  }
-}
-
 
 
 
