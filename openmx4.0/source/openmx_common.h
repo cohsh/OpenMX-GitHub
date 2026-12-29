@@ -1004,7 +1004,7 @@ int ***GListTAtoms2;
 /*******************************************************
  int **GridListAtom; 
   neighboring grid points of an atom Mc_AN
-  size: GridListAtom[Matomnum+1][Max_GridN_Atom*ScaleSize+1]
+  Local row GridListAtom[Mc_AN] holds GridN_Atom[M2G[Mc_AN]] points.
   allocation: allocate in UCell_Box() of truncation.c
   free:       call as Free_Arrays(0) in openmx.c
 *******************************************************/
@@ -1013,7 +1013,7 @@ int **GridListAtom;
 /*******************************************************
  int **CellListAtom; 
   cell number of neighboring grid points of an atom Mc_AN
-  size: CellListAtom[Matomnum+1][Max_GridN_Atom*ScaleSize+1]
+  Local row CellListAtom[Mc_AN] holds GridN_Atom[M2G[Mc_AN]] points.
   allocation: allocate in UCell_Box() of truncation.c
   free:       call as Free_Arrays(0) in openmx.c
 *******************************************************/
@@ -1022,7 +1022,7 @@ int **CellListAtom;
 /*******************************************************
  int **MGridListAtom; 
   neighboring grid points (medium variable) of an atom Mc_AN
-  size: MGridListAtom[Matomnum+1][Max_GridN_Atom*ScaleSize+1]
+  Local row MGridListAtom[Mc_AN] holds GridN_Atom[M2G[Mc_AN]] points.
   allocation: allocate in UCell_Box() of truncation.c
   free:       call as Free_Arrays(0) in openmx.c
 *******************************************************/

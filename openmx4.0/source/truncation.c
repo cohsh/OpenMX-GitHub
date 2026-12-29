@@ -10,6 +10,7 @@
 
 ***********************************************************************/
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,12 +69,12 @@ double truncation(int MD_iter,int UCell_flag)
   int size_Krylov_U=0,size_EC_matrix=0;
   int size_H_Zeeman_NCO=0;
   int size_TRAN_DecMulP=0,size_DecEkin=0,size_SubSpace_EC=0;
-  int My_Max_GridN_Atom,My_Max_OneD_Grids,My_Max_NumOLG;
+  int My_Max_OneD_Grids;
   int numprocs,myid,ID;
   double r0,scale_rc0;
   int po,po0;
   double time0,time1,time2,time3,time4,time5,time6,time7;
-  double time8,time9,time10,time11,time12,time13,time14;
+  double time8,time9,time10,time11,time12;
   double time15,time16,time17,time18,time19,time20,time21;
   double stime,etime;
 
@@ -92,7 +93,7 @@ double truncation(int MD_iter,int UCell_flag)
 
   time0 = 0.0; time1 = 0.0; time2 = 0.0; time3 = 0.0; time4 = 0.0;
   time5 = 0.0; time6 = 0.0; time7 = 0.0; time8 = 0.0; time9 = 0.0;
-  time10= 0.0; time11= 0.0; time12= 0.0; time13= 0.0; time14= 0.0;
+  time10= 0.0; time11= 0.0; time12= 0.0;
   time15= 0.0; time16= 0.0; time17= 0.0; time18= 0.0; time19= 0.0;
 
   if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout){
@@ -440,12 +441,7 @@ double truncation(int MD_iter,int UCell_flag)
 
   if (MD_iter==1 && UCell_flag==1){
 
-    /*************************************
-      find 
-            Max_GridN_Atom
-            Max_OneD_Grids
-    *************************************/
-
+    /* Initialize the ESM spacing and the mesh for cell optimization. */
     Max_GridN_Atom = 0;
     Max_OneD_Grids = 0;
     if (2<=level_stdout) printf("\n***** UCell_Box(MD_iter,1,CpyCell) *****\n");
@@ -457,64 +453,9 @@ double truncation(int MD_iter,int UCell_flag)
       dtime(&etime); 
       time12 += etime - stime;
     }
+  }
 
-    if (measure_time) dtime(&stime); 
-
-    My_Max_GridN_Atom = Max_GridN_Atom;
-
-    MPI_Reduce(&My_Max_GridN_Atom, &Max_GridN_Atom, 1,
-                MPI_INT, MPI_MAX, Host_ID, mpi_comm_level1);
-    MPI_Bcast(&Max_GridN_Atom, 1, MPI_INT, Host_ID, mpi_comm_level1);
-
-    My_Max_OneD_Grids = Max_OneD_Grids;
-    MPI_Reduce(&My_Max_OneD_Grids, &Max_OneD_Grids, 1,
-                MPI_INT, MPI_MAX, Host_ID, mpi_comm_level1);
-    MPI_Bcast(&Max_OneD_Grids, 1, MPI_INT, Host_ID, mpi_comm_level1);
-    List_YOUSO[11] = (int)(Max_GridN_Atom*ScaleSize) + 1;
-    List_YOUSO[17] = (int)(Max_OneD_Grids*ScaleSize);
-
-    if (2<=level_stdout){
-      printf("Max_OneD_Grids=%2d\n",Max_OneD_Grids);
-    }
-
-    if (measure_time){
-      dtime(&etime); 
-      time13 += etime - stime;
-    }
-
-    /*************************************
-      find 
-            Max_NumOLG
-    *************************************/
-
-    Max_NumOLG = 0;
-    if (2<=level_stdout) printf("\n***** UCell_Box(MD_iter,2,CpyCell) *****\n");
-
-    if (measure_time) dtime(&stime); 
-    UCell_Box(MD_iter,2,CpyCell);
-
-    if (measure_time){
-      dtime(&etime); 
-      time14 += etime - stime;
-    }
-
-    My_Max_NumOLG = Max_NumOLG;
-    MPI_Reduce(&My_Max_NumOLG, &Max_NumOLG, 1,
-                MPI_INT, MPI_MAX, Host_ID, mpi_comm_level1);
-    MPI_Bcast(&Max_NumOLG, 1, MPI_INT, Host_ID, mpi_comm_level1);
-    List_YOUSO[12] = (int)(Max_NumOLG*ScaleSize) + 1;
-
-    if (2<=level_stdout){
-      printf("YOUSO11=%i YOUSO12=%i YOUSO17=%i\n",
-             List_YOUSO[11],List_YOUSO[12],List_YOUSO[17]);
-    }
-
-    /*************************************
-      setting of
-                 GListTAtoms1
-                 GListTAtoms2
-    *************************************/
-
+  if (UCell_flag==1){
     if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout)  printf("<UCell_Box> Info. of cutoff energy and num. of grids\n");
 
     if (measure_time) dtime(&stime); 
@@ -525,27 +466,18 @@ double truncation(int MD_iter,int UCell_flag)
       time15 += etime - stime;
     }
 
-    My_Max_GridN_Atom = Max_GridN_Atom;
-    MPI_Reduce(&My_Max_GridN_Atom, &Max_GridN_Atom, 1,
-                MPI_INT, MPI_MAX, Host_ID, mpi_comm_level1);
-    MPI_Bcast(&Max_GridN_Atom, 1, MPI_INT, Host_ID, mpi_comm_level1);
-
-    My_Max_OneD_Grids = Max_OneD_Grids;
-    MPI_Reduce(&My_Max_OneD_Grids, &Max_OneD_Grids, 1,
-                MPI_INT, MPI_MAX, Host_ID, mpi_comm_level1);
-    MPI_Bcast(&Max_OneD_Grids, 1, MPI_INT, Host_ID, mpi_comm_level1);
-    List_YOUSO[11] = (int)(Max_GridN_Atom*ScaleSize) + 1;
+    if (MD_iter==1){
+      My_Max_OneD_Grids = Max_OneD_Grids;
+      MPI_Allreduce(&My_Max_OneD_Grids, &Max_OneD_Grids, 1,
+                    MPI_INT, MPI_MAX, mpi_comm_level1);
+    }
     List_YOUSO[17] = (int)(Max_OneD_Grids*ScaleSize);
-  }
 
-  else if (UCell_flag==1) {
-
-    if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout) printf("<UCell_Box> Info. of cutoff energy and num. of grids\n");
-
-    UCell_Box(MD_iter,0,CpyCell);
-
-    List_YOUSO[11] = (int)(Max_GridN_Atom*ScaleSize) + 1;
-    List_YOUSO[17] = (int)(Max_OneD_Grids*ScaleSize);
+    if (MD_iter==1 && 2<=level_stdout){
+      printf("Max_OneD_Grids=%2d\n",Max_OneD_Grids);
+      printf("YOUSO11=%i YOUSO12=%i YOUSO17=%i\n",
+             List_YOUSO[11],List_YOUSO[12],List_YOUSO[17]);
+    }
   }
 
   /****************************************************
@@ -3425,8 +3357,8 @@ double truncation(int MD_iter,int UCell_flag)
             myid,time0,time1,time2,time3,time4,time5);
     printf("myid=%5d time6 =%6.3f time7 =%6.3f time8 =%6.3f time9 =%6.3f time10=%6.3f time11=%6.3f\n",
             myid,time6,time7,time8,time9,time10,time11);
-    printf("myid=%5d time12=%6.3f time13=%6.3f time14=%6.3f time15=%6.3f time16=%6.3f\n",
-            myid,time12,time13,time14,time15,time16);
+    printf("myid=%5d time12=%6.3f time15=%6.3f time16=%6.3f\n",
+            myid,time12,time15,time16);
   }
 
   /* for PrintMemory */
@@ -4210,36 +4142,76 @@ void Output_Connectivity(FILE *fp)
 
   
 
+/* Both lists are sorted by grid index. For coincident periodic images,
+   search the equal-index run for the translated cell, in neighbor order. */
+static int grid_matches(int atom, int h, int cells, int **points, int **images,
+                        int *left, int *right)
+{
+  const int center = M2G[atom], neighbor = natn[center][h];
+  const int other = F_G2M[neighbor], shift = ncn[center][h];
+  const int size = GridN_Atom[center];
+  int first = 0, count = 0;
+  for (int j=0; j<GridN_Atom[neighbor]; j++){
+    int grid = points[other][j];
+    while (first<size && points[atom][first]<grid) ++first;
+    if (first==size) break;
+    if (points[atom][first]!=grid) continue;
+
+    int cell = images[other][j];
+    int x = atv_ijk[shift][1] + atv_ijk[cell][1];
+    int y = atv_ijk[shift][2] + atv_ijk[cell][2];
+    int z = atv_ijk[shift][3] + atv_ijk[cell][3];
+    if (abs(x)>cells || abs(y)>cells || abs(z)>cells) continue;
+    int target = R_atv(cells,x,y,z);
+    for (int i=first; i<size && points[atom][i]==grid; i++){
+      if (images[atom][i]==target){
+        left[count] = i;
+        right[count++] = j;
+        break;
+      }
+    }
+  }
+  return count;
+}
+
+static int grid_bound(double xyz[4], int axis)
+{
+  double value = Dot_Product(xyz,rgtv[axis])*0.5/PI;
+  /* Find_ln takes the absolute value and the box loop increments the upper bound. */
+  if (!(INT_MIN<value && value<INT_MAX))
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  return (int)value;
+}
+
 void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 {
   static int firsttime=1;
-  int size_GListTAtoms1;
-  int po,N3[4],i,j,k;
-  int size_GridListAtom,size_MGridListAtom;
-  int NOC[4],nn1,nn2,nn3,l1,l2,l3,lmax;
-  int ct_AN,N,n1,n2,n3,Cwan,Rn,Rn1,Ng1,Ng2,Ng3;
+  size_t size_GListTAtoms1;
+  int N3[4],i,j,k;
+  size_t size_GridListAtom,size_MGridListAtom;
+  int NOC[4],l1,l2,l3;
+  int ct_AN,N,n1,n2,n3,Cwan,Rn,Ng1,Ng2,Ng3;
   int p,q,r,s,pmax,qmax,rmax,smax,popt,qopt,ropt,sopt;
-  int Nct,MinN,Scale,ScaleA,ScaleB,ScaleC,Nm[4];
-  int Mc_AN,Mc_AN0,Gc_AN,h_AN,h_AN0,Mh_AN,Gh_AN,Nh,Rh,Nog,GNh,GRh;
-  int ll1,ll2,ll3,Nnb,My_Max_NumOLG;
-  int lll1,lll2,lll3,GRh1,Nc,GNc,GRc,size_array;
-  int *TAtoms0,*TCells0,*TAtoms1,*TAtoms2;
+  int Nct;
+  int Mc_AN,Gc_AN,h_AN;
+  int My_Max_NumOLG;
+  int Nc,GNc,GRc;
   int **Tmp_GridListAtom,**Tmp_CellListAtom;
-  int nmin[4],nmax[4],Np;
+  int nmin[4],nmax[4];
+  size_t capacity = 0;
   double LgTN,LgN,Lg2,Lg3,Lg5,Lg7,DouN[4],A1,A2,A3;
-  double MinD,MinR,CutR2,r2,coef;
-  double sa,sa_cri,tmp[4],Cxyz[4];
+  double MinD,CutR2,r2,coef;
+  double tmp[4],Cxyz[4];
   double b[4],c[4],v[4],rcut;
   double xc,yc,zc,xm,ym,zm;
   double dx,dy,dz,sn1,sn2,sn3;
   double B2,C2,CellV;
-  double S_Lng,L_Lng,LngA,LngB,LngC,x,y,z;
-  double GVolume,buffer_scale,GridV;
+  double GridV;
   double stime,etime;
   double time0,time1,time2,time3,time4,time5,time6,time7;
-  double time8,time9,time10,time11,time12,time13,time14;
+  double time8,time9;
 
-  int *TempGrid,*TempCell;
+  int *TempGrid = NULL,*TempCell = NULL;
   int numprocs,myid,ID,IDS,IDR,tag=999;
   double Stime_atom, Etime_atom;
   char file_UCell[YOUSO10];
@@ -4247,9 +4219,6 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
   char buf[fp_bsize];          /* setvbuf */
   /* for OpenMP */
   int OMPID,Nthrds,Nprocs;
-
-  MPI_Status stat;
-  MPI_Request request;
 
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
@@ -4263,7 +4232,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
   if (measure_time) dtime(&stime); 
 
-  if (estimate_switch<=1){
+  {
   
     Cross_Product(tv[2],tv[3],tmp);
     CellV = Dot_Product(tv[1],tmp); 
@@ -4383,7 +4352,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
     Cross_Product(gtv[2],gtv[3],tmp);
 
     GridV = Dot_Product(gtv[1],tmp); 
-    GVolume = fabs( GridV );
+    GridVol = fabs( GridV );
 
     Cross_Product(gtv[2],gtv[3],tmp);
     rgtv[1][1] = 2.0*PI*tmp[1]/GridV;
@@ -4420,7 +4389,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
     /* print information to std output */
 
-    if (estimate_switch==0 || 2<=level_stdout){
+    if (estimate_switch==0){
       if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout) {
         printf("Required cutoff energy (Ryd) for 3D-grids = %7.4f\n",Grid_Ecut);
         printf("    Used cutoff energy (Ryd) for 3D-grids = %7.4f, %7.4f, %7.4f\n",
@@ -4434,9 +4403,8 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
         sprintf(file_UCell,"%s%s.UCell",filepath,filename);
         fp = fopen(file_UCell, "w");
-        setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-        if (fp!=NULL && estimate_switch==0){
+        if (fp!=NULL){
+          setvbuf(fp,buf,_IOFBF,fp_bsize);
           fprintf(fp,"\n\n***********************************************************\n");
           fprintf(fp,"***********************************************************\n\n");
           fprintf(fp,"  Required cutoff energy (Ryd) for 3D-grids = %7.4f\n",Grid_Ecut);
@@ -4459,7 +4427,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
     if (Max_OneD_Grids<Ngrid2) Max_OneD_Grids = Ngrid2;
     if (Max_OneD_Grids<Ngrid3) Max_OneD_Grids = Ngrid3;
 
-  } /* if (estimate_switch<=1) */
+  }
 
   if (measure_time){
     dtime(&etime); 
@@ -4525,20 +4493,6 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
      start calc.
     ************/
 
-    /* gtv */
-
-    gtv[1][1] = tv[1][1]/(double)Ngrid1;
-    gtv[1][2] = tv[1][2]/(double)Ngrid1;
-    gtv[1][3] = tv[1][3]/(double)Ngrid1;
-
-    gtv[2][1] = tv[2][1]/(double)Ngrid2;
-    gtv[2][2] = tv[2][2]/(double)Ngrid2;
-    gtv[2][3] = tv[2][3]/(double)Ngrid2;
-
-    gtv[3][1] = tv[3][1]/(double)Ngrid3;
-    gtv[3][2] = tv[3][2]/(double)Ngrid3;
-    gtv[3][3] = tv[3][3]/(double)Ngrid3;
-
     sn1 = 0.5*( (Ngrid1+1) % 2 ); 
     sn2 = 0.5*( (Ngrid2+1) % 2 ); 
     sn3 = 0.5*( (Ngrid3+1) % 2 ); 
@@ -4594,7 +4548,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
             xyz-coordinate to cell-coordinate
   ****************************************************/
 
-  if (estimate_switch<=1){
+  if (estimate_switch==0){
 
 #pragma omp parallel shared(level_stdout,rtv,Cell_Gxyz,Grid_Origin,Gxyz,M2G,Matomnum) private(Mc_AN,Gc_AN,OMPID,Nthrds,Nprocs)
     {
@@ -4629,7 +4583,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
     for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
       ID = G2ID[ct_AN];
-      MPI_Bcast(&Cell_Gxyz[ct_AN][0], 4, MPI_DOUBLE, ID, mpi_comm_level1);
+      MPI_Bcast(&Cell_Gxyz[ct_AN][1], 3, MPI_DOUBLE, ID, mpi_comm_level1);
     }
   }
 
@@ -4637,51 +4591,19 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
             Find grids overlaping to each atom
   ****************************************************/
 
-  /* gtv */
-
-  gtv[1][1] = tv[1][1]/(double)Ngrid1;
-  gtv[1][2] = tv[1][2]/(double)Ngrid1;
-  gtv[1][3] = tv[1][3]/(double)Ngrid1;
-
-  gtv[2][1] = tv[2][1]/(double)Ngrid2;
-  gtv[2][2] = tv[2][2]/(double)Ngrid2;
-  gtv[2][3] = tv[2][3]/(double)Ngrid2;
-
-  gtv[3][1] = tv[3][1]/(double)Ngrid3;
-  gtv[3][2] = tv[3][2]/(double)Ngrid3;
-  gtv[3][3] = tv[3][3]/(double)Ngrid3;
-
-  Cross_Product(gtv[2],gtv[3],tmp);
-  GridV = Dot_Product(gtv[1],tmp);
-  GridVol = fabs( GridV );
-
   length_gtv[1] = sqrt( Dot_Product(gtv[1], gtv[1]) );
   length_gtv[2] = sqrt( Dot_Product(gtv[2], gtv[2]) );
   length_gtv[3] = sqrt( Dot_Product(gtv[3], gtv[3]) );
 
-  /* rgtv */
-
-  Cross_Product(gtv[2],gtv[3],tmp);
-  rgtv[1][1] = 2.0*PI*tmp[1]/GridV;
-  rgtv[1][2] = 2.0*PI*tmp[2]/GridV;
-  rgtv[1][3] = 2.0*PI*tmp[3]/GridV;
-
-  Cross_Product(gtv[3],gtv[1],tmp);
-  rgtv[2][1] = 2.0*PI*tmp[1]/GridV;
-  rgtv[2][2] = 2.0*PI*tmp[2]/GridV;
-  rgtv[2][3] = 2.0*PI*tmp[3]/GridV;
-
-  Cross_Product(gtv[1],gtv[2],tmp);
-  rgtv[3][1] = 2.0*PI*tmp[1]/GridV;
-  rgtv[3][2] = 2.0*PI*tmp[2]/GridV;
-  rgtv[3][3] = 2.0*PI*tmp[3]/GridV;
+  /* Only the final mesh defines the atom lists and their MPI payloads. */
+  if (estimate_switch) return;
 
   if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout){    
     printf("Cell_Volume = %19.12f (Bohr^3)\n",Cell_Volume); 
     printf("GridVol     = %19.12f (Bohr^3)\n",GridVol); 
   }
 
-  if ( (estimate_switch==0 || 2<=level_stdout) && MYID_MPI_COMM_WORLD==Host_ID ){
+  if (MYID_MPI_COMM_WORLD==Host_ID){
 
     if (0<level_stdout){ 
 
@@ -4700,9 +4622,8 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
     sprintf(file_UCell,"%s%s.UCell",filepath,filename);
     fp = fopen(file_UCell, "a");
-    setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-    if (fp!=NULL && estimate_switch==0){
+    if (fp!=NULL){
+      setvbuf(fp,buf,_IOFBF,fp_bsize);
 
       fprintf(fp,"  Cell_Volume = %19.12f (Bohr^3)\n",Cell_Volume); 
       fprintf(fp,"  GridVol     = %19.12f (Bohr^3)\n",GridVol); 
@@ -4738,9 +4659,13 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
   Tmp_GridListAtom = (int**)malloc(sizeof(int*)*(Matomnum+MatomnumF+1));
   Tmp_CellListAtom = (int**)malloc(sizeof(int*)*(Matomnum+MatomnumF+1));
   MGridListAtom = (int**)malloc(sizeof(int*)*(Matomnum+1));
+  if (!Tmp_GridListAtom || !Tmp_CellListAtom || !MGridListAtom)
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
   Tmp_GridListAtom[0] = (int*)malloc(sizeof(int)*1);
   Tmp_CellListAtom[0] = (int*)malloc(sizeof(int)*1);
   MGridListAtom[0] = (int*)malloc(sizeof(int)*1);
+  if (!Tmp_GridListAtom[0] || !Tmp_CellListAtom[0] || !MGridListAtom[0])
+    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
   alloc_first[2] = 0;
 
   /****************************************************
@@ -4751,8 +4676,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
   if (measure_time) dtime(&stime); 
 
-  /* for allocation of arrays */
-
+  size_GridListAtom = 0;
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
 
     Gc_AN = M2G[Mc_AN];
@@ -4785,89 +4709,42 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
       Cxyz[3] = Gxyz[Gc_AN][3] + rcut*v[3] - Grid_Origin[3];
 
       /* find the maximum range of grids */
-      nmax[k] = Dot_Product(Cxyz,rgtv[k])*0.5/PI;
+      nmax[k] = grid_bound(Cxyz,k);
 
       Cxyz[1] = Gxyz[Gc_AN][1] - rcut*v[1] - Grid_Origin[1];
       Cxyz[2] = Gxyz[Gc_AN][2] - rcut*v[2] - Grid_Origin[2];
       Cxyz[3] = Gxyz[Gc_AN][3] - rcut*v[3] - Grid_Origin[3];
 
       /* find the mimum range of grids */
-      nmin[k] = Dot_Product(Cxyz,rgtv[k])*0.5/PI;
-
+      nmin[k] = grid_bound(Cxyz,k);
+  
       if (nmax[k]<nmin[k]){
         i = nmin[k];
         j = nmax[k];
         nmin[k] = j;
         nmax[k] = i;
       } 
-  
+
     } /* k */  
 
-    /* allocation of arrays */ 
-
-    Np = (nmax[1]-nmin[1]+1)*(nmax[2]-nmin[2]+1)*(nmax[3]-nmin[3]+1)*3/2;
-    
-    Tmp_GridListAtom[Mc_AN] = (int*)malloc(sizeof(int)*Np);
-    Tmp_CellListAtom[Mc_AN] = (int*)malloc(sizeof(int)*Np);
-    MGridListAtom[Mc_AN] = (int*)malloc(sizeof(int)*Np);
-
-  } /* Mc_AN */
-
-  /* store Tmp_GridListAtom and Tmp_CellListAtom */
-
-  size_array = (int)(Max_GridN_Atom*ScaleSize);
-  TempGrid = (int*)malloc(sizeof(int)*size_array); 
-  TempCell = (int*)malloc(sizeof(int)*size_array); 
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    Gc_AN = M2G[Mc_AN];
-    Cwan = WhatSpecies[Gc_AN];
-    rcut = Spe_Atom_Cut1[Cwan] + 0.5;
-
+    /* The inclusive box bounds the one-based arrays used by qsort_int. */
+    size_t points = 1;
     for (k=1; k<=3; k++){
-
-      if      (k==1){ i = 2; j = 3; }
-      else if (k==2){ i = 3; j = 1; }
-      else if (k==3){ i = 1; j = 2; }
-
-      b[1] = tv[i][1];
-      b[2] = tv[i][2];
-      b[3] = tv[i][3];
-
-      c[1] = tv[j][1];
-      c[2] = tv[j][2];
-      c[3] = tv[j][3];
-
-      Cross_Product(b,c,v);
-      coef = 1.0/sqrt(fabs( Dot_Product(v,v) ));
-
-      v[1] = coef*v[1];
-      v[2] = coef*v[2];
-      v[3] = coef*v[3];
-
-      Cxyz[1] = Gxyz[Gc_AN][1] + rcut*v[1] - Grid_Origin[1];
-      Cxyz[2] = Gxyz[Gc_AN][2] + rcut*v[2] - Grid_Origin[2];
-      Cxyz[3] = Gxyz[Gc_AN][3] + rcut*v[3] - Grid_Origin[3];
-
-      /* find the maximum range of grids */
-      nmax[k] = Dot_Product(Cxyz,rgtv[k])*0.5/PI;
-
-      Cxyz[1] = Gxyz[Gc_AN][1] - rcut*v[1] - Grid_Origin[1];
-      Cxyz[2] = Gxyz[Gc_AN][2] - rcut*v[2] - Grid_Origin[2];
-      Cxyz[3] = Gxyz[Gc_AN][3] - rcut*v[3] - Grid_Origin[3];
-
-      /* find the mimum range of grids */
-      nmin[k] = Dot_Product(Cxyz,rgtv[k])*0.5/PI;
-  
-      if (nmax[k]<nmin[k]){
-        i = nmin[k];
-        j = nmax[k];
-        nmin[k] = j;
-        nmax[k] = i;
-      } 
-
-    } /* k */  
+      size_t extent = (size_t)((long long)nmax[k] - nmin[k] + 1);
+      if (extent>INT_MAX/points){
+        fprintf(stderr,"Atom grid exceeds the supported index range.\n");
+        MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+      }
+      points *= extent;
+    }
+    if (capacity<points){
+      capacity = points;
+      free(TempGrid);
+      free(TempCell);
+      TempGrid = malloc(sizeof(*TempGrid)*(capacity+1));
+      TempCell = malloc(sizeof(*TempCell)*(capacity+1));
+      if (!TempGrid || !TempCell) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    }
 
     CutR2 = Spe_Atom_Cut1[Cwan]*Spe_Atom_Cut1[Cwan];
 
@@ -4889,48 +4766,31 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
 	  r2 = dx*dx + dy*dy + dz*dz;
 	  if (r2<=CutR2){
-	    if (estimate_switch!=1){
-	      TempGrid[Nct+1] = N;
-	      TempCell[Nct+1] = Rn;
-	    }             
 	    Nct++;
+	    TempGrid[Nct] = N;
+	    TempCell[Nct] = Rn;
 	  }
 	}
       }
     }
 
-    Np = (nmax[1]-nmin[1]+1)*(nmax[2]-nmin[2]+1)*(nmax[3]-nmin[3]+1)*3/2;
-    if (Np<Nct){
-      printf("Invalid access in truncation.c\n"); 
-      MPI_Finalize();
-      exit(0); 
-    }
-
     GridN_Atom[Gc_AN] = Nct;
+    size_GridListAtom += Nct;
+    Tmp_GridListAtom[Mc_AN] = malloc(sizeof(int)*Nct);
+    Tmp_CellListAtom[Mc_AN] = malloc(sizeof(int)*Nct);
+    MGridListAtom[Mc_AN] = malloc(sizeof(int)*Nct);
+    if (Nct && (!Tmp_GridListAtom[Mc_AN] || !Tmp_CellListAtom[Mc_AN] || !MGridListAtom[Mc_AN]))
+      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
 
-    if (estimate_switch!=1){
-
-      /* sorting */
-      qsort_int((long)Nct,TempGrid,TempCell);
-
-      for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-	Tmp_GridListAtom[Mc_AN][Nc] = TempGrid[Nc+1];
-	Tmp_CellListAtom[Mc_AN][Nc] = TempCell[Nc+1];
-      }
+    if (Nct>1) qsort_int((long)Nct,TempGrid,TempCell);
+    for (Nc=0; Nc<Nct; Nc++){
+      Tmp_GridListAtom[Mc_AN][Nc] = TempGrid[Nc+1];
+      Tmp_CellListAtom[Mc_AN][Nc] = TempCell[Nc+1];
     }
   }
 
   free(TempCell);
   free(TempGrid);
-
-  /* calculate size_GridListAtom */
-
-  size_GridListAtom = 0;
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    size_GridListAtom += GridN_Atom[Gc_AN];
-    if (Max_GridN_Atom<GridN_Atom[Gc_AN]) Max_GridN_Atom = GridN_Atom[Gc_AN];
-  }
 
   if (measure_time){
     dtime(&etime); 
@@ -4948,9 +4808,17 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
   for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
     ID = G2ID[ct_AN];
     MPI_Bcast(&GridN_Atom[ct_AN], 1, MPI_INT, ID, mpi_comm_level1);
+    if (Max_GridN_Atom<GridN_Atom[ct_AN]) Max_GridN_Atom = GridN_Atom[ct_AN];
   }
 
-  if (MYID_MPI_COMM_WORLD==Host_ID && estimate_switch==0 && 0<level_stdout){
+  /* Each neighbor point contributes at most one match, even if several
+     periodic images have the same grid index. Include remote atoms. */
+  double scaled = Max_GridN_Atom*ScaleSize;
+  if (!(scaled>=Max_GridN_Atom && scaled<INT_MAX)) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  List_YOUSO[11] = (int)scaled + 1;
+  List_YOUSO[12] = List_YOUSO[11];
+
+  if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout){
     for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
       if (ct_AN<=20 && level_stdout<=1){
          printf("Num. of grids overlapping with atom %4d = %4d\n",
@@ -4977,6 +4845,8 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
     Gc_AN = F_M2G[Mc_AN];
     Tmp_GridListAtom[Mc_AN] = (int*)malloc(sizeof(int)*GridN_Atom[Gc_AN]);
     Tmp_CellListAtom[Mc_AN] = (int*)malloc(sizeof(int)*GridN_Atom[Gc_AN]);
+    if (GridN_Atom[Gc_AN] && (!Tmp_GridListAtom[Mc_AN] || !Tmp_CellListAtom[Mc_AN]))
+      MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
     size_MGridListAtom += GridN_Atom[Gc_AN];
   }
 
@@ -5003,72 +4873,36 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
   /* MPI_Barrier */
   MPI_Barrier(mpi_comm_level1);
 
-  /* Tmp_GridListAtom */
+  if (numprocs>1){
+    int **lists[] = {Tmp_GridListAtom, Tmp_CellListAtom};
+    int max_send = 0;
+    for (ID=0; ID<numprocs; ID++){
+      if (max_send<F_Snd_Num[ID]) max_send = F_Snd_Num[ID];
+    }
+    MPI_Request *requests = malloc(sizeof(*requests)*max_send);
+    if (max_send && !requests) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
 
-  for (ID=0; ID<numprocs; ID++){
+    for (k=0; k<2; k++){
+      for (ID=1; ID<numprocs; ID++){
+        IDS = (myid + ID) % numprocs;
+        IDR = (myid - ID + numprocs) % numprocs;
 
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-      tag = 999;
-      /* Sending of data to IDS */
-      if (F_Snd_Num[IDS]!=0){
         for (i=0; i<F_Snd_Num[IDS]; i++){
           Mc_AN = Snd_MAN[IDS][i];
           Gc_AN = Snd_GAN[IDS][i];
-          MPI_Isend(&Tmp_GridListAtom[Mc_AN][0], GridN_Atom[Gc_AN], MPI_INT,
-                    IDS, tag, mpi_comm_level1, &request);
-	}
-      }
-
-      /* Receiving of data from IDR */
-      if (F_Rcv_Num[IDR]!=0){
-        tag = 999;
+          MPI_Isend(lists[k][Mc_AN], GridN_Atom[Gc_AN], MPI_INT,
+                    IDS, tag, mpi_comm_level1, &requests[i]);
+        }
         for (i=0; i<F_Rcv_Num[IDR]; i++){
           Mc_AN = F_TopMAN[IDR] + i;
           Gc_AN = F_M2G[Mc_AN];
-          MPI_Recv(&Tmp_GridListAtom[Mc_AN][0], GridN_Atom[Gc_AN], MPI_INT,
-                   IDR, tag, mpi_comm_level1, &stat);
-	}          
+          MPI_Recv(lists[k][Mc_AN], GridN_Atom[Gc_AN], MPI_INT,
+                   IDR, tag, mpi_comm_level1, MPI_STATUS_IGNORE);
+        }
+        if (F_Snd_Num[IDS]) MPI_Waitall(F_Snd_Num[IDS], requests, MPI_STATUSES_IGNORE);
       }
-
-      if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-    }     
-  }
-
-  /* Tmp_CellListAtom */
-
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-      tag = 999;
-      /* Sending of data to IDS */
-      if (F_Snd_Num[IDS]!=0){
-        for (i=0; i<F_Snd_Num[IDS]; i++){
-          Mc_AN = Snd_MAN[IDS][i];
-          Gc_AN = Snd_GAN[IDS][i];
-          MPI_Isend(&Tmp_CellListAtom[Mc_AN][0], GridN_Atom[Gc_AN], MPI_INT,
-                    IDS, tag, mpi_comm_level1, &request);
-	}
-      }
-
-      /* Receiving of data from IDR */
-      if (F_Rcv_Num[IDR]!=0){
-        tag = 999;
-        for (i=0; i<F_Rcv_Num[IDR]; i++){
-          Mc_AN = F_TopMAN[IDR] + i;
-          Gc_AN = F_M2G[Mc_AN];
-          MPI_Recv(&Tmp_CellListAtom[Mc_AN][0], GridN_Atom[Gc_AN], MPI_INT,
-                   IDR, tag, mpi_comm_level1, &stat);
-	}          
-      }
-
-      if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-    }     
+    }
+    free(requests);
   }
 
   /* MPI_Barrier */
@@ -5081,19 +4915,18 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
   if (measure_time) dtime(&stime); 
 
-  if (estimate_switch!=1){
+  {
 
     /****************************************************
             Find overlap grids between two orbitals
     ****************************************************/
     
-    if (estimate_switch==0){
-      size_GListTAtoms1 = 0;
+    size_GListTAtoms1 = 0;
 
-      GListTAtoms1 = (int***)malloc(sizeof(int**)*(Matomnum+1));
-      GListTAtoms2 = (int***)malloc(sizeof(int**)*(Matomnum+1));
-      alloc_first[0] = 0;
-    }
+    GListTAtoms1 = (int***)malloc(sizeof(int**)*(Matomnum+1));
+    GListTAtoms2 = (int***)malloc(sizeof(int**)*(Matomnum+1));
+    if (!GListTAtoms1 || !GListTAtoms2) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    alloc_first[0] = 0;
 
     for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
 
@@ -5106,200 +4939,51 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
 	FNAN[0] = 0; 
 
-        if (estimate_switch==0){
+        GListTAtoms1[0] = (int**)malloc(sizeof(int*)*1);
+        GListTAtoms2[0] = (int**)malloc(sizeof(int*)*1);
 
-          GListTAtoms1[0] = (int**)malloc(sizeof(int*)*1);
-          GListTAtoms2[0] = (int**)malloc(sizeof(int*)*1);
-
-          GListTAtoms1[0][0] = (int*)malloc(sizeof(int)*1);
-          GListTAtoms2[0][0] = (int*)malloc(sizeof(int)*1);
-        }
+        if (!GListTAtoms1[0] || !GListTAtoms2[0]) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+        GListTAtoms1[0][0] = (int*)malloc(sizeof(int)*1);
+        GListTAtoms2[0][0] = (int*)malloc(sizeof(int)*1);
       }
 
       else{
 
-        if (estimate_switch==0){
+        GListTAtoms1[Mc_AN] = (int**)malloc(sizeof(int*)*(FNAN[Gc_AN]+1));
+        GListTAtoms2[Mc_AN] = (int**)malloc(sizeof(int*)*(FNAN[Gc_AN]+1));
 
-          GListTAtoms1[Mc_AN] = (int**)malloc(sizeof(int*)*(FNAN[Gc_AN]+1));
-          GListTAtoms2[Mc_AN] = (int**)malloc(sizeof(int*)*(FNAN[Gc_AN]+1));
+        if (!GListTAtoms1[Mc_AN] || !GListTAtoms2[Mc_AN])
+          MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+
+        int failed = 0;
+#pragma omp parallel reduction(+:size_GListTAtoms1) reduction(|:failed)
+        {
+          int *left = malloc(sizeof(int)*Max_GridN_Atom);
+          int *right = malloc(sizeof(int)*Max_GridN_Atom);
+          if (Max_GridN_Atom && (!left || !right)) failed = 1;
+
+#pragma omp for schedule(dynamic)
+          for (int h=0; h<=FNAN[Gc_AN]; h++){
+            if (failed) continue;
+            int n = grid_matches(Mc_AN,h,CpyCell,Tmp_GridListAtom,Tmp_CellListAtom,left,right);
+            NumOLG[Mc_AN][h] = n;
+            size_GListTAtoms1 += n;
+            size_t bytes = sizeof(int)*n;
+            int *a = GListTAtoms1[Mc_AN][h] = malloc(bytes);
+            int *b = GListTAtoms2[Mc_AN][h] = malloc(bytes);
+            if (n && (!a || !b)) failed = 1;
+            else if (n){
+              memcpy(a,left,bytes);
+              memcpy(b,right,bytes);
+            }
+            if (2<=level_stdout)
+              printf("Num. of grids overlapping between atoms %2d (G) and %2d (L) = %2d\n",
+                     Gc_AN,h,n);
+          }
+          free(right);
+          free(left);
         }
-
-        h_AN0 = 0;
-
-#pragma omp parallel shared(List_YOUSO,GListTAtoms1,GListTAtoms2,ScaleSize,Max_NumOLG,size_GListTAtoms1,level_stdout,NumOLG,estimate_switch,CpyCell,Mc_AN,Tmp_CellListAtom,Tmp_GridListAtom,GridN_Atom,atv_ijk,ncn,F_G2M,natn,h_AN0,FNAN,Gc_AN) private(OMPID,Nthrds,Nprocs,h_AN,Gh_AN,Mh_AN,Rh,l1,l2,l3,Nog,Nc,Nh,GNh,GRh,ll1,ll2,ll3,lll1,lll2,lll3,GRh1,po,GNc,GRc,TAtoms0,TCells0,TAtoms1,TAtoms2,size_array,i)
-	{        
-
-	  /*******************************************************
-            allocation of temporal arrays
-	  *******************************************************/
-
-	  size_array = (int)((Max_NumOLG+2)*ScaleSize);
-	  TAtoms0 = (int*)malloc(sizeof(int)*size_array);
-	  TCells0 = (int*)malloc(sizeof(int)*size_array);
-	  TAtoms1 = (int*)malloc(sizeof(int)*size_array);
-	  TAtoms2 = (int*)malloc(sizeof(int)*size_array);
-
-	  /* get info. on OpenMP */ 
-  
-	  OMPID = omp_get_thread_num();
-	  Nthrds = omp_get_num_threads();
-	  Nprocs = omp_get_num_procs();
-
-          do {  
-
-#pragma omp barrier
-            h_AN = h_AN0 + OMPID;
-
-            if (h_AN<=FNAN[Gc_AN]){
-
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Mh_AN = F_G2M[Gh_AN];
-	      Rh = ncn[Gc_AN][h_AN];
-
-	      l1 = atv_ijk[Rh][1];
-	      l2 = atv_ijk[Rh][2];
-	      l3 = atv_ijk[Rh][3];
-  
-	      Nog = -1;
-	      Nc = 0;
-
-	      for (Nh=0; Nh<GridN_Atom[Gh_AN]; Nh++){
-
-		GNh = Tmp_GridListAtom[Mh_AN][Nh];
-		GRh = Tmp_CellListAtom[Mh_AN][Nh];
-
-		ll1 = atv_ijk[GRh][1];
-		ll2 = atv_ijk[GRh][2];
-		ll3 = atv_ijk[GRh][3];
-
-		lll1 = l1 + ll1;
-		lll2 = l2 + ll2;
-		lll3 = l3 + ll3;
-
-		if (Tmp_GridListAtom[Mc_AN][0]<=GNh) {
-
-		  /* find the initial Nc */
-
-		  if (GNh==0) {
-		    Nc = 0;
-		  }
-		  else {
-		    while ( GNh<=Tmp_GridListAtom[Mc_AN][Nc] && Nc!=0 ){
-		      Nc = Nc - 10;
-		      if (Nc<0) Nc = 0;
-		    }
-		  }
-
-		  /*  find whether there is the overlapping or not. */
-
-		  if (abs(lll1)<=CpyCell && abs(lll2)<=CpyCell && abs(lll3)<=CpyCell){
-
-		    GRh1 = R_atv(CpyCell,lll1,lll2,lll3);
-
-		    po = 0;
-
-		    while (po==0 && Nc<GridN_Atom[Gc_AN]) {
-
-		      GNc = Tmp_GridListAtom[Mc_AN][Nc];
-		      GRc = Tmp_CellListAtom[Mc_AN][Nc];
-
-		      if (GNc==GNh && GRc==GRh1){
-
-			Nog++;
-
-			if (estimate_switch==0){
-			  TAtoms0[Nog] = GNc;
-			  TCells0[Nog] = GRc;
-			  TAtoms1[Nog] = Nc;
-			  TAtoms2[Nog] = Nh;
-			}
-
-			po = 1;
-		      }
-
-		      else if (GNh<GNc){
-			po = 1; 
-		      } 
-
-		      Nc++;
-
-		    } /* while (...) */
-
-		    /* for Nc==GridN_Atom[Gc_AN] */
-
-		    Nc--;
-		    if (Nc<0) Nc = 0;
-
-		  } /* if (abs.... ) */
-		} /* if (Tmp_GridListAtom[Mc_AN][0]<=GNh) */
-	      } /* Nh */
-
-	      NumOLG[Mc_AN][h_AN] = Nog + 1;
-
-	      if (List_YOUSO[12]<(Nog+1) && estimate_switch==0){
-		printf("YOUSO12<(Nog+1)\n");
-                MPI_Finalize();
-		exit(1);
-	      }
-
-	      if (2<=level_stdout){
-		printf("Num. of grids overlapping between atoms %2d (G) and %2d (L) = %2d\n",
-		       Gc_AN,h_AN,Nog+1);
-	      }
-	    
-	    } /* if (h_AN<=FNAN[Gc_AN]) */
-
-#pragma omp barrier
-#pragma omp flush(NumOLG)
-
-	    if (estimate_switch==0){
-
-              /* allocation of arrays */
-
-              if (OMPID==0){
-
-		for (i=h_AN0; i<(h_AN0+Nthrds); i++){
-
-                  if (i<=FNAN[Gc_AN]){
-
-		    size_GListTAtoms1 += NumOLG[Mc_AN][i];
-
-		    GListTAtoms1[Mc_AN][i] = (int*)malloc(sizeof(int)*NumOLG[Mc_AN][i]);
-		    GListTAtoms2[Mc_AN][i] = (int*)malloc(sizeof(int)*NumOLG[Mc_AN][i]);
-
-		  }
-		}
-	      }
-
-#pragma omp barrier
-#pragma omp flush(GListTAtoms1,GListTAtoms2)
-
-              if (h_AN<=FNAN[Gc_AN]){
-
-		for (Nog=0; Nog<NumOLG[Mc_AN][h_AN]; Nog++){
-
-		  GListTAtoms1[Mc_AN][h_AN][Nog] = TAtoms1[Nog];
-		  GListTAtoms2[Mc_AN][h_AN][Nog] = TAtoms2[Nog];
-		}
-	      }
-	    }
-
-            /* increament of h_AN0 */
-
-            if (OMPID==0) h_AN0 += Nthrds;
-#pragma omp barrier
-#pragma omp flush(h_AN0)
-
-	  } while (h_AN0<=FNAN[Gc_AN]);
-
-          /* freeing of arrays */
-
-	  free(TAtoms2);
-	  free(TAtoms1);
-	  free(TCells0);
-	  free(TAtoms0);
-
-	} /* #pragma omp parallel */
+        if (failed) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
 
 	dtime(&Etime_atom);
 	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
@@ -5307,12 +4991,9 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
     } /* Mc_AN */ 
 
-    if (estimate_switch==0){
-
-      if (firsttime){
+    if (firsttime){
       PrintMemory("truncation: GListTAtoms1", sizeof(int)*size_GListTAtoms1, NULL);
       PrintMemory("truncation: GListTAtoms2", sizeof(int)*size_GListTAtoms1, NULL);
-      }
     }
 
     /* find Max_NumOLG */
@@ -5327,7 +5008,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
     MPI_Allreduce(&My_Max_NumOLG, &Max_NumOLG, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
 
-  } /* if (estimate_switch!=1) */
+  }
 
   /* MPI_Barrier */
   MPI_Barrier(mpi_comm_level1);
@@ -5344,29 +5025,10 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
 
   if (measure_time) dtime(&stime); 
 
-  size_GridListAtom = 0;
-
-  GridListAtom = (int**)malloc(sizeof(int*)*(Matomnum+1));
-  GridListAtom[0] = (int*)malloc(sizeof(int)*1);
+  /* Keep the local rows. Only the remote rows are temporary. */
+  GridListAtom = Tmp_GridListAtom;
+  CellListAtom = Tmp_CellListAtom;
   size_GridListAtom++;
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    GridListAtom[Mc_AN] = (int*)malloc(sizeof(int)*GridN_Atom[Gc_AN]);
-    size_GridListAtom += GridN_Atom[Gc_AN];
-    for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-      GridListAtom[Mc_AN][Nc] = Tmp_GridListAtom[Mc_AN][Nc];
-    }
-  }
-
-  CellListAtom = (int**)malloc(sizeof(int*)*(Matomnum+1));
-  CellListAtom[0] = (int*)malloc(sizeof(int)*1);
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = F_M2G[Mc_AN];
-    CellListAtom[Mc_AN] = (int*)malloc(sizeof(int)*GridN_Atom[Gc_AN]);
-    for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-      CellListAtom[Mc_AN][Nc] = Tmp_CellListAtom[Mc_AN][Nc];
-    }
-  }
 
   /* PrintMemory */
   if (firsttime){
@@ -5380,7 +5042,7 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
    for grid data
   ****************************************************/
 
-  if (estimate_switch==0){
+  {
 
     Construct_MPI_Data_Structure_Grid();
 
@@ -5442,29 +5104,11 @@ void UCell_Box(int MD_iter, int estimate_switch, int CpyCell)
   /* MPI_Barrier */
   MPI_Barrier(mpi_comm_level1);
 
-  for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
+  for (Mc_AN=Matomnum+1; Mc_AN<=Matomnum+MatomnumF; Mc_AN++){
     free(Tmp_CellListAtom[Mc_AN]);
     free(Tmp_GridListAtom[Mc_AN]);
-  }
-  free(Tmp_CellListAtom);
-  free(Tmp_GridListAtom);
-
-  if (alloc_first[2]==0 && estimate_switch!=0){
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(MGridListAtom[Mc_AN]);
-    }
-    free(MGridListAtom);
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(GridListAtom[Mc_AN]);
-    }
-    free(GridListAtom);
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(CellListAtom[Mc_AN]);
-    }
-    free(CellListAtom);
+    Tmp_CellListAtom[Mc_AN] = NULL;
+    Tmp_GridListAtom[Mc_AN] = NULL;
   }
 
   if (measure_time){
