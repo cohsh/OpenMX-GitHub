@@ -4,7 +4,36 @@ CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.
 
 ## Direct comparisons with upstream 4.0.1
 
-No direct standard measurement is available for the current CPU sources.
+### Intel(R) Xeon(R) Gold 6338 CPU @ 2.00GHz
+
+2 sockets, 64 physical cores, 125.5 GiB · C and Fortran Intel LLVM 2023.1.0 · Intel MPI 2021.9.0 · OpenMP libiomp5 2023.1.0 · ScaLAPACK MKL 2023.1.0 · MKL 2023.1.0 · ELPA 2018.05.001 · [Environment](benchmarks/environments/b0293cf2bdee5f70811badda92accba92a4194e7bf39519b216d4d64bbf067da.json)
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-standard-c490b1432158.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 4.734 | 3.283 | 1.442× | 489.81 | 201.37 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 1.7e-11 | 2e-12 | Pass |
+| Cdia | 25.492 | 6.376 | 3.998× | 622.82 | 229.70 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 22.936 | 6.964 | 3.294× | 942.61 | 314.74 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 8.98e-12 | 4e-12 | Pass |
+| BCC Fe | 23.785 | 7.905 | 3.009× | 894.59 | 389.98 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3.99e-12 | 1e-12 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/13, 13/13, 16/14 | -58.89% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -63.12% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.61% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -56.41% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.081 → 0.061 | 1.050 → 0.797 | 0.031 → 0.016 | 0.297 → 0.354 | 0.000 → 0.000 | 0.190 → 0.213 | 0.019 → 0.019 | — → — |
+| Cdia | 1 × 4 | 2.114 → 0.437 | 23.255 → 4.803 | 0.094 → 0.035 | 0.210 → 0.099 | 0.015 → 0.016 | 0.001 → 0.001 | 9.289 → 1.590 | — → 0.432 |
+| GaAs · SOC | 1 × 4 | 1.298 → 0.343 | 19.464 → 5.149 | 4.036 → 0.790 | 1.975 → 0.754 | 0.026 → 0.024 | 0.006 → 0.005 | 7.138 → 2.222 | — → — |
+| BCC Fe | 1 × 4 | 1.109 → 0.312 | 21.068 → 5.932 | 7.393 → 1.088 | 5.603 → 2.276 | 0.033 → 0.031 | 0.011 → 0.011 | 2.301 → 0.550 | — → — |
 
 ## Reproduction and scope
 
