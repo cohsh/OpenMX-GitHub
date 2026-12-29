@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+import openmx_archive as archive
 import openmx_catalog as catalog
 import openmx_report
 import openmx_suite as suite
@@ -78,6 +79,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_resume_verifies_completed_attempts(self):
         self.interrupt()
+        report, _, plan = suite.load(self.trial.destination)
+        row, = archive.record_from_report(report, plan)["cases"]
+        self.assertEqual((row["status"], row["reason"]), ("invalid", "incomplete"))
+        self.assertEqual(row["baseline"]["wall_seconds"], [])
         self.assertFalse(self.workflow("study", "--resume")["invalid"])
         self.assertEqual(len(self.trial.order), 6)
         self.assertTrue(list((self.trial.destination/"test-1x1").glob(".interrupted-*")))

@@ -6,7 +6,7 @@ import sys
 
 import openmx_catalog as catalog
 import openmx_performance as performance
-from openmx_benchmark import SIDES, cost_checks
+from openmx_benchmark import MISSING_MEASUREMENT, SIDES, cost_checks
 from openmx_cli import json_main, require
 from openmx_schema import CLOCKS, OBSERVABLES, STAGES, UNKNOWN, archive_version, check_record
 
@@ -158,7 +158,7 @@ def observation(name, case, layout, identity, result):
         elif result.get("failed_checks") or result["status"] == "failed":
             reason = "accuracy"
         else:
-            reason = "mismatch" if why else "incomplete"
+            reason = "incomplete" if why in ("", MISSING_MEASUREMENT) else "mismatch"
     status = "invalid" if not perf else "regression" if regressions else "passed"
     delta = (perf["max_abs_delta"] if perf else
              result.get("failed_checks", {}).get("absolute_differences", {}))

@@ -14,6 +14,7 @@ from openmx_input import OpenMXInput, database_names, database_root
 
 
 SIDES = ("baseline", "candidate")
+MISSING_MEASUREMENT = "missing measurement"
 
 
 def schedule(plan):
@@ -147,7 +148,7 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
                 require(record["mpi_ranks"] == ranks and record["omp_threads"] == plan["threads"],
                         "unexpected layout")
                 require(record["cell_bohr"] and record["wall_seconds"] and record["peak_rss_kib"],
-                        "missing measurement")
+                        MISSING_MEASUREMENT)
                 require(not plan["profile"] or record.get("profile"), "missing profile")
                 if "environment_id" in record or environment_id:
                     environment_id = environment_id or record["environment_id"]

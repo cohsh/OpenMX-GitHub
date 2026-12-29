@@ -304,7 +304,7 @@ def load(directory, reuse_upstream=None):
         if context["hardware"]["gpu_count"]:
             device["gpu"] = dict(GPU_PATHS, dgemm={side: [] for side in benchmark.SIDES})
         if key not in lock["manifests"]:
-            cases[key] = dict(status="incomplete", reason="missing measurement", performance=None, **device)
+            cases[key] = dict(status="incomplete", reason=benchmark.MISSING_MEASUREMENT, performance=None, **device)
             continue
         require(file_digest(folder/"manifest.json") == lock["manifests"][key], "changed case manifest")
         config = settings(plan, case, layout, builds, identity, lock["profile"])
