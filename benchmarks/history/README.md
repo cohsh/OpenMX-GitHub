@@ -6,8 +6,11 @@ The [early comparison with 4.0.1](../../docs/cpu-comparison.md) and [band measur
 
 - [2026-12-29 · standard · v1 · ordinary timing · a4a8d49 → eef9e8d](2026-12-29-standard-c490b1432158.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Ca · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-fa6d9de90c25.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · ScN · a4a8d49 → eef9e8d](2026-12-29-materials-bbae49ac9586.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · Cu · fcc · a4a8d49 → eef9e8d](2026-12-29-materials-8c196dfe5700.json)
 - [2026-12-29 · materials · v3 · ordinary timing · subset · NaCl · a4a8d49 → eef9e8d](2026-12-29-materials-580a6cf631db.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · VN · a4a8d49 → eef9e8d](2026-12-29-materials-2b61ec677498.json)
+- [2026-12-29 · materials · v3 · ordinary timing · subset · TiN · a4a8d49 → eef9e8d](2026-12-29-materials-271f035454af.json)
 - [2026-12-29 · large · v1 · ordinary timing · GPU · subset · a4a8d49 → eef9e8d](2026-12-29-large-fe78cedaec92.json)
 - [2026-12-29 · large · v1 · ordinary timing · subset · a4a8d49 → eef9e8d](2026-12-29-large-27f42f2dac3c.json)
 - [2026-12-29 · large · v1 · ordinary timing · subset · a4a8d49 → eef9e8d](2026-12-29-large-154e0d445d31.json)
