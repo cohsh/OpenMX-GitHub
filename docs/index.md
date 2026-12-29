@@ -286,6 +286,9 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="290.04" y1="123.85" x2="366.00" y2="32.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="290.04" cy="123.85" r="3.5" />
+<text x="373.00" y="37.00" text-anchor="start">Mn · fcc, spin off · N=1 · 1 × 4 · 2.784×</text>
 <line x1="258.77" y1="158.36" x2="366.00" y2="64.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="258.77" cy="158.36" r="3.5" />
 <text x="373.00" y="69.00" text-anchor="start">ScN · N=2 · 1 × 4 · 2.909×</text>
@@ -298,12 +301,15 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <line x1="211.23" y1="209.92" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="211.23" cy="209.92" r="3.5" />
 <text x="373.00" y="165.00" text-anchor="start">TiN · N=2 · 1 × 4 · 3.070×</text>
-<line x1="190.87" y1="230.03" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="184.73" y1="217.78" x2="366.00" y2="192.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="184.73" cy="217.78" r="3.5" />
+<text x="373.00" y="197.00" text-anchor="start">MoS₂ · N=3 · 1 × 4 · 2.388×</text>
+<line x1="190.87" y1="230.03" x2="366.00" y2="224.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="190.87" cy="230.03" r="3.5" />
-<text x="373.00" y="197.00" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
-<line x1="156.03" y1="259.94" x2="366.00" y2="224.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="229.00" text-anchor="start">VN · N=2 · 1 × 4 · 3.060×</text>
+<line x1="156.03" y1="259.94" x2="366.00" y2="256.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="156.03" cy="259.94" r="3.5" />
-<text x="373.00" y="229.00" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
+<text x="373.00" y="261.00" text-anchor="start">NaCl · N=2 · 1 × 4 · 2.863×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -313,7 +319,7 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 
 </div>
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [scn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-580a6cf631db.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [mn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2aa48f99a895.json) · [scn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-bbae49ac9586.json) · [tin](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-271f035454af.json) · [vn](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-2b61ec677498.json) · [nacl](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-580a6cf631db.json) · [mos2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-61e3900e9e06.json) · [graphene](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-3a188bb6338e.json)
 
 <div tabindex="0" markdown="1">
 
@@ -321,10 +327,13 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Ca · fcc | 23.247 | 8.042 | 2.891× | 1151.99 | 693.02 | 1 | 23 | 1 | 4 | 6×6×6 | 36×36×36 | 0 | 0 | Pass |
 | Cu · fcc | 37.574 | 8.168 | 4.600× | 1016.46 | 382.11 | 1 | 34 | 1 | 4 | 6×6×6 | 20×20×20 | 3.01e-12 | 0 | Pass |
+| Mn · fcc, spin off | 64.970 | 23.339 | 2.784× | 1602.64 | 1122.54 | 1 | 34 | 1 | 4 | 6×6×6 | 36×36×36 | 3e-12 | 1e-12 | Pass |
 | ScN | 42.613 | 14.650 | 2.909× | 1079.08 | 704.27 | 2 | 27 | 1 | 4 | 4×4×4 | 28×28×28 | 9.95e-13 | 2e-12 | Pass |
 | TiN | 22.437 | 7.307 | 3.070× | 855.06 | 465.84 | 2 | 27 | 1 | 4 | 4×4×4 | 27×27×27 | 3.91e-10 | 3e-12 | Pass |
 | VN | 17.048 | 5.571 | 3.060× | 715.61 | 360.02 | 2 | 27 | 1 | 4 | 4×4×4 | 25×25×25 | 5.77e-10 | 1e-12 | Pass |
 | NaCl | 10.654 | 3.721 | 2.863× | 942.71 | 301.72 | 2 | 21 | 1 | 4 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
+| MoS₂ | 15.692 | 6.572 | 2.388× | 771.94 | 422.85 | 3 | 31 | 1 | 4 | 5×5×1 | 24×24×840 | 9.95e-13 | 0 | Pass |
+| Graphene · buckled | — | — | — | — | — | 2 | 16 | 1 | 4 | 7×7×1 | — | — | — | mismatch |
 
 </div>
 

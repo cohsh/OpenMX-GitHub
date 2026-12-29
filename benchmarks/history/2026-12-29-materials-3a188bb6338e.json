@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "date": "2026-12-29",
+  "set": "materials",
+  "version": "v3",
+  "reference": "upstream",
+  "profile": false,
+  "pairs": 3,
+  "warmup_pairs": 1,
+  "definition_sha256": "db5717b4e520953bb98e831b72842bc940294350a17143e0e45246a7a8f38d53",
+  "cases": [
+    {
+      "name": "graphene",
+      "environment_id": "120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a",
+      "input_sha256": "92856a0908c58d75e04c41a46e273506e7ac86553e6f6378e33807460d93f87d",
+      "layout": {
+        "ranks": 1,
+        "threads": 4
+      },
+      "status": "invalid",
+      "reason": "mismatch",
+      "regressions": [],
+      "atoms": 2,
+      "orbitals": 16,
+      "kgrid": [
+        7,
+        7,
+        1
+      ],
+      "grid": [],
+      "observed": [],
+      "maximum_difference": {
+        "energy_hartree": "unknown",
+        "force_ha_bohr": "unknown",
+        "stress_ha_bohr3": "unknown",
+        "spin_moment_muB": "unknown",
+        "atomic_moment_muB": "unknown",
+        "position_angstrom": "unknown"
+      },
+      "baseline": {
+        "wall_seconds": [],
+        "elapsed_seconds": [],
+        "peak_rss_kib": [],
+        "stages": {
+          "DFT": "unknown",
+          "Force": "unknown",
+          "Stress": "unknown",
+          "Diagonalization": "unknown",
+          "Set_Hamiltonian": "unknown",
+          "OutData": "unknown",
+          "Poisson": "unknown",
+          "FFT(2D)_Density": "unknown",
+          "Mixing_DM": "unknown",
+          "Force_VNA": "unknown",
+          "Force_Nonlocal": "unknown",
+          "Force_Kinetic": "unknown",
+          "Band_OverlapSolve": "unknown",
+          "Band_HamiltonianSolve": "unknown",
+          "Band_BackTransform": "unknown",
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": "unknown",
+        "scf_samples": [],
+        "energy_hartree": [],
+        "spin_moment_muB": []
+      },
+      "candidate": {
+        "wall_seconds": [],
+        "elapsed_seconds": [],
+        "peak_rss_kib": [],
+        "stages": {
+          "DFT": "unknown",
+          "Force": "unknown",
+          "Stress": "unknown",
+          "Diagonalization": "unknown",
+          "Set_Hamiltonian": "unknown",
+          "OutData": "unknown",
+          "Poisson": "unknown",
+          "FFT(2D)_Density": "unknown",
+          "Mixing_DM": "unknown",
+          "Force_VNA": "unknown",
+          "Force_Nonlocal": "unknown",
+          "Force_Kinetic": "unknown",
+          "Band_OverlapSolve": "unknown",
+          "Band_HamiltonianSolve": "unknown",
+          "Band_BackTransform": "unknown",
+          "Band_Redistribute": "unknown"
+        },
+        "dft_seconds_per_scf_sample": "unknown",
+        "scf_samples": [],
+        "energy_hartree": [],
+        "spin_moment_muB": []
+      }
+    }
+  ],
+  "method": {
+    "wall_clock": "monotonic",
+    "rss": "wait4",
+    "sample_interval_ms": 250,
+    "random_seed": "unknown",
+    "order": "alternating",
+    "first": "baseline"
+  },
+  "scaling_checks": [],
+  "baseline": "a4a8d4981d53e807b11a252d766d53c5f704ccf8",
+  "baseline_sha256": "0ded6841cab9080b35906aba4cc82a28118e9d4712d4cf0ecba83d539768bc33",
+  "candidate": "eef9e8d72e58f730045ddfaa880f45353d7fc39b",
+  "candidate_sha256": "1d449fd2c8ff1ec79178dbfbf1ba73e01b80ba04c3c033b914a9baa6c09c387b"
+}
