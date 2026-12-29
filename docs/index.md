@@ -286,15 +286,21 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="295.78" y1="91.45" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="295.78" cy="91.45" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">Pd(111) · N=5 · 1 × 4 · 1.943×</text>
 <line x1="275.48" y1="143.11" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="275.48" cy="143.11" r="3.5" />
 <text x="373.00" y="117.00" text-anchor="start">CaVO₃ · N=5 · 1 × 4 · 2.966×</text>
-<line x1="234.19" y1="185.00" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="274.21" y1="162.54" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="274.21" cy="162.54" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">NiO · U · N=4 · 1 × 4 · 3.790×</text>
+<line x1="234.19" y1="185.00" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="234.19" cy="185.00" r="3.5" />
-<text x="373.00" y="149.00" text-anchor="start">Si₇C · N=8 · 1 × 4 · 2.991×</text>
-<line x1="204.52" y1="193.68" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<text x="373.00" y="181.00" text-anchor="start">Si₇C · N=8 · 1 × 4 · 2.991×</text>
+<line x1="204.52" y1="193.68" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="204.52" cy="193.68" r="3.5" />
-<text x="373.00" y="181.00" text-anchor="start">TiO₂ · N=6 · 1 × 4 · 2.253×</text>
+<text x="373.00" y="213.00" text-anchor="start">TiO₂ · N=6 · 1 × 4 · 2.253×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -304,16 +310,18 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 
 </div>
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-17ddd094c289.json) · [tio2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9aaccc557de7.json) · [cavo3](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-0d9db52d6b59.json) · [srvo3](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-77d02242f215.json) · [si7c](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [bi](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-17ddd094c289.json) · [nio](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-6967803ec564.json) · [tio2](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9aaccc557de7.json) · [cavo3](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-0d9db52d6b59.json) · [srvo3](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-77d02242f215.json) · [pd](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9bb37cbd5930.json) · [si7c](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9ce70dcef8fe.json)
 
 <div tabindex="0" markdown="1">
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Bi(111) · SOC | — | — | — | — | — | 2 | 44 | 1 | 4 | 5×5×1 | — | — | — | mismatch |
+| NiO · U | 52.479 | 13.847 | 3.790× | 923.59 | 444.15 | 4 | 76 | 1 | 4 | 3×3×3 | 18×18×18 | 1.02e-12 | 9e-12 | Pass |
 | TiO₂ | 20.494 | 9.097 | 2.253× | 1034.65 | 649.78 | 6 | 46 | 1 | 4 | 3×3×3 | 50×50×32 | 5.7e-11 | 4.25e-10 | Pass |
 | CaVO₃ | 53.387 | 17.997 | 2.966× | 1454.90 | 883.77 | 5 | 77 | 1 | 4 | 3×3×3 | 36×36×36 | 1.99e-12 | 1.1e-11 | Pass |
 | SrVO₃ | — | — | — | — | — | 5 | 70 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
+| Pd(111) | 70.200 | 36.131 | 1.943× | 1525.03 | 1214.01 | 5 | 70 | 1 | 4 | 1×4×4 | 700×25×25 | 8.01e-12 | 1.3e-11 | Pass |
 | Si₇C | 30.585 | 10.227 | 2.991× | 937.32 | 583.48 | 8 | 104 | 1 | 4 | 3×3×3 | 42×42×42 | 0 | 2e-12 | Pass |
 
 </div>
@@ -585,9 +593,12 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 <line x1="236.67" y1="272.00" x2="322.00" y2="186.67" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="196.22" y1="187.60" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<line x1="196.22" y1="187.60" x2="366.00" y2="128.00" stroke="black" stroke-width="0.7" opacity="0.5" />
 <circle cx="196.22" cy="187.60" r="3.5" />
-<text x="373.00" y="149.00" text-anchor="start">Al(111) · N=5 · 1 × 4 · 1.856×</text>
+<text x="373.00" y="133.00" text-anchor="start">Al(111) · N=5 · 1 × 4 · 1.856×</text>
+<line x1="195.51" y1="227.88" x2="366.00" y2="160.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="195.51" cy="227.88" r="3.5" />
+<text x="373.00" y="165.00" text-anchor="start">CoO · U · N=4 · 1 × 4 · 3.165×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="72.38" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="140.29" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -597,12 +608,13 @@ Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU 
 
 </div>
 
-**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [mno](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) · [al](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-d713a99b2094.json)
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [coo](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-943ff1d3a3e4.json) · [mno](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-9a87c09a09fe.json) · [al](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-materials-d713a99b2094.json)
 
 <div tabindex="0" markdown="1">
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| CoO · U | 57.394 | 18.135 | 3.165× | 1217.77 | 769.55 | 4 | 76 | 1 | 4 | 3×3×3 | 28×28×28 | 5.39e-09 | 3.2e-11 | Pass |
 | MnO | — | — | — | — | — | 4 | 28 | 1 | 4 | 3×3×3 | — | — | — | mismatch |
 | Al(111) | 57.943 | 31.225 | 1.856× | 1456.33 | 1140.66 | 5 | 70 | 1 | 4 | 1×4×4 | 729×25×25 | 8e-12 | 5e-12 | Pass |
 
