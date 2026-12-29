@@ -65,15 +65,74 @@ static int prepare_clusters(char *mode, int iteration, double ****overlap,
 
 /* The inner cluster uses the full basis and the buffer uses LNOs.
    Offsets and the local matrix dimension must follow the same ordering. */
+static int cluster_orbitals(int center, int index)
+{
+  int atom = natn[center][index];
+  return index<=FNAN_DCLNO[center] ? band_orbitals(atom) : LNO_Num[atom];
+}
+
 static int cluster_basis(int center, int *offset)
 {
   int first = FNAN_DCLNO[center], size = 0;
   for (int i=0; i<=first+SNAN_DCLNO[center]; ++i){
-    int atom = natn[center][i];
     if (offset) offset[i] = size+1;
-    size += i<=first ? Spe_Total_CNO[WhatSpecies[atom]] : LNO_Num[atom];
+    size += cluster_orbitals(center,i);
   }
   return size;
+}
+
+/* Each column block has one owner. Project the left basis first, keeping
+   only its current row, then apply the right basis in the same k order. */
+static void project_cluster(int local, int spin, int n, const int *offset,
+                            double ****h, double ****s, double *out_h, double *out_s)
+{
+  int center = M2G[local];
+  int first = FNAN_DCLNO[center], last = first+SNAN_DCLNO[center];
+#pragma omp parallel for if((size_t)n*n >= LnoParallelElements) schedule(static)
+  for (int j=0; j<=last; ++j){
+    int cols = cluster_orbitals(center,j);
+    if (!cols) continue;
+    int b = natn[center][j], nb = band_orbitals(b);
+    double work[nb];
+    for (int i=0; i<=last; ++i){
+      int rows = cluster_orbitals(center,i);
+      if (!rows) continue;
+      int pair = RMI1[local][i][j];
+      size_t start = (size_t)(offset[j]-1)*n + (offset[i]-1);
+      for (int overlap=0; overlap<=LNO_recalc_flag; ++overlap){
+        double *out = (overlap ? out_s : out_h) + start;
+        if (pair<0){
+          for (int c=0; c<cols; ++c) memset(out+(size_t)c*n,0,sizeof(double)*rows);
+          continue;
+        }
+        int a = natn[center][i], na = band_orbitals(a), ma = S_G2M[a];
+        double **block = (overlap ? s : h)[ma][pair];
+        for (int r=0; r<rows; ++r){
+          const double *row;
+          if (i<=first) row = block[r];
+          else{
+            const double *left = LNO_coes[spin][ma]+r*na;
+            memset(work,0,sizeof(work));
+            for (int k=0; k<na; ++k){
+#pragma omp simd
+              for (int c=0; c<nb; ++c) work[c] += left[k]*block[k][c];
+            }
+            row = work;
+          }
+          for (int c=0; c<cols; ++c){
+            double value;
+            if (j<=first) value = row[c];
+            else{
+              const double *right = LNO_coes[spin][S_G2M[b]]+c*nb;
+              value = 0.0;
+              for (int k=0; k<nb; ++k) value += row[k]*right[k];
+            }
+            out[(size_t)c*n+r] = value;
+          }
+        }
+      }
+    }
+  }
 }
 
 /* Retain the full spectrum for the first two iterations. */
@@ -181,18 +240,17 @@ static double DC_Col(char *mode,
 {
   static LnoSolver local_solver;
   static int firsttime=1;
-  int Mc_AN,Gc_AN,wanA,wanB,i,Anum;
+  int Mc_AN,Gc_AN,wanA,wanB,i;
   int size1,size2,num,Cwan,Hwan;
   int NUM,NUM2,n2;
   static int BLAS_allocate_flag=0;
   static double *BLAS_OLP;
   double *BLAS_H,*BLAS_C;
-  int Mi,Mj,ig,jg,kl;
-  int ian,jan,j,Bnum,m,n,spin;
-  int l,i1,j1,i2,ip,po1,m_size,ns,ne,BM,BN,BK,ni,nj;
-  int po,loopN,tno1,tno2,h_AN,Gh_AN,iwan,jwan;
-  int MA_AN,GA_AN,GB_AN,tnoA,tnoB,k,ino,jno,size_Residues;
-  double sumS,sumH,FermiF;
+  int j,Bnum,n,spin;
+  int l,i1,j1,i2,ip,po1,m_size;
+  int po,loopN,tno1,tno2,h_AN,Gh_AN;
+  int MA_AN,GA_AN,GB_AN,tnoA,tnoB,k,size_Residues;
+  double FermiF;
   double tmp1,tmp2,tmp3,x;
   double My_Num_State,Num_State;
   double My_Num_State_1d,Num_State_1d;
@@ -202,7 +260,6 @@ static double DC_Col(char *mode,
   double My_Eele0[2],My_Eele1[2];
   double max_x=30.0,Erange;
   double ChemP_MAX,ChemP_MIN,spin_degeneracy;
-  double *Sc,*Hc,*Stmp,*Htmp;
   double *ko,**C;
   double ***EVal;
   double ******Residues;
@@ -363,11 +420,6 @@ static double DC_Col(char *mode,
     int Msize[Matomnum+1];
     double EVal[SpinP_switch+1][Matomnum+1][n2];
   ****************************************************/
-
-  Sc = (double*)malloc(sizeof(double)*List_YOUSO[7]*List_YOUSO[7]);
-  Hc = (double*)malloc(sizeof(double)*List_YOUSO[7]*List_YOUSO[7]);
-  Stmp = (double*)malloc(sizeof(double)*List_YOUSO[7]*List_YOUSO[7]);
-  Htmp = (double*)malloc(sizeof(double)*List_YOUSO[7]*List_YOUSO[7]);
 
   Snd_H_Size = (int*)malloc(sizeof(int)*numprocs0);
   Rcv_H_Size = (int*)malloc(sizeof(int)*numprocs0);
@@ -1004,195 +1056,9 @@ static double DC_Col(char *mode,
 
     if ( Eigen_MPI_flag==0 || (Eigen_MPI_flag==1 && myid1==0) ){
 
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-	for (i=0; i<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); i++){
-
-	  ig = natn[Gc_AN][i];
-	  iwan = WhatSpecies[ig];  
-	  ian = Spe_Total_CNO[iwan];
-	  ino = LNO_Num[ig];
-
-	  Anum = MP[i];
-	  Mi = S_G2M[ig];
-
-	  for (j=0; j<=(FNAN_DCLNO[Gc_AN]+SNAN_DCLNO[Gc_AN]); j++){
-
-	    kl = RMI1[Mc_AN][i][j];
-	    jg = natn[Gc_AN][j];
-	    jwan = WhatSpecies[jg];
-	    jan = Spe_Total_CNO[jwan];
-	    jno = LNO_Num[jg];
-
-	    Bnum = MP[j];
-	    Mj = S_G2M[jg];
-
-	    if (0<=kl){
-
-	      if ( i<=FNAN_DCLNO[Gc_AN] && j<=FNAN_DCLNO[Gc_AN] ){
-
-		for (m=0; m<ian; m++){
-		  for (n=0; n<jan; n++){
-		    H_ref(spin,Anum+m,Bnum+n) = Hks[spin][Mi][kl][m][n];
-		  }
-		}
-
-                if (LNO_recalc_flag==1){
-		  for (m=0; m<ian; m++){
-		    for (n=0; n<jan; n++){
-                      S_ref(spin,Anum+m,Bnum+n) = OLP0[Mi][kl][m][n];
-		    }
-		  }
-		}
-	      }
-
-	      else if ( i<=FNAN_DCLNO[Gc_AN] && FNAN_DCLNO[Gc_AN]<j ){
-
-		for (m=0; m<ian; m++){
-		  for (n=0; n<jno; n++){
-		    sumH = 0.0;
-		    for (k=0; k<jan; k++){
-		      sumH += Hks[spin][Mi][kl][m][k]*LNO_coes[spin][Mj][n*jan+k];
-		    } 
-		    H_ref(spin,Anum+m,Bnum+n) = sumH;
-		  }
-		}
-
-                if (LNO_recalc_flag==1){
-		  for (m=0; m<ian; m++){
-		    for (n=0; n<jno; n++){
-		      sumS = 0.0;
-		      for (k=0; k<jan; k++){
-			sumS += OLP0[Mi][kl][m][k]*LNO_coes[spin][Mj][n*jan+k];
-		      } 
-		      S_ref(spin,Anum+m,Bnum+n) = sumS;
-		    }
-		  }
-		}
-	      }
-
-	      else if ( FNAN_DCLNO[Gc_AN]<i && j<=FNAN_DCLNO[Gc_AN] ){
-
-		for (m=0; m<ian; m++){
-		  for (n=0; n<jan; n++){
-		    Hc[n*ian+m] = Hks[spin][Mi][kl][m][n];
-		  }
-		}
-
-		for (m=0; m<ino; m++){
-		  for (n=0; n<jan; n++){
-		    sumH = 0.0;
-		    for (k=0; k<ian; k++){
-		      sumH += LNO_coes[spin][Mi][m*ian+k]*Hc[n*ian+k];
-		    } 
-		    H_ref(spin,Anum+m,Bnum+n) = sumH;
-		  }
-		}
-
-                if (LNO_recalc_flag==1){
-		  for (m=0; m<ian; m++){
-		    for (n=0; n<jan; n++){
-		      Sc[n*ian+m] = OLP0[Mi][kl][m][n];   
-		    }
-		  }
-
-		  for (m=0; m<ino; m++){
-		    for (n=0; n<jan; n++){
-		      sumS = 0.0;
-		      for (k=0; k<ian; k++){
-			sumS += LNO_coes[spin][Mi][m*ian+k]*Sc[n*ian+k];
-		      } 
-		      S_ref(spin,Anum+m,Bnum+n) = sumS;
-		    }
-		  }
-		}
-	      }
-
-	      else if ( FNAN_DCLNO[Gc_AN]<i && FNAN_DCLNO[Gc_AN]<j ){
-
-		for (m=0; m<ian; m++){
-		  for (n=0; n<jan; n++){
-		    Hc[n*ian+m] = Hks[spin][Mi][kl][m][n];
-		  }
-		}
-
-		for (m=0; m<ino; m++){
-		  for (n=0; n<jan; n++){
-		    sumH = 0.0;
-		    for (k=0; k<ian; k++){
-		      sumH += LNO_coes[spin][Mi][m*ian+k]*Hc[n*ian+k];
-		    } 
-		    Htmp[m*jan+n] = sumH;
-		  }
-		}
-
-		for (m=0; m<ino; m++){
-		  for (n=0; n<jno; n++){
-		    sumH = 0.0;
-		    for (k=0; k<jan; k++){
-		      sumH += Htmp[m*jan+k]*LNO_coes[spin][Mj][n*jan+k];
-		    } 
-		    H_ref(spin,Anum+m,Bnum+n) = sumH;
-		  }
-		}
-
-                if (LNO_recalc_flag==1){
-
-		  for (m=0; m<ian; m++){
-		    for (n=0; n<jan; n++){
-		      Sc[n*ian+m] = OLP0[Mi][kl][m][n];   
-		    }
-		  }
-
-		  for (m=0; m<ino; m++){
-		    for (n=0; n<jan; n++){
-		      sumS = 0.0;
-		      for (k=0; k<ian; k++){
-			sumS += LNO_coes[spin][Mi][m*ian+k]*Sc[n*ian+k];
-		      } 
-		      Stmp[m*jan+n] = sumS; 
-		    }
-		  }
-
-		  for (m=0; m<ino; m++){
-		    for (n=0; n<jno; n++){
-		      sumS = 0.0;
-		      for (k=0; k<jan; k++){
-			sumS += Stmp[m*jan+k]*LNO_coes[spin][Mj][n*jan+k];
-		      } 
-		      S_ref(spin,Anum+m,Bnum+n) = sumS;
-		    }
-		  }
-  	        }
-	      }
-	
-	    }
-
-	    else{
-
-	      if      ( i<=FNAN_DCLNO[Gc_AN] && j<=FNAN_DCLNO[Gc_AN] ) { ni = ian; nj = jan; }
-	      else if ( i<=FNAN_DCLNO[Gc_AN] && FNAN_DCLNO[Gc_AN]<j )  { ni = ian; nj = jno; }
-	      else if ( FNAN_DCLNO[Gc_AN]<i && j<=FNAN_DCLNO[Gc_AN] )  { ni = ino; nj = jan; }
-	      else if ( FNAN_DCLNO[Gc_AN]<i && FNAN_DCLNO[Gc_AN]<j )   { ni = ino; nj = jno; }
-
-	      for (m=0; m<ni; m++){
-		for (n=0; n<nj; n++){
-		  H_ref(spin,Anum+m,Bnum+n) = 0.0;
-		}
-	      }
-
-              if (LNO_recalc_flag==1){
-		for (m=0; m<ni; m++){
-		  for (n=0; n<nj; n++){
-		    S_ref(spin,Anum+m,Bnum+n) = 0.0;
-		  }
-		}
-	      }
-	    }
-	  }
-	}
-
-      } /* spin */
+      for (spin=0; spin<=SpinP_switch; spin++)
+        project_cluster(Mc_AN,spin,NUM,MP,Hks[spin],OLP0,
+                        &H_ref(spin,1,1),&S_ref(spin,1,1));
     } /* if ( Eigen_MPI_flag==0 || (Eigen_MPI_flag==1 && myid1==0) ) */
 
     /* MPI: BLAS_OLP and BLAS_H */
@@ -1297,12 +1163,8 @@ static double DC_Col(char *mode,
 
     /* note for BLAS, A[M*K] * B[K*N] = C[M*N] */
 
-    ns = is1[myid2];
-    ne = ie1[myid2];
-
-    BM = NUM;
-    BN = ne - ns + 1;
-    BK = NUM;
+    int ns = is1[myid2], ne = ie1[myid2];
+    int BM = NUM, BN = ne-ns+1, BK = NUM;
 
     tmp1 = 1.0;
     tmp2 = 0.0;
@@ -2010,12 +1872,6 @@ static double DC_Col(char *mode,
   free(stat_send);
   free(request_send);
   free(request_recv);
-
-  free(Sc);
-  free(Hc);
-
-  free(Stmp);
-  free(Htmp);
 
   free(Snd_H_Size);
   free(Rcv_H_Size);
