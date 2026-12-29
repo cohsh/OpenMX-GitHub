@@ -101,8 +101,36 @@ Median seconds, reference → development. Stage maxima can overlap.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 18.831 → 0.425 | 320.123 → 7.651 | 309.708 → 5.835 | 4.213 → 0.501 | 0.058 → 0.055 | 0.060 → 0.065 | 1.992 → 0.494 |
 
+### AMD EPYC 7763 64-Core Processor
+
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
+
+**materials v3 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [ca](benchmarks/history/2026-12-29-materials-fa6d9de90c25.json) · [cu](benchmarks/history/2026-12-29-materials-8c196dfe5700.json) · [nacl](benchmarks/history/2026-12-29-materials-580a6cf631db.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Ca · fcc | 23.247 | 8.042 | 2.891× | 1151.99 | 693.02 | 1 | 23 | 1 | 4 | 6×6×6 | 36×36×36 | 0 | 0 | Pass |
+| Cu · fcc | 37.574 | 8.168 | 4.600× | 1016.46 | 382.11 | 1 | 34 | 1 | 4 | 6×6×6 | 20×20×20 | 3.01e-12 | 0 | Pass |
+| NaCl | 10.654 | 3.721 | 2.863× | 942.71 | 301.72 | 2 | 21 | 1 | 4 | 4×4×4 | 24×24×24 | 0 | 0 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Ca · fcc | 1 × 4 | 12/12, 12/12, 12/12 | -39.84% | — | 0 | 0 | faster |
+| Cu · fcc | 1 × 4 | 15/15, 15/15, 15/15 | -62.41% | — | 0 | 0 | faster |
+| NaCl | 1 × 4 | 20/20, 20/20, 20/20 | -67.99% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ca · fcc | 1 × 4 | 1.741 → 0.528 | 20.887 → 6.340 | 3.864 → 0.941 | 4.877 → 2.525 | 0.029 → 0.028 | 0.014 → 0.014 | 5.566 → 0.881 |
+| Cu · fcc | 1 × 4 | 2.389 → 0.429 | 35.836 → 6.438 | 13.330 → 2.656 | 1.615 → 0.776 | 0.020 → 0.019 | 0.003 → 0.003 | 11.255 → 1.476 |
+| NaCl | 1 × 4 | 0.420 → 0.108 | 8.397 → 2.153 | 1.285 → 0.329 | 0.820 → 0.436 | 0.023 → 0.022 | 0.007 → 0.007 | 1.986 → 0.412 |
+
 ## Reproduction and scope
 
-Use the [fixed suite protocol](docs/benchmarks.md), the [v1](benchmarks/v1.json) and [v2](benchmarks/v2.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.
+Use the [fixed suite protocol](docs/benchmarks.md), the [v1](benchmarks/v1.json), [v2](benchmarks/v2.json) and [v3](benchmarks/v3.json) catalogs and the [numerical checks](openmx4.0/tests/README.md). SCF convergence, parameter convergence and physical accuracy are distinct. Agreement of two builds alone cannot establish the latter two.
 
 [Measurement history](benchmarks/history/README.md)
