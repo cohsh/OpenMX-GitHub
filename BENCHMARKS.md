@@ -1,6 +1,6 @@
 # Latest Benchmark Results
 
-CPU measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Tables marked as subsets cover only the cases and layouts shown. Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
+Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/). Tables marked as subsets cover only the cases and layouts shown. Speedup divides the reference median by the candidate median for the same case. Peak RSS is per process, using the largest rank peak for MPI. A positive RSS change means more memory. A dash marks missing or inapplicable data.
 
 ## Direct comparisons with upstream 4.0.1
 
@@ -54,6 +54,30 @@ Median seconds, reference → development. Stage maxima can overlap.
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Si · DC-LNO | 1 × 8 | 14.415 → 3.991 | 245.053 → 71.839 | 230.902 → 65.606 | 4.688 → 2.560 | 0.125 → 0.115 | 0.079 → 0.084 | 2.987 → 0.698 |
+
+### GPU · NVIDIA GH200
+
+1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
+
+Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU DGEMM calls through NVBLAS were 6714, 6730, 6724 upstream and 0, 0, 0 in the fork. The ratio includes all solver changes. Peak RSS covers host memory only.
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-large-fe78cedaec92.json)
+
+| System | Upstream + NVBLAS (s) | Dev. + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 322.165 | 8.925 | 36.099× | 1771.06 | 1816.50 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 3.11e-08 | 3.5e-09 | Pass |
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 1 × 8 | 17/18, 17/18, 17/18 | +2.57% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Si · DC-LNO | 1 × 8 | 18.831 → 0.425 | 320.123 → 7.651 | 309.708 → 5.835 | 4.213 → 0.501 | 0.058 → 0.055 | 0.060 → 0.065 | 1.992 → 0.494 |
 
 ## Reproduction and scope
 

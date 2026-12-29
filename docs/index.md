@@ -120,6 +120,78 @@ td { white-space: nowrap; }
 
 </div>
 
+### GPU · NVIDIA GH200
+
+1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
+
+Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. GPU DGEMM calls through NVBLAS were 6714, 6730, 6724 upstream and 0, 0, 0 in the fork. The ratio includes all solver changes. Peak RSS covers host memory only.
+
+<div tabindex="0" markdown="1">
+
+{::nomarkdown}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 702 332" role="img" aria-label="Upstream and development wall times in seconds, logarithmic axes">
+<line x1="66.00" y1="16.00" x2="66.00" y2="272.00" stroke="black" />
+<line x1="66.00" y1="272.00" x2="322.00" y2="272.00" stroke="black" />
+<line x1="86.37" y1="272.00" x2="86.37" y2="276.00" stroke="black" />
+<line x1="62.00" y1="251.63" x2="66.00" y2="251.63" stroke="black" />
+<text x="86.37" y="293.00" text-anchor="middle">5</text>
+<text x="57.00" y="256.63" text-anchor="end">5</text>
+<line x1="117.20" y1="272.00" x2="117.20" y2="276.00" stroke="black" />
+<line x1="62.00" y1="220.80" x2="66.00" y2="220.80" stroke="black" />
+<text x="117.20" y="293.00" text-anchor="middle">10</text>
+<text x="57.00" y="225.80" text-anchor="end">10</text>
+<line x1="148.03" y1="272.00" x2="148.03" y2="276.00" stroke="black" />
+<line x1="62.00" y1="189.97" x2="66.00" y2="189.97" stroke="black" />
+<text x="148.03" y="293.00" text-anchor="middle">20</text>
+<text x="57.00" y="194.97" text-anchor="end">20</text>
+<line x1="188.77" y1="272.00" x2="188.77" y2="276.00" stroke="black" />
+<line x1="62.00" y1="149.23" x2="66.00" y2="149.23" stroke="black" />
+<text x="188.77" y="293.00" text-anchor="middle">50</text>
+<text x="57.00" y="154.23" text-anchor="end">50</text>
+<line x1="219.60" y1="272.00" x2="219.60" y2="276.00" stroke="black" />
+<line x1="62.00" y1="118.40" x2="66.00" y2="118.40" stroke="black" />
+<text x="219.60" y="293.00" text-anchor="middle">100</text>
+<text x="57.00" y="123.40" text-anchor="end">100</text>
+<line x1="250.43" y1="272.00" x2="250.43" y2="276.00" stroke="black" />
+<line x1="62.00" y1="87.57" x2="66.00" y2="87.57" stroke="black" />
+<text x="250.43" y="293.00" text-anchor="middle">200</text>
+<text x="57.00" y="92.57" text-anchor="end">200</text>
+<line x1="291.17" y1="272.00" x2="291.17" y2="276.00" stroke="black" />
+<line x1="62.00" y1="46.83" x2="66.00" y2="46.83" stroke="black" />
+<text x="291.17" y="293.00" text-anchor="middle">500</text>
+<text x="57.00" y="51.83" text-anchor="end">500</text>
+<line x1="322.00" y1="272.00" x2="322.00" y2="276.00" stroke="black" />
+<line x1="62.00" y1="16.00" x2="66.00" y2="16.00" stroke="black" />
+<text x="322.00" y="293.00" text-anchor="middle">1000</text>
+<text x="57.00" y="21.00" text-anchor="end">1000</text>
+<line x1="66.00" y1="272.00" x2="322.00" y2="16.00" stroke="black" />
+<line x1="96.83" y1="272.00" x2="322.00" y2="46.83" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="137.57" y1="272.00" x2="322.00" y2="87.57" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<line x1="168.40" y1="272.00" x2="322.00" y2="118.40" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
+<text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
+<text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
+<line x1="271.63" y1="225.86" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="271.63" cy="225.86" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">Si, diamond, LNO · N=8 · 1 × 8 · 36.099×</text>
+<text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
+<text x="327.00" y="51.83" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
+<text x="327.00" y="92.57" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
+<text x="327.00" y="123.40" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">10×</text>
+</svg>
+{:/nomarkdown}
+
+</div>
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Development [eef9e8d](https://github.com/cohsh/OpenMX-GitHub/commit/eef9e8d72e58f730045ddfaa880f45353d7fc39b) · 2026-12-29 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-29-large-fe78cedaec92.json)
+
+<div tabindex="0" markdown="1">
+
+| System | Upstream + NVBLAS (s) | Dev. + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 322.165 | 8.925 | 36.099× | 1771.06 | 1816.50 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 3.11e-08 | 3.5e-09 | Pass |
+
+</div>
+
 The axes use the same log scale. Points below the diagonal are faster. N counts atoms. Layouts are MPI ranks × threads. Times and peak process RSS are medians. ΔE and ΔF are the largest absolute differences.
 
 [Methods](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md) · [Details](https://github.com/cohsh/OpenMX-GitHub/blob/develop/BENCHMARKS.md) · [Measurement history](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/README.md)
