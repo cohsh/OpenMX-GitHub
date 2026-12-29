@@ -22,8 +22,10 @@ description: Run and resume OpenMX CPU or GPU benchmarks, compare time and memor
   compares complete runs with different GPU work. Keep it separate
   from CPU timings and single-backend experiments.
 - **CUDA diagnostics.** Follow the [device checks](../../docs/benchmarks.md#optional-cuda-check).
-  Vary one backend at a time. Include grid setup, transfers and the final
-  density in the wall time. Report host RSS separately from device memory.
+  Vary one backend at a time. Check collinear BCC Fe and GaAs with
+  spin–orbit coupling against their respective CPU grid runs. Include grid
+  setup, transfers and the final density in wall time. Report host RSS
+  separately from device memory.
 - **Interpretation.** Inspect the local `summary.md` and JSON analysis.
   Use `python3 tools/openmx_suite.py analyze` for verified history or
   supply study directories. Inspect invalid cases and cost alerts first.

@@ -112,14 +112,19 @@ the target GPU.
 
 `OPENMX_GRID_BACKEND=cuda` requests Hamiltonian quadrature and density
 contraction on one MPI rank with a single visible GPU. The grid path
-supports unpolarized, uncontracted orbitals stored in single precision
-with CDDF disabled. It reuses orbitals and directed overlaps within a
-geometry and accumulates in double precision. Partial sums can change
+handles one, two or four fields for unpolarized, collinear or noncollinear
+calculations. It requires uncontracted orbitals stored in single precision
+and CDDF disabled. All fields share orbitals and directed overlaps at
+fixed geometry. The kernels accumulate in double precision. The host adds
+the potential only after receiving every field. Partial sums can change
 roundoff and the SCF trajectory. An unsupported configuration or a failed
 device operation switches the grid calculation to the CPU for that geometry.
 Check each `<Grid>` line for positive `cuda_h` and `cuda_d` counts and
 `fallback=0`. The two counts can differ because OpenMX also computes a
-final density.
+final density. To check the spin channels, run the v1 standard `bcc-fe`
+and `gaas-soc` inputs twice with the same executable, enabling only
+`--grid-cuda` on the second run. Compare the SCF history, spin and site
+moments as well as energy and forces. These checks isolate the grid path.
 
 For a numerical check on the fixed silicon input, use the same executable
 and database twice in new directories. The direct measurement command
@@ -148,7 +153,7 @@ case, _ = catalog.case_definition(catalog.definition("v1"), "silicon-lno",
                                   Path("openmx4.0/DFT_DATA19"))
 runs = []
 for folder in map(Path, ("cpu", "gpu")):
-    doc = OpenMXInput((folder / "input.dat").read_text())
+    doc = OpenMXInput.read(folder / "input.dat")
     if catalog.normalized_input(doc) != case["normalized"]:
         raise ValueError("input mismatch")
     run = results.read_run(folder)
