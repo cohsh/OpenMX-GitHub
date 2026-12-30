@@ -4,13 +4,32 @@
 #include <stdint.h>
 #include "order_n_cluster.h"
 #include "force_density.h"
+#include "openmx_profile.h"
 
 /* Include after openmx_common.h and lapack_prototypes.h. */
 enum { DC_ENERGY_WIDTH = 15 };
 
+/* Measure disjoint worker intervals with the thread clock. The MPI
+   clock and the process profile are used only outside the team. */
+enum { DC_INTERVALS = PROFILE_DC_STORE - PROFILE_DC_BASIS + 1 };
+typedef struct {
+  double start, busy, part[DC_INTERVALS];
+} DcTiming;
+
+static inline void dc_interval(DcTiming *time, enum ProfileKernel stage)
+{
+  if (time){
+    double end;
+    dtime(&end);
+    time->part[stage-PROFILE_DC_BASIS] += end-time->start;
+    time->start = end;
+  }
+}
+
 typedef struct {
   int n, core, first;
   double **x, *values;
+  DcTiming *time;
 } DcSpace;
 
 static void dc_error(const char *message)
@@ -99,8 +118,11 @@ static void dc_real_solve(DcSpace s, double **h, double **c)
   double *x = &s.x[1][s.first], *a = &h[1][1], *b = &c[1][1];
   F77_NAME(dgemm,DGEMM)("T","T",&n,&r,&n,&one,a,&ld,x,&ld,&zero,b,&ld);
   F77_NAME(dgemm,DGEMM)("T","T",&r,&r,&n,&one,b,&ld,x,&ld,&zero,a,&ld);
+  dc_interval(s.time,PROFILE_DC_PROJECT);
   Eigen_lapack_d(h,s.values,r,r);
+  dc_interval(s.time,PROFILE_DC_EIGENSOLVE);
   F77_NAME(dgemm,DGEMM)("N","N",&r,&s.core,&r,&one,a,&ld,x,&ld,&zero,b,&ld);
+  dc_interval(s.time,PROFILE_DC_BACKTRANSFORM);
 }
 
 /* Each local atom keeps only the retained states and first-shell
@@ -191,26 +213,24 @@ static void dc_store_poles(DcPoles *p, int atom, int spin, int n, double **real,
   }
 }
 
-static int dc_collinear(int atom, int *offset, double *****hks, double ****overlap,
-                        double **cache, int rebuild, double ***energy, DcPoles *residues)
+static void dc_collinear(DcSpace s, int atom, int *offset, SpinBlocks hks,
+                         double ***energy, DcPoles *residues)
 {
-  DcSpace s = dc_space(atom,offset,overlap,cache,rebuild);
-  dc_poles(residues,s,atom,offset,0);
-  int r = s.n-s.first+1, center = M2G[atom];
+  int r = residues->states, center = M2G[atom];
   int last = FNAN[center]+SNAN[center];
   double **h, **c;
   DC_MATRIX(h,s.n);
   DC_MATRIX(c,s.n);
   for (int spin=0; spin<=SpinP_switch; spin++){
     local_cluster_matrix(atom,offset,last,hks[spin],&h[1][1],s.n+1);
+    dc_interval(s.time,PROFILE_DC_ASSEMBLE);
     dc_real_solve(s,h,c);
     memcpy(energy[spin][atom],s.values+1,sizeof(double)*r);
     dc_store_poles(residues,atom,spin,s.n,c,NULL);
+    dc_interval(s.time,PROFILE_DC_STORE);
   }
   dc_free_rows(h,h[0]);
   dc_free_rows(c,c[0]);
-  dc_release(s,cache);
-  return r;
 }
 
 /* Dot a real overlap vector into a contiguous complex row. All three
@@ -246,7 +266,9 @@ static void dc_spinor_solve(DcSpace s, dcomplex **h, dcomplex **c)
     }
   }
   free(x);
+  dc_interval(s.time,PROFILE_DC_PROJECT);
   EigenBand_lapack(h,s.values,kept,kept,1);
+  dc_interval(s.time,PROFILE_DC_EIGENSOLVE);
   dcomplex *v = Force_Zeros(r,sizeof(*v));
   for (int k=1; k<=kept; k++){
     for (int spin=0; spin<2; spin++){
@@ -256,6 +278,7 @@ static void dc_spinor_solve(DcSpace s, dcomplex **h, dcomplex **c)
     }
   }
   free(v);
+  dc_interval(s.time,PROFILE_DC_BACKTRANSFORM);
 }
 
 static int dc_imaginary(void)
@@ -264,8 +287,8 @@ static int dc_imaginary(void)
          Zeeman_NCS_switch || Zeeman_NCO_switch;
 }
 
-static dcomplex **dc_noncollinear(DcSpace s, int atom, const int *offset,
-                                  double *****hks, double *****imaginary)
+static void dc_noncollinear(DcSpace s, int atom, const int *offset, SpinBlocks hks,
+                            SpinBlocks imaginary, double **energy, DcPoles *density)
 {
   int center = M2G[atom], n = s.n, last = FNAN[center]+SNAN[center];
   int extra = dc_imaginary();
@@ -295,24 +318,12 @@ static dcomplex **dc_noncollinear(DcSpace s, int atom, const int *offset,
       }
     }
   }
+  dc_interval(s.time,PROFILE_DC_ASSEMBLE);
   dc_spinor_solve(s,h,c);
   dc_free_rows(h,h[0]);
-  return c;
-}
-
-static int dc_spinor_cluster(int atom, int *offset, double *****hks, double *****imaginary,
-                             double ****overlap, double **cache, int rebuild, double **energy,
-                             DcPoles *density)
-{
-  DcSpace s = dc_space(atom,offset,overlap,cache,rebuild);
-  int r = s.n-s.first+1;
-  dc_poles(density,s,atom,offset,1);
-  dcomplex **c = dc_noncollinear(s,atom,offset,hks,imaginary);
-  memcpy(energy[atom],s.values+1,sizeof(double)*2*r);
+  memcpy(energy[atom],s.values+1,sizeof(double)*density->states);
   dc_store_poles(density,atom,0,s.n,NULL,c);
   dc_free_rows(c,c[0]);
-  dc_release(s,cache);
-  return r;
 }
 
 typedef struct {
@@ -322,29 +333,49 @@ typedef struct {
   DcPoles *poles;
 } DcSpectrum;
 
-static void dc_clusters(double *****hks, double *****imaginary, double ****overlap,
+static void dc_clusters(SpinBlocks hks, SpinBlocks imaginary, double ****overlap,
                         double ***cache, int rebuild, DcSpectrum out)
 {
+  const int profile = OpenMX_ProfileEnabled();
+  DcTiming longest = {0};
 #pragma omp parallel if(cache!=NULL)
   {
+    DcTiming worker = {0};
     int *offset = Force_Zeros(List_YOUSO[2],sizeof(*offset));
-#pragma omp for schedule(static,1)
+#pragma omp for schedule(static,1) nowait
     for (int atom=1; atom<=Matomnum; atom++){
       double start, end;
       dtime(&start);
+      worker.start = start;
       double **saved = cache ? cache[atom] : NULL;
-      if (out.collinear)
-        out.count[atom] = dc_collinear(atom,offset,hks,overlap,saved,rebuild,
-                                      out.collinear,out.poles+atom);
-      else {
-        out.count[atom] = dc_spinor_cluster(atom,offset,hks,imaginary,overlap,saved,rebuild,
-                                           out.spinor,out.poles+atom);
-      }
+      DcSpace s = dc_space(atom,offset,overlap,saved,rebuild);
+      s.time = profile ? &worker : NULL;
+      dc_interval(s.time,PROFILE_DC_BASIS);
+      out.count[atom] = s.n-s.first+1;
+      DcPoles *p = out.poles+atom;
+      dc_poles(p,s,atom,offset,out.spinor!=NULL);
+      if (out.collinear) dc_collinear(s,atom,offset,hks,out.collinear,p);
+      else dc_noncollinear(s,atom,offset,hks,imaginary,out.spinor,p);
+      dc_release(s,saved);
       dtime(&end);
       time_per_atom[M2G[atom]] += end-start;
+      if (profile){
+        worker.part[PROFILE_DC_STORE-PROFILE_DC_BASIS] += end-worker.start;
+        worker.busy += end-start;
+      }
     }
     free(offset);
+    if (profile){
+#pragma omp critical(openmx_dc_timing)
+      if (worker.busy>longest.busy) longest = worker;
+    }
   }
+
+  /* Keep one worker's complete breakdown for each local cluster pass.
+     Independent maxima would combine overlapping intervals. */
+  if (longest.busy>0.0)
+    for (int i=0; i<DC_INTERVALS; i++)
+      OpenMX_RecordDuration(PROFILE_DC_BASIS+i,longest.part[i]);
 }
 
 #undef DC_MATRIX

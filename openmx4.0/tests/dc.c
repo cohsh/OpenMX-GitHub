@@ -43,7 +43,7 @@ static int check(int drop, double edge)
     h[i][i+N].i=delta*s[i];
     h[i+N][i].i=-delta*s[i];
   }
-  DcSpace space = {N,N,dc_overlap_basis(x,values,N,1),x,values};
+  DcSpace space = {N,N,dc_overlap_basis(x,values,N,1),x,values,NULL};
   if (space.first!=drop+1) return 1;
   dc_real_solve(space,real,v);
   double eigen[N+1];

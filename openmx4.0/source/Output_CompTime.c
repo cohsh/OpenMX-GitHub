@@ -99,6 +99,11 @@ void OpenMX_ProfileCache(size_t bytes)
   if (profiling && bytes>sample[Cache]) sample[Cache] = (double)bytes;
 }
 
+int OpenMX_ProfileEnabled(void)
+{
+  return profiling;
+}
+
 double OpenMX_StartTimer(int verbose)
 {
   return profiling || verbose ? MPI_Wtime() : 0.0;

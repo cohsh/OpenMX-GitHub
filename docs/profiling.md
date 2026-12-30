@@ -165,13 +165,35 @@ call counts and rank-local values. Several scopes overlap.
   each participating rank. Check the [band reuse cases](../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
 - For conventional divide and conquer, `DC_Exchange` measures the
   first- and second-neighbor matrix transfers. `DC_Clusters` covers
-  local assembly, transforms, diagonalization and pole residues.
-  `DC_Weights` projects these residues onto the overlap.
+  local assembly, transforms, diagonalization and storage of local states.
+  `DC_Weights` projects pole residues onto the overlap.
   `DC_Occupations` includes the electron-count search and reductions.
   `DC_Density` includes energy-weighted densities and the bond energy.
   A DOS pass also visits the clusters and records output in `DC_DOS`.
   These intervals measure elapsed time on each rank across its OpenMP
   team. Compare the same solver and output settings.
+
+  The following counters partition the timed atom loops of the busiest
+  worker in each `DC_Clusters` call. Selection uses total time spent in
+  the loops, so all six intervals come from the same worker in a call.
+  The worker may change between calls. Compare the sum on one rank with
+  the parent on that rank. The difference includes scheduling and team
+  overhead and cannot isolate waiting.
+
+  | Interval | Work |
+  | --- | --- |
+  | `DC_Basis` | Orbital offsets, overlap construction or cache lookup and rank selection |
+  | `DC_Assemble` | Local storage and Hamiltonian assembly |
+  | `DC_Project` | Transformation to the retained overlap basis |
+  | `DC_Eigensolve` | Projected eigenproblem, checks and any retries |
+  | `DC_BackTransform` | Restoration of the first-shell rows |
+  | `DC_Store` | Saving local states and releasing cluster scratch space |
+
+  Calls count rank-local passes with at least one participating atom.
+  A collinear pass can solve two spin channels per atom. No point-group
+  reduction is assumed for these timings. The local neighborhoods and
+  spin-dependent matrix elements can differ between atoms.
+
 - `Band_DensityMatrix` covers the state sums and their projection onto
   periodic images. It includes workspace allocation and excludes
   occupation weighting and MPI reduction. One call projects one spin

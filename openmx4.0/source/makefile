@@ -364,7 +364,7 @@ test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-dc: ../tests/dc.c dc_solver.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
+test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
 test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 

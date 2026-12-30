@@ -51,7 +51,13 @@ enum ProfilePoint {
   X(DC_WEIGHTS, "DC_Weights") \
   X(DC_OCCUPATIONS, "DC_Occupations") \
   X(DC_DENSITY, "DC_Density") \
-  X(DC_DOS, "DC_DOS")
+  X(DC_DOS, "DC_DOS") \
+  X(DC_BASIS, "DC_Basis") \
+  X(DC_ASSEMBLE, "DC_Assemble") \
+  X(DC_PROJECT, "DC_Project") \
+  X(DC_EIGENSOLVE, "DC_Eigensolve") \
+  X(DC_BACKTRANSFORM, "DC_BackTransform") \
+  X(DC_STORE, "DC_Store")
 
 enum ProfileKernel {
   PROFILE_ASSEMBLE, PROFILE_OVERLAP, PROFILE_HAMILTONIAN, PROFILE_TRANSFORM,
@@ -68,6 +74,7 @@ enum ProfileKernel {
 };
 
 void OpenMX_ResetTimes(int allow_profile);
+int OpenMX_ProfileEnabled(void);
 void OpenMX_ProfileMemory(enum ProfilePoint point);
 void OpenMX_ProfileCache(size_t bytes);
 double OpenMX_StartTimer(int verbose);

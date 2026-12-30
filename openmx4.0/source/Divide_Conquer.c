@@ -18,7 +18,6 @@
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
 #include "dc_solver.h"
-#include "openmx_profile.h"
 #include <omp.h>
 
 /* Store each basis in its final BLAS layout for the lifetime of
