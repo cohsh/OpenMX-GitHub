@@ -40,6 +40,31 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 </details>
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [364e196](https://github.com/cohsh/OpenMX-GitHub/commit/364e196dc2a502a2353bfea0ec449a6ce884e714) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-large-e6bd672ecfe7.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| C · DC | 297.583 | 103.981 | 2.862× | 6293.00 | 5827.32 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 1.11e-11 | 1.2e-11 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| C · DC | 1 × 8 | 21/21, 21/21, 21/21 | -7.40% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| C · DC | 1 × 8 | 13.872 → 4.776 | 291.321 → 100.299 | 223.779 → 75.645 | 3.018 → 2.363 | 0.000 → 0.000 | 0.321 → 0.304 | 12.262 → 9.089 |
+
+</details>
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
 **large v1 · subset · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [e8f66cf](https://github.com/cohsh/OpenMX-GitHub/commit/e8f66cf88e85c345b758bae44a3f0026abc0028f) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-large-ebaf66252503.json)
