@@ -99,7 +99,7 @@ class WorkflowTests(unittest.TestCase):
     def test_changed_conditions_prevent_resume(self):
         self.interrupt()
         self.trial.hardware["cpu"] = "unknown"
-        with self.assertRaisesRegex(ValueError, "different study conditions"):
+        with self.assertRaisesRegex(ValueError, r"different study conditions.*hardware\.cpu"):
             self.workflow("study", "--resume")
         self.assertEqual(len(self.trial.order), 2)
 

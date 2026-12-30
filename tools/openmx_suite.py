@@ -67,16 +67,24 @@ def runtime_settings(plan):
     return dict(os.environ, **plan["environment"])
 
 
-def check_studies(directory, old, other, new):
-    """Require the same workload and measured environment across sessions."""
+def condition_changes(directory, old, new, current):
+    """Compare saved conditions with another study or a fresh runtime probe."""
     changed = [k for k in STUDY_CONDITIONS if old[k] != new[k]]
     if old.get("launcher_sha256") != new.get("launcher_sha256"):
         changed.append("launcher")
     if "environments" in changed:
         for label in sorted(old["environments"].keys() & new["environments"].keys()):
-            x, y = (catalog.load_environment(root/"environments", record["environments"][label])
-                    for root, record in ((directory, old), (other, new)))
-            changed.extend(performance.differences(x, y, label))
+            previous = catalog.load_environment(directory/"environments", old["environments"][label])
+            changed.extend(performance.differences(previous, current(label), label))
+    return changed
+
+
+def check_studies(directory, old, other, new):
+    """Require the same workload and measured environment across sessions."""
+    def current(label):
+        return catalog.load_environment(other/"environments", new["environments"][label])
+
+    changed = condition_changes(directory, old, new, current)
     require(not changed, "incompatible measurements in "+", ".join(changed))
     require(directory.resolve() != other.resolve(), "use two distinct benchmark directories")
 
@@ -204,7 +212,11 @@ def run_study(args, *, select_upstream=None):
         snapshot = directory/"inputs"
         if resume:
             lock.update(date=previous["date"], manifests=previous["manifests"])
-            require(previous == lock, "different study conditions")
+            if previous != lock:
+                changed = condition_changes(directory, previous, lock, contexts.__getitem__)
+                changed.extend(key for key in ("builds", "method", "reference", "reuse", "family")
+                               if previous.get(key) != lock.get(key))
+                raise ValueError("different study conditions in "+", ".join(changed or ["manifest"]))
         else:
             for value in contexts.values():
                 catalog.save_environment(store, value)
