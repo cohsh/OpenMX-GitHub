@@ -21,7 +21,7 @@
 #include "mpi.h"
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
-#include "band_solver.h"
+#include "order_n_cluster.h"
 #include <omp.h>
 
 #define  measure_time   0
@@ -133,26 +133,10 @@ typedef struct {
   double *matrix, *values, *coefficients;
 } KrylovWork;
 
-static int krylov_layout(int atom, int *offset, int *core)
-{
-  int center = M2G[atom], count = 0;
-  for (int h=0; h<=FNAN[center]+SNAN[center]; h++){
-    int orbitals = band_orbitals(natn[center][h]);
-    if (orbitals<0 || orbitals>INT_MAX-4-count){
-      fprintf(stderr,"Invalid local Krylov orbital count.\n");
-      abort();
-    }
-    if (offset) offset[h] = count+1;
-    count += orbitals;
-    if (h==FNAN[center]) *core = count;
-  }
-  return count;
-}
-
 static KrylovWork krylov_workspace(int atom, int *offset, int states)
 {
   int core = 0;
-  int stride = krylov_layout(atom,offset,&core);
+  int stride = local_cluster_layout(atom,offset,&core);
   /* Eigen_lapack2 accepts a one-based square matrix and returns compact
      eigenvectors. The two rectangular products share one buffer. */
   size_t order = core>states ? (size_t)core : (size_t)states+1;
@@ -233,19 +217,7 @@ static void krylov_local_states(KrylovWork w, int atom, int spin, const int *off
   double start;
   if (times) dtime(&start);
   int center = M2G[atom];
-  for (int a=0; a<=FNAN[center]; a++){
-    int left = natn[center][a];
-    int rows = band_orbitals(left);
-    for (int b=0; b<=FNAN[center]; b++){
-      int pair = RMI1[atom][a][b];
-      int cols = band_orbitals(natn[center][b]);
-      for (int i=0; i<rows; i++){
-        double *row = w.matrix+(size_t)(offset[a]-1+i)*w.core+(offset[b]-1);
-        if (pair<0) memset(row,0,sizeof(*row)*cols);
-        else memcpy(row,hks[S_G2M[left]][pair][i],sizeof(*row)*cols);
-      }
-    }
-  }
+  local_cluster_matrix(atom,offset,FNAN[center],hks,w.matrix,w.core);
   krylov_elapsed(times,5,&start);
   krylov_project(w,Krylov_U[spin][atom],EC_matrix[spin][atom],times,&start);
 
@@ -376,7 +348,7 @@ static double Krylov_Col(char *mode,
   Msize[0] = Msize2[0] = Msize3[0] = Msize4[0] = 1;
   Msize2_max = Msize2[0];
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Msize2[Mc_AN] = krylov_layout(Mc_AN,NULL,&Msize[Mc_AN]);
+    Msize2[Mc_AN] = local_cluster_layout(Mc_AN,NULL,&Msize[Mc_AN]);
     if (Msize2_max<Msize2[Mc_AN]) Msize2_max = Msize2[Mc_AN];
     Msize3[Mc_AN] = rlmax_EC[Mc_AN]*EKC_core_size[Mc_AN];
     Msize4[Mc_AN] = rlmax_EC2[Mc_AN]*EKC_core_size[Mc_AN];
