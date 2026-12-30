@@ -188,6 +188,23 @@ int main(int argc, char **argv)
     ForceDensity view = Prepare_Force_Density(real.channel, 0, 0);
     failed |= verify(view.real, &real, modes[i]+1, 0);
     failed |= SO_switch ? verify(view.imag, &imag, 2, 4) : view.imag!=NULL;
+    if (SO_switch && ranks>1){
+      /* Reuse the received rows as buffer atoms. Invalidate a component
+         on every channel so a missing second transfer cannot pass. */
+      int none[ranks];
+      for (int r=0; r<ranks; r++) none[r] = 0;
+      for (int c=0; c<4; c++) view.real[c][2][0][0][0] = NAN;
+      S_Snd_Num = F_Snd_Num;
+      S_Rcv_Num = F_Rcv_Num;
+      S_TopMAN = F_TopMAN;
+      F_Snd_Num = F_Rcv_Num = none;
+      F_TopMAN = NULL;
+      Exchange_Atom_Matrix(view.real,4,counts,SecondShell);
+      failed |= verify(view.real,&real,4,0);
+      F_Snd_Num = send;
+      F_Rcv_Num = receive;
+      F_TopMAN = first;
+    }
     Free_Force_Density(view);
   }
   failed |= check_eh0();
