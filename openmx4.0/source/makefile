@@ -332,7 +332,7 @@ force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force
 force_vna.o force_projector.o: force_vna.h
 force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
-Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o: atom_grid.h
+Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o force_grid.o: atom_grid.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o OutData_Binary.o: grid_d_to_b.h
 OutData.o OutData_Binary.o: potential_output.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
@@ -362,10 +362,11 @@ test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
+test-grid-exchange: ../tests/grid_exchange.c atom_grid.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
 test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
-test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
+test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -532,7 +533,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
 
 #
 #

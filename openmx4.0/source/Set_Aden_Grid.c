@@ -20,6 +20,37 @@
 #include "atom_grid.h"
 
 
+void atom_grid_sample(AtomGrid *grid, enum AtomGridField field)
+{
+  static char *labels[] = {"Set_Aden_Grid: atom grids and A2B", "Set_Vpot: atom grids and A2B"};
+  int core = field==AtomicDensity && PCC_switch==1;
+  atom_grid_init(grid,1+core,labels[field]);
+  labels[field] = NULL;
+
+  for (int atom=1; atom<=Matomnum; atom++){
+    double start, end;
+    dtime(&start);
+    int center = M2G[atom], species = WhatSpecies[center];
+#pragma omp parallel for schedule(static)
+    for (int point=0; point<GridN_Atom[center]; point++){
+      double d[3];
+      atom_grid_displacement(atom,point,d);
+      double r2 = d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+      if (field==NeutralPotential) grid->atom[0][atom][point] = VNAF(species,sqrt(r2));
+      else {
+        double x = 0.5*log(r2);
+        grid->atom[0][atom][point] = KumoF(Spe_Num_Mesh_PAO[species],x,Spe_PAO_XV[species],
+                                          Spe_PAO_RV[species],Spe_Atomic_Den[species]);
+        if (core)
+          grid->atom[1][atom][point] = KumoF(Spe_Num_Mesh_VPS[species],x,Spe_VPS_XV[species],
+                                            Spe_VPS_RV[species],Spe_Atomic_PCC[species]);
+      }
+    }
+    dtime(&end);
+    time_per_atom[center] += end-start;
+  }
+}
+
 double Set_Aden_Grid()
 {
   /****************************************************
@@ -27,115 +58,15 @@ double Set_Aden_Grid()
                    densities on grids
   ****************************************************/
 
-  static int firsttime=1;
-  int Gc_AN,Mc_AN,NN_S,NN_R;
-  int Cwan,Nc,GNc,GRc,mul,gp,spe;
-  int BN,CN,DN,LN;
-  double DenA,DenA0,x,dx,dy,dz,r;
+  int Gc_AN,GRc,spe,BN,LN,ID;
+  double DenA,DenA0;
   double Nele,Nu,Nd,ocupcy_u,ocupcy_d;
   double rho,mag,magx,magy,magz,theta,phi;
-  double time0,TStime,TEtime;
-  double Stime_atom,Etime_atom;
-  double Cxyz[4];
-  double *Work_Array_Snd_Grid_B2C;
-  double *Work_Array_Rcv_Grid_B2C;
-  double *Work_Array_Snd_Grid_B2D;
-  double *Work_Array_Rcv_Grid_B2D;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  /* for OpenMP */
-  int OMPID,Nthrds;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  
+  double TStime,TEtime;
   dtime(&TStime);
 
-  /****************************************************
-    allocation of arrays:
-  ****************************************************/
-
   AtomGrid grid;
-  atom_grid_init(&grid, 1+(PCC_switch==1), firsttime ? "Set_Aden_Grid: atom grids and A2B" : NULL);
-  double **AtomDen_Grid = grid.atom[0];
-  double **PCCDen_Grid = PCC_switch==1 ? grid.atom[1] : NULL;
-
-  if      (SpinP_switch<=1) mul = 2;
-  else if (SpinP_switch==3) mul = 4;
-
-  Work_Array_Snd_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_S[NN_B2C_S]*mul); 
-  Work_Array_Rcv_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_R[NN_B2C_R]*mul); 
-  Work_Array_Snd_Grid_B2D = (double*)malloc(sizeof(double)*GP_B2D_S[NN_B2D_S]*(mul+2)); 
-  Work_Array_Rcv_Grid_B2D = (double*)malloc(sizeof(double)*GP_B2D_R[NN_B2D_R]*(mul+2)); 
-
-  /* PrintMemory */
-
-  if (firsttime==1){
-    PrintMemory("Set_Aden_Grid: Work_Array_Snd_Grid_B2C",   sizeof(double)*GP_B2C_S[NN_B2C_S]*mul, NULL);
-    PrintMemory("Set_Aden_Grid: Work_Array_Rcv_Grid_B2C",   sizeof(double)*GP_B2C_R[NN_B2C_R]*mul, NULL);
-    PrintMemory("Set_Aden_Grid: Work_Array_Snd_Grid_B2D",   sizeof(double)*GP_B2D_S[NN_B2D_S]*(mul+2), NULL);
-    PrintMemory("Set_Aden_Grid: Work_Array_Rcv_Grid_B2D",   sizeof(double)*GP_B2D_R[NN_B2D_R]*(mul+2), NULL);
-    firsttime = 0;
-  }
-
-  /******************************************************
-        calculation of AtomDen_Grid and PCCDen_Grid
-  ******************************************************/
- 
-  /* calculate AtomDen_Grid and PCCDen_Grid */
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    dtime(&Stime_atom);
-
-    Gc_AN = M2G[Mc_AN];    
-    Cwan = WhatSpecies[Gc_AN];
- 
-#pragma omp parallel shared(Spe_Atomic_PCC,Spe_VPS_RV,Spe_VPS_XV,Spe_Num_Mesh_VPS,Spe_PAO_RV,Spe_Atomic_Den,Spe_PAO_XV,Spe_Num_Mesh_PAO,PCCDen_Grid,PCC_switch,AtomDen_Grid,Cwan,Gxyz,atv,Mc_AN,CellListAtom,GridListAtom,GridN_Atom,Gc_AN) private(OMPID,Nthrds,Nc,GNc,GRc,Cxyz,dx,dy,dz,r,x)
-    {
-
-      /* get info. on OpenMP */ 
-
-      OMPID = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-
-      for (Nc=OMPID; Nc<GridN_Atom[Gc_AN]; Nc+=Nthrds){
-
-	GNc = GridListAtom[Mc_AN][Nc];
-	GRc = CellListAtom[Mc_AN][Nc];
-      
-	Get_Grid_XYZ(GNc,Cxyz);
-	dx = Cxyz[1] + atv[GRc][1] - Gxyz[Gc_AN][1];
-	dy = Cxyz[2] + atv[GRc][2] - Gxyz[Gc_AN][2];
-	dz = Cxyz[3] + atv[GRc][3] - Gxyz[Gc_AN][3];
-      
-        x = 0.5*log(dx*dx + dy*dy + dz*dz);
-
-	/* atomic density */
-
-	AtomDen_Grid[Mc_AN][Nc] = KumoF( Spe_Num_Mesh_PAO[Cwan], x, 
- 		                         Spe_PAO_XV[Cwan], Spe_PAO_RV[Cwan], Spe_Atomic_Den[Cwan]);
-
-	/*  partial core correction */
-
-	if (PCC_switch==1) {
-	  PCCDen_Grid[Mc_AN][Nc] =  KumoF( Spe_Num_Mesh_VPS[Cwan], x, 
- 			                   Spe_VPS_XV[Cwan], Spe_VPS_RV[Cwan], Spe_Atomic_PCC[Cwan]);
-	}
-      }
-
-    } /* #pragma omp parallel */
-
-    dtime(&Etime_atom);
-    time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-  }
-
+  atom_grid_sample(&grid,AtomicDensity);
   atom_grid_exchange(&grid);
 
   /******************************************************
@@ -179,7 +110,7 @@ double Set_Aden_Grid()
 
   /* superposition of densities */
 
-  for (ID=0; ID<numprocs; ID++){
+  for (ID=0; ID<grid.ranks; ID++){
 
     for (LN=0; LN<Num_Rcv_Grid_A2B[ID]; LN++){
 
@@ -280,265 +211,9 @@ double Set_Aden_Grid()
     }
   }
 
-  /******************************************************
-             MPI: from the partitions B to C
-  ******************************************************/
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B2C_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B2C_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B2C_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B2C_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  if      (SpinP_switch<=1) mul = 2;
-  else if (SpinP_switch==3) mul = 4;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-    gp = GP_B2C_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &Work_Array_Rcv_Grid_B2C[mul*gp], Num_Rcv_Grid_B2C[IDR]*mul,
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B2C_S; ID++){
-
-    IDS = ID_NN_B2C_S[ID];
-    gp = GP_B2C_S[ID];
-
-    /* copy Density_Grid_B to Work_Array_Snd_Grid_B2C */
-
-    for (LN=0; LN<Num_Snd_Grid_B2C[IDS]; LN++){
-
-      BN = Index_Snd_Grid_B2C[IDS][LN];
-
-      if (SpinP_switch<=1){
-        Work_Array_Snd_Grid_B2C[2*gp+2*LN+0] = Density_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2C[2*gp+2*LN+1] = Density_Grid_B[1][BN];
-      }
-      else if (SpinP_switch==3){
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+0] = Density_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+1] = Density_Grid_B[1][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+2] = Density_Grid_B[2][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+3] = Density_Grid_B[3][BN];
-      }
-    } /* LN */        
-
-    if (IDS!=myid){
-      MPI_Isend( &Work_Array_Snd_Grid_B2C[mul*gp], Num_Snd_Grid_B2C[IDS]*mul,
-	          MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* copy Work_Array_Snd_Grid_B2C to Density_Grid */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-
-    if (IDR==myid){
-
-      gp = GP_B2C_S[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2C[myid]; LN++){
-
-	CN = Index_Rcv_Grid_B2C[myid][LN];
-
-	if (SpinP_switch<=1){
-	  Density_Grid[0][CN] = Work_Array_Snd_Grid_B2C[2*gp+2*LN+0];
-	  Density_Grid[1][CN] = Work_Array_Snd_Grid_B2C[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid[0][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+0];
-	  Density_Grid[1][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+1];
-	  Density_Grid[2][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+2];
-	  Density_Grid[3][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+3];
-	}
-      } /* LN */   
-    }
-
-    else{
-
-      gp = GP_B2C_R[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2C[IDR]; LN++){
-
-	CN = Index_Rcv_Grid_B2C[IDR][LN];
-
-	if (SpinP_switch<=1){
-	  Density_Grid[0][CN] = Work_Array_Rcv_Grid_B2C[2*gp+2*LN+0];
-	  Density_Grid[1][CN] = Work_Array_Rcv_Grid_B2C[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid[0][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+0];
-	  Density_Grid[1][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+1];
-	  Density_Grid[2][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+2];
-	  Density_Grid[3][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+3];
-	}
-      }
-    }
-  }
-
-  /******************************************************
-             MPI: from the partitions B to D
-  ******************************************************/
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B2D_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B2D_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B2D_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B2D_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  if      (SpinP_switch<=1) mul = 4;
-  else if (SpinP_switch==3) mul = 6;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B2D_R; ID++){
-
-    IDR = ID_NN_B2D_R[ID];
-    gp = GP_B2D_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &Work_Array_Rcv_Grid_B2D[mul*gp], Num_Rcv_Grid_B2D[IDR]*mul,
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B2D_S; ID++){
-
-    IDS = ID_NN_B2D_S[ID];
-    gp = GP_B2D_S[ID];
-
-    /* copy Density_Grid_B to Work_Array_Snd_Grid_B2D */
-
-    for (LN=0; LN<Num_Snd_Grid_B2D[IDS]; LN++){
-
-      BN = Index_Snd_Grid_B2D[IDS][LN];
-
-      if (SpinP_switch<=1){
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+0] = Density_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+1] = Density_Grid_B[1][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+2] = PCCDensity_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+3] = PCCDensity_Grid_B[1][BN];
-      }
-      else if (SpinP_switch==3){
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+0] = Density_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+1] = Density_Grid_B[1][BN];
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+2] = Density_Grid_B[2][BN];
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+3] = Density_Grid_B[3][BN];
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+4] = PCCDensity_Grid_B[0][BN];
-        Work_Array_Snd_Grid_B2D[6*gp+6*LN+5] = PCCDensity_Grid_B[1][BN];
-      }
-    } /* LN */        
-
-    if (IDS!=myid){
-      MPI_Isend( &Work_Array_Snd_Grid_B2D[mul*gp], Num_Snd_Grid_B2D[IDS]*mul,
-	          MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* copy Work_Array_Snd_Grid_B2D to Density_Grid */
-
-  for (ID=0; ID<NN_B2D_R; ID++){
-
-    IDR = ID_NN_B2D_R[ID];
-
-    if (IDR==myid){
-
-      gp = GP_B2D_S[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2D[myid]; LN++){
-
-	DN = Index_Rcv_Grid_B2D[myid][LN];
-
-	if (SpinP_switch<=1){
-	  Density_Grid_D[0][DN]    = Work_Array_Snd_Grid_B2D[4*gp+4*LN+0];
-	  Density_Grid_D[1][DN]    = Work_Array_Snd_Grid_B2D[4*gp+4*LN+1];
-	  PCCDensity_Grid_D[0][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+2];
-	  PCCDensity_Grid_D[1][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+3];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid_D[0][DN]    = Work_Array_Snd_Grid_B2D[6*gp+6*LN+0];
-	  Density_Grid_D[1][DN]    = Work_Array_Snd_Grid_B2D[6*gp+6*LN+1];
-	  Density_Grid_D[2][DN]    = Work_Array_Snd_Grid_B2D[6*gp+6*LN+2];
-	  Density_Grid_D[3][DN]    = Work_Array_Snd_Grid_B2D[6*gp+6*LN+3];
-	  PCCDensity_Grid_D[0][DN] = Work_Array_Snd_Grid_B2D[6*gp+6*LN+4];
-	  PCCDensity_Grid_D[1][DN] = Work_Array_Snd_Grid_B2D[6*gp+6*LN+5];
-	}
-      }
-    }
-
-    else {
-
-      gp = GP_B2D_R[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2D[IDR]; LN++){
-
-	DN = Index_Rcv_Grid_B2D[IDR][LN];
-
-	if (SpinP_switch<=1){
-	  Density_Grid_D[0][DN]    = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+0];
-	  Density_Grid_D[1][DN]    = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+1];
-	  PCCDensity_Grid_D[0][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+2];
-	  PCCDensity_Grid_D[1][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+3];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid_D[0][DN]    = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+0];
-	  Density_Grid_D[1][DN]    = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+1];
-	  Density_Grid_D[2][DN]    = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+2];
-	  Density_Grid_D[3][DN]    = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+3];
-	  PCCDensity_Grid_D[0][DN] = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+4];
-	  PCCDensity_Grid_D[1][DN] = Work_Array_Rcv_Grid_B2D[6*gp+6*LN+5];
-	}
-      }
-    }
-  }
-
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  free(Work_Array_Snd_Grid_B2C);
-  free(Work_Array_Rcv_Grid_B2C);
-  free(Work_Array_Snd_Grid_B2D);
-  free(Work_Array_Rcv_Grid_B2D);
+  atom_grid_distribute_density();
 
   /* elapsed time */
   dtime(&TEtime);
-  time0 = TEtime - TStime;
-  return time0;
+  return TEtime-TStime;
 }

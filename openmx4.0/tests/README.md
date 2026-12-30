@@ -118,6 +118,16 @@ site, including nominally nonmagnetic sites. Repeat after a geometry update
 to exercise overlap reconstruction. A successful projection test alone
 does not establish SCF convergence or convergence in the local region.
 
+## Grid redistribution
+
+Build `make -C openmx4.0/source test-grid-exchange` and run the executable
+on one and four MPI ranks. The directed ring distinguishes the sending
+and receiving peers. Check empty, local, remote and mixed transfers for
+both partitions, including repeated source indices. The initial density
+uses both spin components even without polarization. The subsequent
+nonmagnetic update copies the first component to the second. Verify the
+two partial core densities separately in the halo.
+
 ## Force and stress checks
 
 Build `test-force-density` separately and run it with one MPI rank and

@@ -6,6 +6,7 @@
 #include "force_density.h"
 #include "grid_orbitals.h"
 #include "grid_potential.h"
+#include "atom_grid.h"
 
 /* Use the CA-LDA energy for Total_Energy and its potential for the
    derivatives. Only the latter need the B-to-C grid exchange. */
@@ -169,19 +170,11 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
       if (report_times) dtime(&start);
 #pragma omp for
       for (int p=0; p<GridN_Atom[global]; p++){
-        double xyz[4];
-        Get_Grid_XYZ(GridListAtom[atom][p], xyz);
-        int cell = CellListAtom[atom][p];
-        double dx = xyz[1]+atv[cell][1]-Gxyz[global][1];
-        double dy = xyz[2]+atv[cell][2]-Gxyz[global][2];
-        double dz = xyz[3]+atv[cell][3]-Gxyz[global][3];
-        if (stress){
-          offset[p][0] = dx;
-          offset[p][1] = dy;
-          offset[p][2] = dz;
-        }
-        if (Cnt_switch==0) Get_dOrbitals_work(species, dx, dy, dz, dchi, work);
-        else Get_Cnt_dOrbitals(atom, dx, dy, dz, dchi);
+        double local[3];
+        double *d = stress ? offset[p] : local;
+        atom_grid_displacement(atom,p,d);
+        if (Cnt_switch==0) Get_dOrbitals_work(species,d[0],d[1],d[2],dchi,work);
+        else Get_Cnt_dOrbitals(atom,d[0],d[1],d[2],dchi);
         for (int i=0; i<rows; i++)
           for (int axis=0; axis<3; axis++)
             gradient[(size_t)p*rows+i][axis] = dchi[axis+1][i];

@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 #include <math.h>
 #include "openmx_common.h"
@@ -520,479 +521,173 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
   return time0;
 }
 
+/* The B-to-C and B-to-D maps are rebuilt with the grid. Each destination
+   has one owner, including individual copies in the periodic halo. */
+typedef struct {
+  int peers;
+  const int *ids, *counts, *offsets;
+  int *const *indices;
+} GridRoute;
 
+typedef struct {
+  GridRoute send, receive;
+  int points;
+} GridMap;
+
+static GridMap grid_to_c(void)
+{
+  return (GridMap){
+    {NN_B2C_S,ID_NN_B2C_S,Num_Snd_Grid_B2C,GP_B2C_S,Index_Snd_Grid_B2C},
+    {NN_B2C_R,ID_NN_B2C_R,Num_Rcv_Grid_B2C,GP_B2C_R,Index_Rcv_Grid_B2C},
+    My_NumGridC
+  };
+}
+
+static GridMap grid_to_d(void)
+{
+  return (GridMap){
+    {NN_B2D_S,ID_NN_B2D_S,Num_Snd_Grid_B2D,GP_B2D_S,Index_Snd_Grid_B2D},
+    {NN_B2D_R,ID_NN_B2D_R,Num_Rcv_Grid_B2D,GP_B2D_R,Index_Rcv_Grid_B2D},
+    My_NumGridD
+  };
+}
+
+/* Keep the original memory labels but report only off-rank payloads. */
+typedef struct {
+  char *send, *receive;
+} GridMemory;
+
+#define GRID_MEMORY(origin,partition) {origin ": Work_Array_Snd_Grid_B2" #partition, \
+                                       origin ": Work_Array_Rcv_Grid_B2" #partition}
+
+static size_t remote_entries(GridRoute route, int local, int fields)
+{
+  int total = route.offsets[route.peers];
+  if (total<local || (size_t)(total-local)>SIZE_MAX/sizeof(double)/fields) atom_grid_error();
+  return (size_t)(total-local)*fields;
+}
+
+static void distribute_grid(GridMap map, int fields, double *const *source,
+                            double *const *target, GridMemory *memory)
+{
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1,&rank);
+  GridRoute send = map.send, receive = map.receive;
+  int local = send.counts[rank];
+  if (fields<1 || local<0 || local!=receive.counts[rank]) atom_grid_error();
+  size_t ns = remote_entries(send,local,fields);
+  size_t nr = remote_entries(receive,local,fields);
+  size_t capacity = (size_t)send.peers+receive.peers;
+  if (local) capacity -= 2;
+  if (capacity>INT_MAX || capacity>SIZE_MAX/sizeof(MPI_Request)) atom_grid_error();
+
+  double *out = ns ? malloc(ns*sizeof(*out)) : NULL;
+  double *in = nr ? malloc(nr*sizeof(*in)) : NULL;
+  MPI_Request *requests = capacity ? malloc(capacity*sizeof(*requests)) : NULL;
+  if ((ns && !out) || (nr && !in) || (capacity && !requests)) atom_grid_error();
+  if (memory->send){
+    PrintMemory(memory->send,ns*sizeof(*out),NULL);
+    PrintMemory(memory->receive,nr*sizeof(*in),NULL);
+    memory->send = NULL;
+  }
+
+  /* Post receives before packing sends. Keep the components of each
+     transmitted point together and omit the local segment on both sides. */
+  int pending = 0;
+  for (int sending=0; sending<=1; sending++){
+    GridRoute route = sending ? send : receive;
+    size_t entries = sending ? ns : nr, used = 0;
+    for (int i=0; i<route.peers; i++){
+      int peer = route.ids[i];
+      if (peer==rank) continue;
+      int count = route.counts[peer];
+      if (count<=0 || count>INT_MAX/fields || (size_t)count*fields>entries-used ||
+          (size_t)pending>=capacity) atom_grid_error();
+      double *buffer = (sending ? out : in)+used;
+      MPI_Request *request = &requests[pending++];
+      if (sending){
+        const int *from = route.indices[peer];
+        for (int p=0; p<count; p++)
+          for (int c=0; c<fields; c++) buffer[p*fields+c] = source[c][from[p]];
+        MPI_Isend(buffer,count*fields,MPI_DOUBLE,peer,999,mpi_comm_level1,request);
+      }
+      else MPI_Irecv(buffer,count*fields,MPI_DOUBLE,peer,999,mpi_comm_level1,request);
+      used += (size_t)count*fields;
+    }
+    if (used!=entries) atom_grid_error();
+  }
+
+  /* The local maps are paired by position, independently of peer order.
+     Copy directly while outstanding messages use their own storage. */
+  if (local){
+    const int *from = send.indices[rank], *to = receive.indices[rank];
+#pragma omp parallel for schedule(static)
+    for (int p=0; p<local; p++)
+      for (int c=0; c<fields; c++) target[c][to[p]] = source[c][from[p]];
+  }
+  if (pending) MPI_Waitall(pending,requests,MPI_STATUSES_IGNORE);
+  free(requests);
+  free(out);
+
+  size_t offset = 0;
+  for (int i=0; i<receive.peers; i++){
+    int peer = receive.ids[i];
+    if (peer==rank) continue;
+    const int *to = receive.indices[peer];
+    for (int p=0; p<receive.counts[peer]; p++)
+      for (int c=0; c<fields; c++) target[c][to[p]] = in[offset++];
+  }
+  free(in);
+}
+
+static void distribute_spin(GridMap map, double **source, double **target, GridMemory *memory)
+{
+  distribute_grid(map,SpinP_switch+1,source,target,memory);
+  if (SpinP_switch==0){
+    if (My_NumGridB_AB) memcpy(source[1],source[0],sizeof(double)*My_NumGridB_AB);
+    if (map.points) memcpy(target[1],target[0],sizeof(double)*map.points);
+  }
+}
 
 void Data_Grid_Copy_B2C_2(double **data_B, double **data_C)
 {
-  static int firsttime=1;
-  int CN,BN,LN,spin,i,gp,NN_S,NN_R;
-  double *Work_Array_Snd_Grid_B2C;
-  double *Work_Array_Rcv_Grid_B2C;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  MPI_Status stat;
-  MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* allocation of arrays */
-  
-  Work_Array_Snd_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_S[NN_B2C_S]*(SpinP_switch+1)); 
-  Work_Array_Rcv_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_R[NN_B2C_R]*(SpinP_switch+1)); 
-
-  if (firsttime==1){
-    PrintMemory("Data_Grid_Copy_B2C_2: Work_Array_Snd_Grid_B2C",
-		sizeof(double)*GP_B2C_S[NN_B2C_S]*(SpinP_switch+1), NULL);
-    PrintMemory("Data_Grid_Copy_B2C_2: Work_Array_Rcv_Grid_B2C",
-		sizeof(double)*GP_B2C_R[NN_B2C_R]*(SpinP_switch+1), NULL);
-    firsttime = 0;
-  }
-
-  /******************************************************
-             MPI: from the partitions B to C
-  ******************************************************/
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B2C_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B2C_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B2C_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B2C_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-    gp = GP_B2C_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &Work_Array_Rcv_Grid_B2C[(SpinP_switch+1)*gp], Num_Rcv_Grid_B2C[IDR]*(SpinP_switch+1),
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B2C_S; ID++){
-
-    IDS = ID_NN_B2C_S[ID];
-    gp = GP_B2C_S[ID];
-
-    /* copy Density_Grid_B to Work_Array_Snd_Grid_B2C */
-
-    for (LN=0; LN<Num_Snd_Grid_B2C[IDS]; LN++){
-      BN = Index_Snd_Grid_B2C[IDS][LN];
-
-      if (SpinP_switch==0){
-        Work_Array_Snd_Grid_B2C[gp+LN]       = data_B[0][BN];
-      }
-      else if (SpinP_switch==1){
-        Work_Array_Snd_Grid_B2C[2*gp+2*LN+0] = data_B[0][BN];
-        Work_Array_Snd_Grid_B2C[2*gp+2*LN+1] = data_B[1][BN];
-      }
-      else if (SpinP_switch==3){
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+0] = data_B[0][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+1] = data_B[1][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+2] = data_B[2][BN];
-        Work_Array_Snd_Grid_B2C[4*gp+4*LN+3] = data_B[3][BN];
-      }
-    } /* LN */        
-
-    if (IDS!=myid){
-      MPI_Isend( &Work_Array_Snd_Grid_B2C[(SpinP_switch+1)*gp], Num_Snd_Grid_B2C[IDS]*(SpinP_switch+1), 
-		 MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* copy Work_Array_Rcv_Grid_B2C to data_C */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-
-    if (IDR==myid){
-
-      gp = GP_B2C_S[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2C[IDR]; LN++){
-
-	CN = Index_Rcv_Grid_B2C[IDR][LN];
-
-	if (SpinP_switch==0){
-	  data_C[0][CN] = Work_Array_Snd_Grid_B2C[gp+LN];
-	}     
-	else if (SpinP_switch==1){
-	  data_C[0][CN] = Work_Array_Snd_Grid_B2C[2*gp+2*LN+0];
-	  data_C[1][CN] = Work_Array_Snd_Grid_B2C[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  data_C[0][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+0];
-	  data_C[1][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+1];
-	  data_C[2][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+2];
-	  data_C[3][CN] = Work_Array_Snd_Grid_B2C[4*gp+4*LN+3];
-	}
-      } /* LN */   
-
-    }
-    else {
-
-      gp = GP_B2C_R[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2C[IDR]; LN++){
-	CN = Index_Rcv_Grid_B2C[IDR][LN];
-
-	if (SpinP_switch==0){
-	  data_C[0][CN] = Work_Array_Rcv_Grid_B2C[gp+LN];
-	}
-	else if (SpinP_switch==1){
-	  data_C[0][CN] = Work_Array_Rcv_Grid_B2C[2*gp+2*LN+0];
-	  data_C[1][CN] = Work_Array_Rcv_Grid_B2C[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  data_C[0][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+0];
-	  data_C[1][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+1];
-	  data_C[2][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+2];
-	  data_C[3][CN] = Work_Array_Rcv_Grid_B2C[4*gp+4*LN+3];
-	}
-      }
-    }
-  }
-
-  /* if (SpinP_switch==0), 
-     copy data_B[0] to data_B[1]
-     copy data_C[0] to data_C[1]
-  */
-
-  if (SpinP_switch==0){
-    for (BN=0; BN<My_NumGridB_AB; BN++){
-      data_B[1][BN] = data_B[0][BN]; 
-    }
-
-    for (CN=0; CN<My_NumGridC; CN++){
-      data_C[1][CN] = data_C[0][CN]; 
-    }
-  }
-
-  /* freeing of arrays */
-  free(Work_Array_Snd_Grid_B2C);
-  free(Work_Array_Rcv_Grid_B2C);
+  static GridMemory memory = GRID_MEMORY("Data_Grid_Copy_B2C_2",C);
+  distribute_spin(grid_to_c(),data_B,data_C,&memory);
 }
-
-
 
 void Data_Grid_Copy_B2C_1(double *data_B, double *data_C)
 {
-  static int firsttime=1;
-  int CN,BN,LN,spin,i,gp,NN_S,NN_R;
-  double *Work_Array_Snd_Grid_B2C;
-  double *Work_Array_Rcv_Grid_B2C;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  MPI_Status stat;
-  MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* allocation of arrays */
-  
-  Work_Array_Snd_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_S[NN_B2C_S]); 
-  Work_Array_Rcv_Grid_B2C = (double*)malloc(sizeof(double)*GP_B2C_R[NN_B2C_R]); 
-
-  if (firsttime==1){
-    PrintMemory("Data_Grid_Copy_B2C_1: Work_Array_Snd_Grid_B2C",
-		sizeof(double)*GP_B2C_S[NN_B2C_S], NULL);
-    PrintMemory("Data_Grid_Copy_B2C_1: Work_Array_Rcv_Grid_B2C",
-		sizeof(double)*GP_B2C_R[NN_B2C_R], NULL);
-    firsttime = 0;
-  }
-
-  /******************************************************
-             MPI: from the partitions B to C
-  ******************************************************/
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B2C_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B2C_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B2C_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B2C_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-    gp = GP_B2C_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &Work_Array_Rcv_Grid_B2C[gp], Num_Rcv_Grid_B2C[IDR],
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
- 
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B2C_S; ID++){
-
-    IDS = ID_NN_B2C_S[ID];
-    gp = GP_B2C_S[ID];
-
-    /* copy Density_Grid_B to Work_Array_Snd_Grid_B2C */
-
-    for (LN=0; LN<Num_Snd_Grid_B2C[IDS]; LN++){
-      BN = Index_Snd_Grid_B2C[IDS][LN];
-      Work_Array_Snd_Grid_B2C[gp+LN] = data_B[BN];
-    } 
-
-    if (IDS!=myid){
-      MPI_Isend( &Work_Array_Snd_Grid_B2C[gp], Num_Snd_Grid_B2C[IDS], 
-		 MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* copy Work_Array_Rcv_Grid_B2C to data_C */
-
-  for (ID=0; ID<NN_B2C_R; ID++){
-
-    IDR = ID_NN_B2C_R[ID];
-
-    if (IDR==myid){
-      gp = GP_B2C_S[ID];
-      for (LN=0; LN<Num_Rcv_Grid_B2C[IDR]; LN++){
-	CN = Index_Rcv_Grid_B2C[IDR][LN];
-	data_C[CN] = Work_Array_Snd_Grid_B2C[gp+LN];
-      } 
-    }
-    else{
-
-      gp = GP_B2C_R[ID];
-      for (LN=0; LN<Num_Rcv_Grid_B2C[IDR]; LN++){
-	CN = Index_Rcv_Grid_B2C[IDR][LN];
-	data_C[CN] = Work_Array_Rcv_Grid_B2C[gp+LN];
-      }
-    }
-  }
-
-  /* freeing of arrays */
-  free(Work_Array_Snd_Grid_B2C);
-  free(Work_Array_Rcv_Grid_B2C);
+  static GridMemory memory = GRID_MEMORY("Data_Grid_Copy_B2C_1",C);
+  distribute_grid(grid_to_c(),1,&data_B,&data_C,&memory);
 }
 
-
-
-
-
-void Density_Grid_Copy_B2D(double **Density_Grid_B0)
+void Density_Grid_Copy_B2D(double **density)
 {
-  static int firsttime=1;
-  int DN,BN,LN,spin,i,gp,NN_S,NN_R;
-  double *Work_Array_Snd_Grid_B2D;
-  double *Work_Array_Rcv_Grid_B2D;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
-  MPI_Status stat;
-  MPI_Request request;
-  MPI_Status *stat_send;
-  MPI_Status *stat_recv;
-  MPI_Request *request_send;
-  MPI_Request *request_recv;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* allocation of arrays */
-  
-  Work_Array_Snd_Grid_B2D = (double*)malloc(sizeof(double)*GP_B2D_S[NN_B2D_S]*(SpinP_switch+1)); 
-  Work_Array_Rcv_Grid_B2D = (double*)malloc(sizeof(double)*GP_B2D_R[NN_B2D_R]*(SpinP_switch+1)); 
-
-  if (firsttime==1){
-    PrintMemory("Set_Density_Grid: Work_Array_Snd_Grid_B2D",
-		sizeof(double)*GP_B2D_S[NN_B2D_S]*(SpinP_switch+1), NULL);
-    PrintMemory("Set_Density_Grid: Work_Array_Rcv_Grid_B2D",
-		sizeof(double)*GP_B2D_R[NN_B2D_R]*(SpinP_switch+1), NULL);
-    firsttime = 0;
-  }
-
-  /******************************************************
-             MPI: from the partitions B to D
-  ******************************************************/
-
-  request_send = malloc(sizeof(MPI_Request)*NN_B2D_S);
-  request_recv = malloc(sizeof(MPI_Request)*NN_B2D_R);
-  stat_send = malloc(sizeof(MPI_Status)*NN_B2D_S);
-  stat_recv = malloc(sizeof(MPI_Status)*NN_B2D_R);
-
-  NN_S = 0;
-  NN_R = 0;
-
-  /* MPI_Irecv */
-
-  for (ID=0; ID<NN_B2D_R; ID++){
-
-    IDR = ID_NN_B2D_R[ID];
-    gp = GP_B2D_R[ID];
-
-    if (IDR!=myid){ 
-      MPI_Irecv( &Work_Array_Rcv_Grid_B2D[(SpinP_switch+1)*gp], Num_Rcv_Grid_B2D[IDR]*(SpinP_switch+1),
-                 MPI_DOUBLE, IDR, tag, mpi_comm_level1, &request_recv[NN_R]);
-      NN_R++;
-    }
-  }
-
-  /* MPI_Isend */
-
-  for (ID=0; ID<NN_B2D_S; ID++){
-
-    IDS = ID_NN_B2D_S[ID];
-    gp = GP_B2D_S[ID];
-
-    /* copy Density_Grid_B0 to Work_Array_Snd_Grid_B2D */
-
-    for (LN=0; LN<Num_Snd_Grid_B2D[IDS]; LN++){
-
-      BN = Index_Snd_Grid_B2D[IDS][LN];
-
-      if (SpinP_switch==0){
-        Work_Array_Snd_Grid_B2D[gp+LN]       = Density_Grid_B0[0][BN];
-      }
-      else if (SpinP_switch==1){
-        Work_Array_Snd_Grid_B2D[2*gp+2*LN+0] = Density_Grid_B0[0][BN];
-        Work_Array_Snd_Grid_B2D[2*gp+2*LN+1] = Density_Grid_B0[1][BN];
-      }
-      else if (SpinP_switch==3){
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+0] = Density_Grid_B0[0][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+1] = Density_Grid_B0[1][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+2] = Density_Grid_B0[2][BN];
-        Work_Array_Snd_Grid_B2D[4*gp+4*LN+3] = Density_Grid_B0[3][BN];
-      }
-    } /* LN */        
-
-    if (IDS!=myid){
-      MPI_Isend( &Work_Array_Snd_Grid_B2D[(SpinP_switch+1)*gp], Num_Snd_Grid_B2D[IDS]*(SpinP_switch+1), 
-		 MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request_send[NN_S]);
-      NN_S++;
-    }
-  }
-
-  /* MPI_Waitall */
-
-  if (NN_S!=0) MPI_Waitall(NN_S,request_send,stat_send);
-  if (NN_R!=0) MPI_Waitall(NN_R,request_recv,stat_recv);
-
-  free(request_send);
-  free(request_recv);
-  free(stat_send);
-  free(stat_recv);
-
-  /* copy Work_Array_Rcv_Grid_B2D to Density_Grid_D */
-
-  for (ID=0; ID<NN_B2D_R; ID++){
-
-    IDR = ID_NN_B2D_R[ID];
-
-    if (IDR==myid){
-
-      gp = GP_B2D_S[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2D[IDR]; LN++){
-
-	DN = Index_Rcv_Grid_B2D[IDR][LN];
-
-	if (SpinP_switch==0){
-	  Density_Grid_D[0][DN] = Work_Array_Snd_Grid_B2D[gp+LN];
-	}     
-	else if (SpinP_switch==1){
-	  Density_Grid_D[0][DN] = Work_Array_Snd_Grid_B2D[2*gp+2*LN+0];
-	  Density_Grid_D[1][DN] = Work_Array_Snd_Grid_B2D[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid_D[0][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+0];
-	  Density_Grid_D[1][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+1];
-	  Density_Grid_D[2][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+2];
-	  Density_Grid_D[3][DN] = Work_Array_Snd_Grid_B2D[4*gp+4*LN+3];
-	}
-      } /* LN */   
-
-    }
-
-    else{
-
-      gp = GP_B2D_R[ID];
-
-      for (LN=0; LN<Num_Rcv_Grid_B2D[IDR]; LN++){
-
-	DN = Index_Rcv_Grid_B2D[IDR][LN];
-
-	if (SpinP_switch==0){
-	  Density_Grid_D[0][DN] = Work_Array_Rcv_Grid_B2D[gp+LN];
-	}     
-	else if (SpinP_switch==1){
-	  Density_Grid_D[0][DN] = Work_Array_Rcv_Grid_B2D[2*gp+2*LN+0];
-	  Density_Grid_D[1][DN] = Work_Array_Rcv_Grid_B2D[2*gp+2*LN+1];
-	}     
-	else if (SpinP_switch==3){
-	  Density_Grid_D[0][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+0];
-	  Density_Grid_D[1][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+1];
-	  Density_Grid_D[2][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+2];
-	  Density_Grid_D[3][DN] = Work_Array_Rcv_Grid_B2D[4*gp+4*LN+3];
-	}
-      }
-
-    }
-  }
-
-  /* if (SpinP_switch==0), copy Density_Grid[0] to Density_Grid[1] */
-
-  if (SpinP_switch==0){
-    for (BN=0; BN<My_NumGridB_AB; BN++){
-      Density_Grid_B0[1][BN] = Density_Grid_B0[0][BN]; 
-    }
-
-    for (DN=0; DN<My_NumGridD; DN++){
-      Density_Grid_D[1][DN] = Density_Grid_D[0][DN]; 
-    }
-  }
-
-  /* freeing of arrays */
-  free(Work_Array_Snd_Grid_B2D);
-  free(Work_Array_Rcv_Grid_B2D);
+  static GridMemory memory = GRID_MEMORY("Set_Density_Grid",D);
+  distribute_spin(grid_to_d(),density,Density_Grid_D,&memory);
 }
 
+void atom_grid_distribute_density(void)
+{
+  static GridMemory c_memory = GRID_MEMORY("Set_Aden_Grid",C);
+  static GridMemory d_memory = GRID_MEMORY("Set_Aden_Grid",D);
+  /* Atomic superposition supplies both spin densities even for a
+     nonmagnetic system. Partition D also needs both core densities. */
+  int spins = SpinP_switch==3 ? 4 : 2;
+  distribute_grid(grid_to_c(),spins,Density_Grid_B,Density_Grid,&c_memory);
+  double *source[6], *target[6];
+  for (int c=0; c<spins; c++){
+    source[c] = Density_Grid_B[c];
+    target[c] = Density_Grid_D[c];
+  }
+  for (int c=0; c<2; c++){
+    source[spins+c] = PCCDensity_Grid_B[c];
+    target[spins+c] = PCCDensity_Grid_D[c];
+  }
+  distribute_grid(grid_to_d(),spins+2,source,target,&d_memory);
+}
+
+#undef GRID_MEMORY
 
 void diagonalize_nc_density(double **Density_Grid_B0)
 {

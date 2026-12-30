@@ -25,7 +25,7 @@
 #include "grid_d_to_b.h"
 
 
-static void Make_VNA_Grid();
+static void Make_VNA_Grid(void);
 
 
 void Set_Vpot(int MD_iter,
@@ -145,70 +145,12 @@ void Set_Vpot(int MD_iter,
 
 }
 
-
-
-void Make_VNA_Grid()
+static void Make_VNA_Grid(void)
 {
-  static int firsttime=1;
-  unsigned long long int GNc;
-  int Mc_AN,Gc_AN,GRc,Nc,MN,Cwan;
-  double Cxyz[4],r,dx,dy,dz;
-  double Stime_atom,Etime_atom;
-  int OMPID,Nthrds,Nprocs;
-
-  AtomGrid grid;
-  atom_grid_init(&grid, 1, firsttime ? "Set_Vpot: atom grids and A2B" : NULL);
-  firsttime = 0;
-  double **AtomVNA_Grid = grid.atom[0];
-
-  /* calculation of AtomVNA_Grid */
-
-  for (MN=0; MN<My_NumGridC; MN++) VNA_Grid[MN] = 0.0;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    dtime(&Stime_atom);
-
-    Gc_AN = M2G[Mc_AN];    
-    Cwan = WhatSpecies[Gc_AN];
-
-#pragma omp parallel shared(AtomVNA_Grid,GridN_Atom,atv,Gxyz,Gc_AN,Cwan,Mc_AN,GridListAtom,CellListAtom) private(OMPID,Nthrds,Nprocs,Nc,GNc,GRc,Cxyz,dx,dy,dz,r)
-    {
-
-      OMPID = omp_get_thread_num();
-      Nthrds = omp_get_num_threads();
-      Nprocs = omp_get_num_procs();
-
-      for (Nc=OMPID*GridN_Atom[Gc_AN]/Nthrds; Nc<(OMPID+1)*GridN_Atom[Gc_AN]/Nthrds; Nc++){
-
-	GNc = GridListAtom[Mc_AN][Nc];
-	GRc = CellListAtom[Mc_AN][Nc];
-
-	Get_Grid_XYZ(GNc,Cxyz);
-	dx = Cxyz[1] + atv[GRc][1] - Gxyz[Gc_AN][1];
-	dy = Cxyz[2] + atv[GRc][2] - Gxyz[Gc_AN][2];
-	dz = Cxyz[3] + atv[GRc][3] - Gxyz[Gc_AN][3];
-
-	r = sqrt(dx*dx + dy*dy + dz*dz);
-	AtomVNA_Grid[Mc_AN][Nc] = VNAF(Cwan,r);
-      }
-
-#pragma omp flush(AtomVNA_Grid)
-
-    } /* #pragma omp parallel */
-
-    dtime(&Etime_atom);
-    time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-  } /* Mc_AN */
-
   /* The neutral-atom potential includes all periodic images. */
-  atom_grid_sum(&grid, &VNA_Grid_B, 1);
+  AtomGrid grid;
+  atom_grid_sample(&grid,NeutralPotential);
+  atom_grid_sum(&grid,&VNA_Grid_B,1);
   atom_grid_free(&grid);
-
-  /******************************************************
-           MPI: from the partitions B to C
-  ******************************************************/
-
-  Data_Grid_Copy_B2C_1( VNA_Grid_B, VNA_Grid );
+  Data_Grid_Copy_B2C_1(VNA_Grid_B,VNA_Grid);
 }
