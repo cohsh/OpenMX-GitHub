@@ -4,77 +4,18 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 ## Direct comparisons with upstream 4.0.1
 
-### GPU · NVIDIA GH200
-
-1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
-
-Both builds link NVBLAS. The fork also uses CUDA grid kernels. Each record lists GPU DGEMM calls through NVBLAS for both builds. The ratio includes all solver changes. Peak RSS covers host memory only.
-
-**standard v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [d8eb202](https://github.com/cohsh/OpenMX-GitHub/commit/d8eb2020f2153b71c0c13d75bb6176fdc9cdaf70) · 2026-12-29
-
-| System | Upstream + NVBLAS (s) | Dev. + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [BCC Fe](benchmarks/history/2026-12-29-standard-ba9ddc1132da.json) | 16.751 | 3.521 | 4.757× | 1105.12 | 712.38 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3.99e-12 | 0 | Pass |
-| [GaAs · SOC](benchmarks/history/2026-12-29-standard-4d62c8f8d856.json) | 12.153 | 3.835 | 3.169× | 1261.00 | 648.38 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.2e-11 | 5e-12 | Pass |
-
-<details>
-<summary>SCF iterations, numerical checks and timings</summary>
-
-1 warm-up and 3 measured pairs.
-
-| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -35.54% | — | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -48.58% | — | 0 | 0 | faster |
-
-Median seconds, reference → development. Stage maxima can overlap.
-
-| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BCC Fe | 1 × 4 | 0.796 → 0.118 | 15.125 → 2.250 | 5.297 → 0.981 | 5.120 → 0.242 | 0.014 → 0.013 | 0.008 → 0.008 | 1.235 → 0.359 |
-| GaAs · SOC | 1 × 4 | 0.698 → 0.181 | 10.465 → 2.711 | 3.446 → 0.832 | 1.552 → 0.173 | 0.012 → 0.011 | 0.005 → 0.004 | 2.141 → 0.845 |
-
-</details>
-
-1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
-
-Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. Each record lists GPU DGEMM calls through NVBLAS for both builds. The ratio includes all solver changes. Peak RSS covers host memory only.
-
-**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [d8eb202](https://github.com/cohsh/OpenMX-GitHub/commit/d8eb2020f2153b71c0c13d75bb6176fdc9cdaf70) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-large-875366f9d856.json)
-
-| System | Upstream + NVBLAS (s) | Dev. + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Si · DC-LNO | 314.157 | 8.586 | 36.590× | 1769.38 | 1779.75 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.91e-08 | 3.35e-09 | Pass |
-
-<details>
-<summary>SCF iterations, numerical checks and timings</summary>
-
-1 warm-up and 3 measured pairs.
-
-| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Si · DC-LNO | 1 × 8 | 17/18, 17/18, 17/18 | +0.59% | — | 0 | 0 | faster |
-
-Median seconds, reference → development. Stage maxima can overlap.
-
-| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Si · DC-LNO | 1 × 8 | 18.361 → 0.406 | 312.142 → 7.301 | 301.928 → 5.790 | 4.147 → 0.394 | 0.056 → 0.053 | 0.058 → 0.060 | 1.961 → 0.484 |
-
-</details>
-
 ### AMD EPYC 7763 64-Core Processor
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [d8eb202](https://github.com/cohsh/OpenMX-GitHub/commit/d8eb2020f2153b71c0c13d75bb6176fdc9cdaf70) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-standard-5c7d02342e45.json)
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [1febd89](https://github.com/cohsh/OpenMX-GitHub/commit/1febd890c41f09a24b7139108f43076a4d16b43f) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-standard-cd63b6269fc7.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 3.393 | 2.447 | 1.386× | 499.79 | 193.02 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 1.12e-10 | 1.2e-11 | Pass |
-| Cdia | 11.663 | 4.432 | 2.632× | 625.73 | 233.11 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 15.248 | 6.171 | 2.471× | 955.48 | 315.36 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.2e-11 | 6e-12 | Pass |
-| BCC Fe | 19.906 | 7.613 | 2.615× | 904.68 | 384.38 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3.99e-12 | 0 | Pass |
+| Methane | 3.198 | 2.359 | 1.356× | 499.55 | 192.89 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 5.3e-11 | 6e-12 | Pass |
+| Cdia | 11.389 | 5.123 | 2.223× | 625.68 | 233.21 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 0 | Pass |
+| GaAs · SOC | 14.873 | 5.728 | 2.596× | 955.19 | 315.62 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.1e-11 | 5e-12 | Pass |
+| BCC Fe | 19.676 | 7.332 | 2.684× | 904.51 | 384.20 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.01e-12 | 1e-12 | Pass |
 
 <details>
 <summary>SCF iterations, numerical checks and timings</summary>
@@ -83,19 +24,19 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Methane | 1 × 4 | 13/14, 13/14, 13/14 | -61.38% | — | 0 | 0 | faster |
-| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.75% | 0 | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.99% | — | 0 | 0 | faster |
-| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -57.51% | — | 0 | 0 | faster |
+| Methane | 1 × 4 | 13/13, 13/14, 13/13 | -61.39% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.73% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.96% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -57.52% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Methane | 1 × 4 | 0.080 → 0.033 | 1.038 → 0.466 | 0.019 → 0.019 | 0.284 → 0.096 | 0.000 → 0.000 | 0.205 → 0.213 | 0.016 → 0.015 | — → — |
-| Cdia | 1 × 4 | 0.906 → 0.267 | 9.965 → 2.937 | 0.092 → 0.034 | 0.175 → 0.090 | 0.018 → 0.018 | 0.001 → 0.001 | 2.521 → 0.531 | — → 0.370 |
-| GaAs · SOC | 1 × 4 | 0.871 → 0.301 | 13.060 → 4.517 | 4.188 → 1.577 | 1.463 → 0.673 | 0.029 → 0.028 | 0.005 → 0.005 | 2.945 → 1.272 | — → — |
-| BCC Fe | 1 × 4 | 0.926 → 0.301 | 17.592 → 5.713 | 6.563 → 1.794 | 4.432 → 1.848 | 0.033 → 0.032 | 0.010 → 0.009 | 1.920 → 0.437 | — → — |
+| Methane | 1 × 4 | 0.075 → 0.033 | 0.979 → 0.434 | 0.017 → 0.018 | 0.286 → 0.090 | 0.000 → 0.000 | 0.206 → 0.196 | 0.016 → 0.015 | — → — |
+| Cdia | 1 × 4 | 0.890 → 0.265 | 9.791 → 2.919 | 0.085 → 0.031 | 0.172 → 0.079 | 0.018 → 0.017 | 0.001 → 0.001 | 2.510 → 0.530 | — → 0.374 |
+| GaAs · SOC | 1 × 4 | 0.850 → 0.278 | 12.756 → 4.165 | 4.056 → 1.323 | 1.454 → 0.587 | 0.029 → 0.028 | 0.005 → 0.005 | 2.921 → 1.263 | — → — |
+| BCC Fe | 1 × 4 | 0.924 → 0.286 | 17.558 → 5.431 | 6.600 → 1.591 | 4.396 → 1.665 | 0.032 → 0.031 | 0.009 → 0.009 | 1.921 → 0.439 | — → — |
 
 </details>
 
@@ -255,6 +196,65 @@ Median seconds, reference → development. Stage maxima can overlap.
 | Si₇C | 1 × 4 | 1.111 → 0.331 | 27.785 → 8.281 | 10.277 → 1.740 | 4.085 → 2.243 | 0.052 → 0.048 | 0.044 → 0.044 | 4.094 → 1.084 |
 | Al on Si(111) | 1 × 4 | 0.770 → 0.280 | 23.857 → 8.691 | 6.154 → 1.116 | 5.357 → 2.968 | 0.144 → 0.146 | 0.137 → 0.144 | 2.515 → 0.742 |
 | Graphene · buckled | 1 × 4 | 0.163 → 0.063 | 2.769 → 1.067 | 1.299 → 0.562 | 0.255 → 0.166 | 0.035 → 0.033 | 0.008 → 0.008 | 0.179 → 0.041 |
+
+</details>
+
+### GPU · NVIDIA GH200
+
+1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
+
+Both builds link NVBLAS. The fork also uses CUDA grid kernels. Each record lists GPU DGEMM calls through NVBLAS for both builds. The ratio includes all solver changes. Peak RSS covers host memory only.
+
+**standard v1 · subset · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [d8eb202](https://github.com/cohsh/OpenMX-GitHub/commit/d8eb2020f2153b71c0c13d75bb6176fdc9cdaf70) · 2026-12-29
+
+| System | Upstream + NVBLAS (s) | Earlier build + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [BCC Fe](benchmarks/history/2026-12-29-standard-ba9ddc1132da.json) | 16.751 | 3.521 | 4.757× | 1105.12 | 712.38 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3.99e-12 | 0 | Pass |
+| [GaAs · SOC](benchmarks/history/2026-12-29-standard-4d62c8f8d856.json) | 12.153 | 3.835 | 3.169× | 1261.00 | 648.38 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.2e-11 | 5e-12 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -35.54% | — | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -48.58% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BCC Fe | 1 × 4 | 0.796 → 0.118 | 15.125 → 2.250 | 5.297 → 0.981 | 5.120 → 0.242 | 0.014 → 0.013 | 0.008 → 0.008 | 1.235 → 0.359 |
+| GaAs · SOC | 1 × 4 | 0.698 → 0.181 | 10.465 → 2.711 | 3.446 → 0.832 | 1.552 → 0.173 | 0.012 → 0.011 | 0.005 → 0.004 | 2.141 → 0.845 |
+
+</details>
+
+1 socket, 72 physical cores, 212.9 GiB · Host Neoverse V2, GPU count 1, VRAM 97871 MiB · C GCC 12.4.0 · Fortran GNU Fortran 12.4.0 · Open MPI 4.1.6 · OpenMP libgomp unknown · OpenBLAS 0.3.21 · FFTW unknown · ELPA 2018.05.001 · CUDA 12.6.77 · GPU driver NVIDIA 615.71.09 · cuBLAS 12.6.4 · cuSOLVER 11.7.1 · NVBLAS 12.6.4 · [Environment](benchmarks/environments/37d053c0c719fc7ed328769ab49702797cb79859ae486791af9380cfa3807f83.json)
+
+Both builds link NVBLAS. The fork also uses cuSOLVER and CUDA grid kernels. Each record lists GPU DGEMM calls through NVBLAS for both builds. The ratio includes all solver changes. Peak RSS covers host memory only.
+
+**large v1 · subset · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [d8eb202](https://github.com/cohsh/OpenMX-GitHub/commit/d8eb2020f2153b71c0c13d75bb6176fdc9cdaf70) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-large-875366f9d856.json)
+
+| System | Upstream + NVBLAS (s) | Earlier build + CUDA (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 314.157 | 8.586 | 36.590× | 1769.38 | 1779.75 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 4.91e-08 | 3.35e-09 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 1 × 8 | 17/18, 17/18, 17/18 | +0.59% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Si · DC-LNO | 1 × 8 | 18.361 → 0.406 | 312.142 → 7.301 | 301.928 → 5.790 | 4.147 → 0.394 | 0.056 → 0.053 | 0.058 → 0.060 | 1.961 → 0.484 |
 
 </details>
 
