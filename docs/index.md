@@ -25,9 +25,9 @@ td { white-space: nowrap; }
 
 ### AMD EPYC 7763 64-Core Processor
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [364e196](https://github.com/cohsh/OpenMX-GitHub/commit/364e196dc2a502a2353bfea0ec449a6ce884e714) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-standard-d4c03117d34d.json)
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-standard-1e4474665cec.json)
 
 <div tabindex="0" markdown="1">
 
@@ -81,21 +81,21 @@ td { white-space: nowrap; }
 <line x1="151.33" y1="272.00" x2="322.00" y2="101.33" stroke="black" stroke-dasharray="4 4" opacity="0.55" />
 <text x="194.00" y="318.00" text-anchor="middle">OpenMX 4.0.1 (s)</text>
 <text x="-144.00" y="16.00" text-anchor="middle" transform="rotate(-90)">Development (s)</text>
-<line x1="277.08" y1="99.89" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="277.08" cy="99.89" r="3.5" />
-<text x="373.00" y="85.00" text-anchor="start">C · DC · N=216 · 1 × 8 · 2.862×</text>
-<line x1="176.56" y1="197.00" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="176.56" cy="197.00" r="3.5" />
-<text x="373.00" y="117.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.611×</text>
-<line x1="165.26" y1="206.88" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="165.26" cy="206.88" r="3.5" />
-<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.512×</text>
-<line x1="156.10" y1="218.29" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="156.10" cy="218.29" r="3.5" />
-<text x="373.00" y="181.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 2.670×</text>
-<line x1="108.98" y1="238.36" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
-<circle cx="108.98" cy="238.36" r="3.5" />
-<text x="373.00" y="213.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.287×</text>
+<line x1="277.46" y1="101.58" x2="366.00" y2="80.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="277.46" cy="101.58" r="3.5" />
+<text x="373.00" y="85.00" text-anchor="start">C · DC · N=216 · 1 × 8 · 3.027×</text>
+<line x1="177.34" y1="199.47" x2="366.00" y2="112.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="177.34" cy="199.47" r="3.5" />
+<text x="373.00" y="117.00" text-anchor="start">BCC Fe · N=1 · 1 × 4 · 2.850×</text>
+<line x1="165.56" y1="206.81" x2="366.00" y2="144.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="165.56" cy="206.81" r="3.5" />
+<text x="373.00" y="149.00" text-anchor="start">GaAs, zinc blende, SOC · N=2 · 1 × 4 · 2.528×</text>
+<line x1="156.44" y1="217.93" x2="366.00" y2="176.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="156.44" cy="217.93" r="3.5" />
+<text x="373.00" y="181.00" text-anchor="start">C, diamond · N=2 · 1 × 4 · 2.668×</text>
+<line x1="109.90" y1="241.82" x2="366.00" y2="208.00" stroke="black" stroke-width="0.7" opacity="0.5" />
+<circle cx="109.90" cy="241.82" r="3.5" />
+<text x="373.00" y="213.00" text-anchor="start">CH₄ · N=5 · 1 × 4 · 1.448×</text>
 <text x="327.00" y="21.00" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">1×</text>
 <text x="327.00" y="46.69" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">2×</text>
 <text x="327.00" y="80.65" text-anchor="start" paint-order="stroke" stroke="white" stroke-width="3">5×</text>
@@ -109,22 +109,22 @@ td { white-space: nowrap; }
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 3.189 | 2.478 | 1.287× | 499.52 | 193.08 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 1.12e-10 | 1.2e-11 | Pass |
-| Cdia | 11.373 | 4.260 | 2.670× | 625.85 | 233.15 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 14.562 | 5.797 | 2.512× | 955.33 | 315.43 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 6e-12 | 3e-12 | Pass |
-| BCC Fe | 19.752 | 7.566 | 2.611× | 904.57 | 384.50 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 1e-12 | Pass |
+| Methane | 3.269 | 2.258 | 1.448× | 499.55 | 193.00 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 2.1e-11 | 3e-12 | Pass |
+| Cdia | 11.476 | 4.302 | 2.668× | 625.61 | 232.35 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 14.679 | 5.807 | 2.528× | 955.11 | 315.53 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 3e-11 | 7e-12 | Pass |
+| BCC Fe | 20.173 | 7.079 | 2.850× | 904.68 | 384.55 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 4.01e-12 | 1e-12 | Pass |
 
 </div>
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [364e196](https://github.com/cohsh/OpenMX-GitHub/commit/364e196dc2a502a2353bfea0ec449a6ce884e714) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-e6bd672ecfe7.json)
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-45e18006d5c5.json)
 
 <div tabindex="0" markdown="1">
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| C · DC | 297.583 | 103.981 | 2.862× | 6293.00 | 5827.32 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 1.11e-11 | 1.2e-11 | Pass |
+| C · DC | 300.666 | 99.335 | 3.027× | 6293.01 | 4306.13 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 7.05e-12 | 1.2e-11 | Pass |
 
 </div>
 
@@ -635,15 +635,15 @@ These are the main changes in this unofficial fork relative to unmodified [OpenM
 - **Radial integrals.** Evaluate [spherical Bessel functions](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#numerical-checks) without per-point allocation. Reuse tabulated orbitals and nonlocal projectors across neighbor pairs, keeping spin-orbit channels distinct.
 - **Atomic Hartree energy.** Integrate each distinct distance once per rank for a given ordered species pair and on-site flag. Reuse the result for energy, forces and stress while preserving [periodic image directions](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#atomic-hartree-checks).
 - **DC-LNO.** Project Hamiltonian and overlap blocks in parallel by column. Solve eligible [local eigenproblems](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#local-dc-lno-solves) with LAPACK or cuSOLVER. Both paths check overlap conditioning before accepting the eigenvectors.
-- **Divide and conquer.** SCF and DOS share [local eigensystems](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#local-eigensystems). Reuse the overlap basis across SCF iterations and discard both spinor states for each excluded spatial mode. See the [216-atom diamond comparison](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-e6bd672ecfe7.json) and the [GaAs spinor limitation](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#spinor-dc-diagnostic).
+- **Divide and conquer.** SCF and DOS share [local eigensystems](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#local-eigensystems). Reuse the overlap basis across SCF iterations and discard both spinor states for each excluded spatial mode. Store the retained eigenvector rows once per orbital and form pole residues from them as needed. See the [216-atom diamond comparison](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-45e18006d5c5.json) and the [GaAs spinor limitation](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#spinor-dc-diagnostic).
 - **Krylov subspaces.** Both [OpenMP layouts](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#order-n-solver-checks) project directly from the stored basis. Embedding uses batched matrix products in the existing projection workspace, with one temporary vector per worker when the workspace is too small. A subspace spanning the cluster avoids explicit multiplication by an identity basis.
 - **Band calculations.** Distribute density matrix projections over central atoms and reuse the state sum for all periodic images of an ordered pair. Cache eligible overlap transforms across SCF iterations within a [per-rank memory budget](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
-- **Real-space grids.** Reuse atomic grids at fixed geometry. On the CPU, [Hamiltonian integration](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/Set_Hamiltonian.c) shares neighbor orbitals between adjacent rows and preserves the grid point order in each matrix element. [PBE exchange](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/XC_PBE.c) evaluates identical spin contributions once when both densities and gradients match.
+- **Real-space grids.** Reuse atomic grids at fixed geometry. On the CPU, [Hamiltonian integration](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/Set_Hamiltonian.c) shares neighbor orbitals between adjacent rows and preserves the grid point order in each matrix element. [PBE exchange](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/XC_PBE.c) evaluates identical spin contributions once when both densities and gradients match. Density and potential transfers between the atomic and FFT partitions share one [exchange routine](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#grid-redistribution) and copy points that stay on a rank directly.
 - **Optional CUDA grids.** Share orbitals and overlap lists across spin components and SCF iterations for Hamiltonian integration and density contraction. The [single-rank device path](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/benchmarks.md#optional-cuda-check) covers unpolarized, collinear and noncollinear calculations, including spin–orbit coupling.
 - **Forces and stress.** Reuse neutral projector products for forces on the center when both endpoints and the center share a rank and the pair sum is triangular. Uncontracted nonmagnetic and collinear calculations also share derivatives with the stress calculation. See the [force checks](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/force-performance.md#local-projector-reuse).
 - **XMCD.** Apply the noncollinear spin constraint to overlap blocks that span MPI ranks. The [MnO test](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#xmcd-spin-constraint-across-ranks) checks total and site spin moments with one and two ranks.
 - **Memory.** Size [two-center work arrays](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/profiling.md#attribute-a-change) from the selected basis shells. Read local density blocks in place and skip FFT communication buffers for local transposes.
-- **FFT grids.** Correct the highest positive frequency on [odd axes](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/cpu-comparison.md#odd-and-even-grids) while preserving the even-grid Nyquist convention.
+- **FFT grids.** Correct the highest positive frequency on [odd axes](https://github.com/cohsh/OpenMX-GitHub/blob/develop/docs/cpu-comparison.md#odd-and-even-grids) while preserving the even-grid Nyquist convention. Poisson, ESM, NEGF and SCF mixing share one [distributed transform](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#distributed-fft-checks) and keep its plans until the grid changes.
 - **SCF mixing.** Check coefficients with a [common constrained solver](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/pulay.c) and handle singular or nonfinite histories. In reciprocal space, reuse [inner products](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/source/DIIS_Mixing_Rhok.c) between unchanged residuals on consecutive Pulay steps.
 - **Closest Wannier functions.** Separate spin contributions to molecular-orbital guides in band calculations and restore the cluster partial density. [Guide checks](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#closest-wannier-functions) cover spin balance and invalid selections.
 - **Regression tests.** Share the calculation driver across the CLI, C API and tests. Check SCF convergence at each [displacement or strain](https://github.com/cohsh/OpenMX-GitHub/blob/develop/openmx4.0/tests/README.md#force-and-stress-checks).

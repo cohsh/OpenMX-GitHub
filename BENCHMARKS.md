@@ -6,16 +6,16 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 ### AMD EPYC 7763 64-Core Processor
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [364e196](https://github.com/cohsh/OpenMX-GitHub/commit/364e196dc2a502a2353bfea0ec449a6ce884e714) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-standard-d4c03117d34d.json)
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-standard-1e4474665cec.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 3.189 | 2.478 | 1.287× | 499.52 | 193.08 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 1.12e-10 | 1.2e-11 | Pass |
-| Cdia | 11.373 | 4.260 | 2.670× | 625.85 | 233.15 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
-| GaAs · SOC | 14.562 | 5.797 | 2.512× | 955.33 | 315.43 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 6e-12 | 3e-12 | Pass |
-| BCC Fe | 19.752 | 7.566 | 2.611× | 904.57 | 384.50 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 3e-12 | 1e-12 | Pass |
+| Methane | 3.269 | 2.258 | 1.448× | 499.55 | 193.00 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 2.1e-11 | 3e-12 | Pass |
+| Cdia | 11.476 | 4.302 | 2.668× | 625.61 | 232.35 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 14.679 | 5.807 | 2.528× | 955.11 | 315.53 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 3e-11 | 7e-12 | Pass |
+| BCC Fe | 20.173 | 7.079 | 2.850× | 904.68 | 384.55 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 4.01e-12 | 1e-12 | Pass |
 
 <details>
 <summary>SCF iterations, numerical checks and timings</summary>
@@ -24,29 +24,29 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Methane | 1 × 4 | 13/13, 13/14, 13/14 | -61.35% | — | 0 | 0 | faster |
-| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.75% | 0 | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.98% | — | 0 | 0 | faster |
+| Methane | 1 × 4 | 13/14, 16/13, 13/14 | -61.36% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.86% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.96% | — | 0 | 0 | faster |
 | BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -57.49% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Methane | 1 × 4 | 0.076 → 0.033 | 0.985 → 0.454 | 0.018 → 0.018 | 0.289 → 0.095 | 0.000 → 0.000 | 0.205 → 0.209 | 0.016 → 0.015 | — → — |
-| Cdia | 1 × 4 | 0.890 → 0.263 | 9.794 → 2.898 | 0.084 → 0.030 | 0.175 → 0.078 | 0.017 → 0.017 | 0.001 → 0.001 | 2.511 → 0.529 | — → 0.368 |
-| GaAs · SOC | 1 × 4 | 0.830 → 0.278 | 12.452 → 4.170 | 3.728 → 1.323 | 1.460 → 0.588 | 0.029 → 0.027 | 0.005 → 0.005 | 2.937 → 1.268 | — → — |
-| BCC Fe | 1 × 4 | 0.925 → 0.281 | 17.569 → 5.340 | 6.573 → 1.587 | 4.428 → 1.685 | 0.032 → 0.031 | 0.009 → 0.009 | 1.913 → 0.437 | — → — |
+| Methane | 1 × 4 | 0.076 → 0.027 | 1.000 → 0.372 | 0.018 → 0.019 | 0.296 → 0.093 | 0.000 → 0.000 | 0.209 → 0.136 | 0.016 → 0.014 | — → — |
+| Cdia | 1 × 4 | 0.895 → 0.265 | 9.844 → 2.912 | 0.087 → 0.032 | 0.172 → 0.078 | 0.018 → 0.018 | 0.001 → 0.001 | 2.506 → 0.531 | — → 0.367 |
+| GaAs · SOC | 1 × 4 | 0.836 → 0.280 | 12.535 → 4.207 | 3.718 → 1.377 | 1.515 → 0.570 | 0.029 → 0.028 | 0.005 → 0.005 | 2.921 → 1.265 | — → — |
+| BCC Fe | 1 × 4 | 0.943 → 0.278 | 17.925 → 5.291 | 6.832 → 1.667 | 4.546 → 1.578 | 0.032 → 0.031 | 0.010 → 0.009 | 1.927 → 0.429 | — → — |
 
 </details>
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [364e196](https://github.com/cohsh/OpenMX-GitHub/commit/364e196dc2a502a2353bfea0ec449a6ce884e714) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-large-e6bd672ecfe7.json)
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-large-45e18006d5c5.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| C · DC | 297.583 | 103.981 | 2.862× | 6293.00 | 5827.32 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 1.11e-11 | 1.2e-11 | Pass |
+| C · DC | 300.666 | 99.335 | 3.027× | 6293.01 | 4306.13 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 7.05e-12 | 1.2e-11 | Pass |
 
 <details>
 <summary>SCF iterations, numerical checks and timings</summary>
@@ -55,13 +55,13 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| C · DC | 1 × 8 | 21/21, 21/21, 21/21 | -7.40% | — | 0 | 0 | faster |
+| C · DC | 1 × 8 | 21/21, 21/21, 21/21 | -31.57% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| C · DC | 1 × 8 | 13.872 → 4.776 | 291.321 → 100.299 | 223.779 → 75.645 | 3.018 → 2.363 | 0.000 → 0.000 | 0.321 → 0.304 | 12.262 → 9.089 |
+| C · DC | 1 × 8 | 14.007 → 4.554 | 294.137 → 95.634 | 225.600 → 70.039 | 3.288 → 2.339 | 0.000 → 0.000 | 0.332 → 0.322 | 12.378 → 9.115 |
 
 </details>
 
