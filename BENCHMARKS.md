@@ -6,16 +6,16 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 ### AMD EPYC 7763 64-Core Processor
 
-2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/8e8d9e7d8e71c37fb2c88aeca379c67d56ab932db362bbd3e3ff0b71b91b5d17.json)
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [1febd89](https://github.com/cohsh/OpenMX-GitHub/commit/1febd890c41f09a24b7139108f43076a4d16b43f) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-standard-cd63b6269fc7.json)
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [bb15482](https://github.com/cohsh/OpenMX-GitHub/commit/bb1548241050de96ad84c5fd148b23c53bed2060) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-standard-8e80269c701d.json)
 
 | System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Methane | 3.198 | 2.359 | 1.356× | 499.55 | 192.89 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 5.3e-11 | 6e-12 | Pass |
-| Cdia | 11.389 | 5.123 | 2.223× | 625.68 | 233.21 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 0 | Pass |
-| GaAs · SOC | 14.873 | 5.728 | 2.596× | 955.19 | 315.62 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.1e-11 | 5e-12 | Pass |
-| BCC Fe | 19.676 | 7.332 | 2.684× | 904.51 | 384.20 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 9.01e-12 | 1e-12 | Pass |
+| Methane | 3.354 | 2.428 | 1.381× | 499.99 | 192.94 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 6.5e-11 | 7e-12 | Pass |
+| Cdia | 12.841 | 5.614 | 2.287× | 625.72 | 233.16 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 16.061 | 7.089 | 2.266× | 955.39 | 315.40 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 1.2e-11 | 7e-12 | Pass |
+| BCC Fe | 21.237 | 8.458 | 2.511× | 904.62 | 384.67 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 6e-12 | 1e-12 | Pass |
 
 <details>
 <summary>SCF iterations, numerical checks and timings</summary>
@@ -24,19 +24,19 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 | System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Methane | 1 × 4 | 13/13, 13/14, 13/13 | -61.39% | — | 0 | 0 | faster |
-| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.73% | 0 | 0 | 0 | faster |
-| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.96% | — | 0 | 0 | faster |
-| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -57.52% | — | 0 | 0 | faster |
+| Methane | 1 × 4 | 13/14, 13/13, 16/14 | -61.41% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -62.74% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.99% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -57.48% | — | 0 | 0 | faster |
 
 Median seconds, reference → development. Stage maxima can overlap.
 
 | System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Methane | 1 × 4 | 0.075 → 0.033 | 0.979 → 0.434 | 0.017 → 0.018 | 0.286 → 0.090 | 0.000 → 0.000 | 0.206 → 0.196 | 0.016 → 0.015 | — → — |
-| Cdia | 1 × 4 | 0.890 → 0.265 | 9.791 → 2.919 | 0.085 → 0.031 | 0.172 → 0.079 | 0.018 → 0.017 | 0.001 → 0.001 | 2.510 → 0.530 | — → 0.374 |
-| GaAs · SOC | 1 × 4 | 0.850 → 0.278 | 12.756 → 4.165 | 4.056 → 1.323 | 1.454 → 0.587 | 0.029 → 0.028 | 0.005 → 0.005 | 2.921 → 1.263 | — → — |
-| BCC Fe | 1 × 4 | 0.924 → 0.286 | 17.558 → 5.431 | 6.600 → 1.591 | 4.396 → 1.665 | 0.032 → 0.031 | 0.009 → 0.009 | 1.921 → 0.439 | — → — |
+| Methane | 1 × 4 | 0.081 → 0.033 | 1.053 → 0.463 | 0.019 → 0.019 | 0.300 → 0.095 | 0.000 → 0.000 | 0.207 → 0.211 | 0.016 → 0.015 | — → — |
+| Cdia | 1 × 4 | 0.902 → 0.266 | 9.922 → 2.925 | 0.087 → 0.032 | 0.173 → 0.081 | 0.018 → 0.018 | 0.001 → 0.001 | 2.524 → 0.531 | — → 0.373 |
+| GaAs · SOC | 1 × 4 | 0.843 → 0.280 | 12.640 → 4.201 | 3.753 → 1.330 | 1.460 → 0.598 | 0.029 → 0.028 | 0.005 → 0.005 | 2.954 → 1.273 | — → — |
+| BCC Fe | 1 × 4 | 0.929 → 0.281 | 17.648 → 5.332 | 6.633 → 1.598 | 4.432 → 1.663 | 0.033 → 0.032 | 0.010 → 0.009 | 1.919 → 0.436 | — → — |
 
 </details>
 
