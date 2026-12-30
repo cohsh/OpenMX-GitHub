@@ -122,6 +122,26 @@ embedding step projects several columns together. Test a partial final
 panel and a small workspace. Check the diagonalization interval separately
 from overall runtime, since the two need not improve together.
 
+### Spinor DC diagnostic
+
+The standard GaAs spin–orbit case uses the band solver. Its result
+does not establish the accuracy of a local DC calculation. To check the
+latter, start with the v1 `gaas-soc` input and set `scf.EigenvalueSolver`
+to `DC` and `scf.Kgrid` to `1 1 1`. Keep the original basis, grid,
+temperature, spin initialization and `scf.criterion` of `1.0e-10`.
+Use one MPI rank, two OpenMP threads and one numerical library thread.
+Repeat both calculations in fresh directories.
+
+In a separate comparison of upstream `a4a8d49` and fork `e8f66cf`,
+both SCF cycles terminated with converged status. The changes in total
+spin moment and maximum force component exceeded the v1 limits of
+1e-7 μB and 1e-9 Ha/Bohr, respectively. A repeat of the fork calculation
+also exceeded the spin tolerance. Reducing `scf.Mixing.History` from 30
+to 6 in both inputs reduced the discrepancy but did not bring the total
+spin moment within tolerance. This diagnostic remains unresolved and
+has no reported speedup. Check the density residual, spin moments and
+forces independently of the energy stopping criterion.
+
 ## Local DC-LNO solves
 
 Use `run_study large silicon --case silicon-lno --direct` with the
