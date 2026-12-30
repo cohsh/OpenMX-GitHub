@@ -181,6 +181,10 @@ call counts and rank-local values. Several scopes overlap.
   `Hamiltonian_Entry` measures the barrier before the stage clock starts.
   The exit barrier includes waiting for other ranks. Integration includes
   transfers when the orbital grid runs on a device.
+  For the CPU row pairs, test both odd and even orbital counts. The
+  v1 standard GaAs and BCC Fe inputs exercise 13 and 22 orbitals per
+  atom, respectively. Check the integration time per call separately
+  from total wall time, which can vary with SCF convergence and I/O.
 - Within the potential, `Potential_XC`, `Potential_Map`, `Potential_Fields`,
   `Potential_Combine` and `Potential_Transfer` separate XC evaluation, the
   D-to-B copy, neutral-atom and external fields, summation and the B-to-C
