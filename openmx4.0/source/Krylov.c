@@ -321,22 +321,32 @@ static inline double krylov_dot(const double *a, const double *b, int n, int row
   return sum;
 }
 
-/* Compute one projected column per worker. Only a single cluster
-   vector is needed to form both the cross and buffer contributions. */
+/* Form H12 U2 and H22 U2 in panels. During embedding, both the
+   rectangular projection workspace and the reduced square are idle.
+   A worker needs a separate vector only if the shared space cannot
+   hold one cluster column for each member of the active team. */
 static void krylov_embedding(KrylovLayout layout, KrylovWork w, int atom, int *offset,
-                             double ****h, const double *basis, double **embedding)
+                             double ****h, double *basis, double **embedding)
 {
   int center = M2G[atom], shell = FNAN[center]+1, last = FNAN[center]+SNAN[center];
-  int block = EKC_core_size[atom], n = w.stride;
+  int n = w.stride, k = w.states;
+  if (n==w.core){
+    for (int i=1; i<=k; i++) memset(embedding[i]+1,0,sizeof(double)*k);
+    return;
+  }
 #pragma omp parallel if(layout.within_atom)
   {
-    double *buffer = Force_Zeros(n,sizeof(*buffer));
+    int team = omp_get_num_threads(), id = omp_get_thread_num();
+    size_t available = (size_t)w.core*k/n/team;
+    int width = available>32 ? 32 : (available ? (int)available : 1);
+    double *panel = available ? w.coefficients+(size_t)id*width*n : Force_Zeros(n,sizeof(double));
+    double one = 1.0, zero = 0.0;
     for (int part=0; part<2; part++){
-      int start = part ? w.core : 0, stop = part ? n : w.core;
+      int start = part ? w.core : 0, length = part ? n-w.core : w.core;
 #pragma omp for schedule(static,1)
-      for (int col=0; col<w.states; col++){
-        const double *v = basis+1+(size_t)col*n;
-        memset(buffer+start,0,sizeof(double)*(stop-start));
+      for (int col=0; col<k; col+=width){
+        int count = k-col<width ? k-col : width;
+        memset(panel,0,sizeof(double)*length*count);
         for (int i=part ? shell : 0; i<=(part ? last : shell-1); i++){
           int left = natn[center][i], rows = band_orbitals(left);
           for (int j=shell; j<=last; j++){
@@ -344,41 +354,33 @@ static void krylov_embedding(KrylovLayout layout, KrylovWork w, int atom, int *o
             if (pair<0) continue;
             int cols = band_orbitals(natn[center][j]);
             double **matrix = h[S_G2M[left]][pair];
-            for (int m=0; m<rows; m++)
-              buffer[offset[i]-1+m] += krylov_dot(matrix[m],v+offset[j]-1,cols,m,rows);
+            for (int v=0; v<count; v++){
+              const double *u = basis+(size_t)(col+v)*n+offset[j];
+              double *dst = panel+(size_t)v*length+(offset[i]-1-start);
+              for (int m=0; m<rows; m++) dst[m] += krylov_dot(matrix[m],u,cols,m,rows);
+            }
           }
         }
-        for (int row=0; row<w.states; row++){
-          const double *u = basis+1+(size_t)row*n;
-          double cell = krylov_dot(u+start,buffer+start,stop-start,row%block,block);
-          if (part) embedding[row+1][col+1] += cell;
-          else embedding[row+1][col+1] = cell;
-        }
+        F77_NAME(dgemm,DGEMM)("T","N",&k,&count,&length,&one,basis+1+start,&n,
+                              panel,&length,&zero,w.matrix+(size_t)col*k,&k);
       }
-      if (!part){
-#pragma omp for schedule(static,1)
-        for (int i=1; i<=w.states; i++){
-          embedding[i][i] *= 2.0;
-          for (int j=i+1; j<=w.states; j++){
-            double value = embedding[i][j]+embedding[j][i];
-            embedding[i][j] = value;
-            embedding[j][i] = value;
-          }
+      /* The first product contributes both cross terms. The buffer
+         product contributes once, with its original row orientation. */
+#pragma omp for schedule(static)
+      for (int i=0; i<k; i++){
+        for (int j=0; j<k; j++){
+          double value = w.matrix[(size_t)j*k+i];
+          if (part) embedding[i+1][j+1] += value;
+          else embedding[i+1][j+1] = value+w.matrix[(size_t)i*k+j];
         }
       }
     }
-    free(buffer);
+    if (!available) free(panel);
   }
 }
 
-double Krylov(char *mode,
-              int SCF_iter,
-              double *****Hks,
-              double *****ImNL,
-              double ****OLP0,
-              double *****CDM,
-              double *****EDM,
-              double Eele0[2], double Eele1[2])
+double Krylov(char *mode, int SCF_iter, SpinBlocks Hks, SpinBlocks ImNL, double ****OLP0,
+              SpinBlocks CDM, SpinBlocks EDM, double Eele0[2], double Eele1[2])
 {
   if ((SpinP_switch!=0 && SpinP_switch!=1) || SO_switch){
     fprintf(stderr,"The Krylov solver requires a scalar or collinear Hamiltonian.\n");

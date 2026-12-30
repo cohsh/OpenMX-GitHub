@@ -21,8 +21,6 @@
 #include "openmx_profile.h"
 #include <omp.h>
 
-typedef double *****DcBlocks;
-
 /* Store each basis in its final BLAS layout for the lifetime of
    the neighbor list. Releasing it does not require that list. */
 void Allocate_DC_Overlap(int report)
@@ -206,7 +204,7 @@ static void dc_occupations(const DcPoles *poles, double ***energies, double ***w
 /* Walk contiguous poles in ascending energy order. Reuse the projected
    weight array for occupations once the chemical potential is fixed. */
 static void dc_density(const DcPoles *poles, double ***energies, double ***weights,
-                       double limit, DcBlocks density, DcBlocks weighted)
+                       double limit, SpinBlocks density, SpinBlocks weighted)
 {
   int nc = SpinP_switch==3;
   int extra = nc && dc_imaginary();
@@ -256,7 +254,7 @@ static void dc_density(const DcPoles *poles, double ***energies, double ***weigh
   }
 }
 
-static void dc_bond_energy(DcBlocks density, DcBlocks hks, DcBlocks imag, double *total)
+static void dc_bond_energy(SpinBlocks density, SpinBlocks hks, SpinBlocks imag, double *total)
 {
   double local[2] = {0.0,0.0};
   int extra = SpinP_switch==3 && dc_imaginary();
@@ -372,8 +370,8 @@ static void dc_dos(DcSpectrum spectrum, double ****OLP0, int myid)
   if (fclose(fp_eig)) dc_error("cannot write the DOS descriptor");
 }
 
-double Divide_Conquer(char *mode, int SCF_iter, DcBlocks Hks, DcBlocks ImNL, double ****OLP0,
-                      DcBlocks CDM, DcBlocks EDM, double Eele0[2], double Eele1[2])
+double Divide_Conquer(char *mode, int SCF_iter, SpinBlocks Hks, SpinBlocks ImNL, double ****OLP0,
+                      SpinBlocks CDM, SpinBlocks EDM, double Eele0[2], double Eele1[2])
 {
   static int firsttime = 1;
   int myid;

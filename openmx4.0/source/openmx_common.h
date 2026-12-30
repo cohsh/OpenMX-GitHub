@@ -3203,36 +3203,39 @@ double EC(char *mode,
 	  double *****EDM,
 	  double Eele0[2], double Eele1[2]);
 
+/* Spin component, local atom, neighbor, row and column. */
+typedef double *****SpinBlocks;
+
 double Divide_Conquer(char *mode,
                       int SCF_iter,
-                      double *****Hks,
-                      double *****ImNL,
+                      SpinBlocks Hks,
+                      SpinBlocks ImNL,
                       double ****OLP0,
-                      double *****CDM,
-                      double *****EDM,
+                      SpinBlocks CDM,
+                      SpinBlocks EDM,
                       double Eele0[2], double Eele1[2]);
 
 double Divide_Conquer_LNO(char *mode,
                           int MD_iter,
                           int SCF_iter,
                           int SucceedReadingDMfile,
-                          double *****Hks,
-                          double *****ImNL,
+                          SpinBlocks Hks,
+                          SpinBlocks ImNL,
                           double ****OLP0,
-                          double *****CDM,
-                          double *****EDM,
+                          SpinBlocks CDM,
+                          SpinBlocks EDM,
                           double Eele0[2], double Eele1[2]);
 
 double Krylov(char *mode,
               int SCF_iter,
-              double *****Hks,
-              double *****ImNL,
+              SpinBlocks Hks,
+              SpinBlocks ImNL,
               double ****OLP0,
-              double *****CDM,
-              double *****EDM,
+              SpinBlocks CDM,
+              SpinBlocks EDM,
               double Eele0[2], double Eele1[2]);
-double Divide_Conquer_Dosout(double *****Hks,
-                             double *****ImNL,
+double Divide_Conquer_Dosout(SpinBlocks Hks,
+                             SpinBlocks ImNL,
                              double ****OLP0);
 double EGAC_DFT( char *mode,
                  int SCF_iter,

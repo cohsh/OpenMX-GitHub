@@ -25,7 +25,6 @@
 #include "openmx_profile.h"
 
 /* Spin, local atom, neighbor, row and column. */
-typedef double *****SpinBlocks;
 
 enum { PotentialBlock = 8 };
 
