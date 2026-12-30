@@ -40,6 +40,31 @@ Median seconds, reference → development. Stage maxima can overlap.
 
 </details>
 
+2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/92b64045038813dc826250e555800d0ad3ec57131e182a07ec8a161830878f4f.json)
+
+**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [bb15482](https://github.com/cohsh/OpenMX-GitHub/commit/bb1548241050de96ad84c5fd148b23c53bed2060) · 2026-12-30 · [Record](benchmarks/history/2026-12-30-large-4c23436b7822.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 355.412 | 92.607 | 3.838× | 1318.54 | 1299.96 | 8 | 104 | 1 | 8 | 1×1×1 | 56×56×56 | 3.57e-08 | 3.93e-09 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Si · DC-LNO | 1 × 8 | 17/18, 17/18, 17/18 | -1.41% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Si · DC-LNO | 1 × 8 | 20.674 → 4.967 | 351.450 → 89.402 | 339.065 → 83.563 | 4.084 → 2.529 | 0.074 → 0.071 | 0.070 → 0.071 | 2.612 → 0.685 |
+
+</details>
+
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](benchmarks/environments/120ecf46d5bed565c15dbe25379b62f9e035356137d75e0a8a2f22b0be80f12a.json)
 
 **materials v3 · subset · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [7984a3c](https://github.com/cohsh/OpenMX-GitHub/commit/7984a3c3ceb89a959026a2aa5ad1a92ee980dbbc) · 2026-12-29 · [Record](benchmarks/history/2026-12-29-materials-857060ea1604.json)
