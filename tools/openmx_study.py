@@ -18,12 +18,15 @@ RADIAL = ("bessel", "radial_transform", "setpara_dft", *TWO_CENTER,
           "ft_proexpn_vna", "ft_vna", "radial_interpolation", "kumof", "vh_atomf",
           "vnaf", "phif")
 HARTREE = ("eh0", "total_energy")
+LOCAL_MATRICES = ("truncation.", "free_arrays.")
+ORDER_N = ("order_n_cluster", "force_density.", "eigen_lapack", *LOCAL_MATRICES)
 FOCUS = (
     (("divide_conquer_lno", "lno_solver", "lno_cuda", "lno.c", "grid_cuda", "grid_device", "cuda_device"), "v1", "large", "silicon-lno"),
-    (("divide_conquer.",), "v1", "large", "diamond-dc"),
-    (("krylov",), "v1", "large", "diamond-krylov"),
+    (("divide_conquer.", "divide_conquer_dosout.", "dc_solver.", *ORDER_N), "v1", "large", "diamond-dc"),
+    (("krylov", *ORDER_N), "v1", "large", "diamond-krylov"),
     (("mixing", "pulay", "spin", "hubbard"), "v1", "large", "fe-bcc-16"),
-    (("force", "stress", "projector", "md_", "geoopt", *TWO_CENTER, *HARTREE), "v1", "large", "methane-ef"),
+    (("force", "stress", "projector", "md_", "geoopt", *TWO_CENTER, *HARTREE, *LOCAL_MATRICES),
+     "v1", "large", "methane-ef"),
     (("noncol", "spin", "force", "projector", *RADIAL), "v1", "scaling", "gaas-soc"),
     (("band_", "mpi", "openmp", "fft"), "v1", "scaling", "diamond-64"),
     (("band_", "eigen", "elpa", "kpoint"), "v2", "kmesh", "d8-k8"),

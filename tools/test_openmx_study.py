@@ -28,6 +28,12 @@ class StudyTests(unittest.TestCase):
         for path in ("Divide_Conquer_LNO.c", "lno_solver.h", "lno_cuda.h", "LNO.c"):
             self.assertEqual(study.focus([path]), standard + [
                 dict(version="v1", set="large", case="silicon-lno")])
+        for path in ("dc_solver.h", "Divide_Conquer_Dosout.c", "Divide_Conquer.c"):
+            self.assertEqual([r["case"] for r in study.focus([path])], [None, "diamond-dc"])
+        for path in ("order_n_cluster.h", "Eigen_lapack.c", "force_density.c", "truncation.c"):
+            cases = [r["case"] for r in study.focus([path, path])]
+            self.assertEqual(cases[:3], [None, "diamond-dc", "diamond-krylov"])
+        self.assertIn("methane-ef", [r["case"] for r in study.focus(["Free_Arrays.c"])])
         selected = study.focus(["source/Force.c", "force_projector.c", "Force.c"])
         self.assertEqual(selected[0], standard[0])
         self.assertEqual([row["set"] for row in selected], ["standard", "large", "scaling", "size"])
