@@ -36,8 +36,28 @@ typedef struct {
   double **matrix[4];
 } PotentialPair;
 
-/* Update independent columns together. Each matrix element visits the
-   overlap points in their original order, starting from its existing value. */
+/* Adjacent rows reuse the same neighbor orbitals. Keep the original
+   order of the grid points in each matrix element. */
+OPENMX_INLINE void update_rows(const PotentialPair *pair, int spin, int first,
+                               int rows, int count, const double *weight,
+                               const Type_Orbs_Grid *const *left,
+                               const double right[][pair->cols])
+{
+  double factor[2][PotentialBlock];
+  for (int r=0; r<rows; r++)
+    for (int p=0; p<count; p++) factor[r][p] = weight[p]*left[p][first+r];
+
+  double **matrix = pair->matrix[spin]+first;
+#pragma omp simd
+  for (int j=0; j<pair->cols; j++){
+    double value[2];
+    for (int r=0; r<rows; r++) value[r] = matrix[r][j];
+    for (int p=0; p<count; p++)
+      for (int r=0; r<rows; r++) value[r] += factor[r][p]*right[p][j];
+    for (int r=0; r<rows; r++) matrix[r][j] = value[r];
+  }
+}
+
 OPENMX_INLINE void add_potential_block(const PotentialPair *pair, int first, int count)
 {
   const Type_Orbs_Grid *left[PotentialBlock];
@@ -56,17 +76,11 @@ OPENMX_INLINE void add_potential_block(const PotentialPair *pair, int first, int
     double weight[PotentialBlock];
     for (int p=0; p<count; p++) weight[p] = GridVol*Vpot_Grid[spin][grid[p]];
 
-    for (int i=0; i<pair->rows; i++){
-      double factor[PotentialBlock];
-      for (int p=0; p<count; p++) factor[p] = weight[p]*left[p][i];
-      double *row = pair->matrix[spin][i];
-#pragma omp simd
-      for (int j=0; j<pair->cols; j++){
-        double value = row[j];
-        for (int p=0; p<count; p++) value += factor[p]*right[p][j];
-        row[j] = value;
-      }
-    }
+    int i = 0;
+    for (; i+1<pair->rows; i+=2)
+      update_rows(pair, spin, i, 2, count, weight, left, right);
+    if (i<pair->rows)
+      update_rows(pair, spin, i, 1, count, weight, left, right);
   }
 }
 
