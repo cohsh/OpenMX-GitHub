@@ -213,39 +213,16 @@ static int dc_collinear(int atom, int *offset, double *****hks, double ****overl
   return r;
 }
 
-/* Transpose a leading rectangle with rows <= cols in the square
-   workspace. No conjugation is involved in changing storage order. */
-static void dc_transpose(dcomplex **a, int rows, int cols)
+/* Dot a real overlap vector into a contiguous complex row. All three
+   transforms traverse their physical orbitals in ascending order. */
+static inline dcomplex dc_spin_dot(int count, const double *x, const dcomplex *v)
 {
-  for (int i=1; i<=rows; i++){
-    for (int j=i+1; j<=cols; j++){
-      dcomplex z = a[i][j];
-      if (j<=rows) a[i][j] = a[j][i];
-      a[j][i] = z;
-    }
+  dcomplex z = {0.0,0.0};
+  for (int k=0; k<count; k++){
+    z.r += x[k]*v[k].r;
+    z.i += x[k]*v[k].i;
   }
-}
-
-/* A real overlap vector multiplies both parts of each spinor.
-   Vectorize independent columns and retain orbital summation order. */
-static void dc_spin_row(int cols, int count, const double *weight, int stride,
-                        dcomplex **src, int step, dcomplex *dst)
-{
-  enum { block = 16 };
-  for (int j=1; j<=cols; j+=block){
-    int width = cols-j+1<block ? cols-j+1 : block;
-    double re[block]={0}, im[block]={0};
-    for (int k=0; k<count; k++){
-      const dcomplex *row = src[k*step]+j;
-      double x = weight[(size_t)k*stride];
-#pragma omp simd
-      for (int l=0; l<width; l++){
-        re[l] += row[l].r*x;
-        im[l] += row[l].i*x;
-      }
-    }
-    for (int l=0; l<width; l++) dst[j+l] = (dcomplex){re[l],im[l]};
-  }
+  return z;
 }
 
 /* The full basis groups spins in two blocks. The retained space
@@ -253,19 +230,32 @@ static void dc_spin_row(int cols, int count, const double *weight, int stride,
 static void dc_spinor_solve(DcSpace s, dcomplex **h, dcomplex **c)
 {
   int n = s.n, r = n-s.first+1, full = 2*n, kept = 2*r;
-  dc_transpose(h,full,full);
+  double *x = Force_Zeros(n,sizeof(*x));
   for (int pass=0; pass<2; pass++){
     dcomplex **src = pass ? c : h, **dst = pass ? h : c;
-    int cols = pass ? kept : full;
-    for (int i=0; i<r; i++)
-      for (int spin=0; spin<2; spin++)
-        dc_spin_row(cols,n,&s.x[1][s.first+i],n+1,src+1+spin*n,1,dst[2*i+1+spin]);
-    if (!pass) dc_transpose(c,kept,full);
+    for (int i=0; i<r; i++){
+      for (int k=0; k<n; k++) x[k] = s.x[1+k][s.first+i];
+      for (int spin=0; spin<2; spin++){
+        int row = 2*i+1+spin;
+        /* Store (H X)^T first. Both Hermitian drivers read only the
+           lower triangle of X^T H X in the second pass. */
+        int cols = pass ? row : full;
+        for (int j=1; j<=cols; j++)
+          dst[row][j] = dc_spin_dot(n,x,src[j]+1+spin*n);
+      }
+    }
   }
+  free(x);
   EigenBand_lapack(h,s.values,kept,kept,1);
-  for (int i=1; i<=s.core; i++)
-    for (int spin=0; spin<2; spin++)
-      dc_spin_row(kept,r,&s.x[i][s.first],1,h+1+spin,2,c[i+spin*n]);
+  dcomplex *v = Force_Zeros(r,sizeof(*v));
+  for (int k=1; k<=kept; k++){
+    for (int spin=0; spin<2; spin++){
+      for (int j=0; j<r; j++) v[j] = h[2*j+1+spin][k];
+      for (int i=1; i<=s.core; i++)
+        c[i+spin*n][k] = dc_spin_dot(r,s.x[i]+s.first,v);
+    }
+  }
+  free(v);
 }
 
 static int dc_imaginary(void)
