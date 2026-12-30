@@ -15,7 +15,10 @@ For conventional DC, run the [local eigensystem checks](../../openmx4.0/tests/RE
 For changes shared with Krylov, exercise both [order-N controls](../../docs/benchmarks.md#order-n-solver-checks).
 For DC-LNO or orbital grids, use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
 Verify device use at each geometry, then hide the device to check CPU recovery.
-For grid changes, use the diamond stress case and a methane relaxation
+For grid changes, check [redistribution](../../openmx4.0/tests/README.md#grid-redistribution)
+on one and four ranks. After changes to the Poisson or SCF transforms, run the
+[distributed FFT checks](../../openmx4.0/tests/README.md#distributed-fft-checks)
+on the same layouts. Use the diamond stress case and a methane relaxation
 to check derivatives and cache invalidation across steps.
 
 For an example of isolating a grid correction from a mixing change,

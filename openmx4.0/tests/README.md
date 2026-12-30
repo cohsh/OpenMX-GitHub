@@ -128,6 +128,23 @@ uses both spin components even without polarization. The subsequent
 nonmagnetic update copies the first component to the second. Verify the
 two partial core densities separately in the halo.
 
+## Distributed FFT checks
+
+The optional `test-fft-grid` target uses direct Fourier sums on grids
+of at most 60 points. Run it after changes to the Poisson transforms,
+grid partitioning or the SCF inverse transform.
+
+```sh
+make -C openmx4.0/source test-fft-grid
+mpirun -np 1 openmx4.0/source/test-fft-grid
+mpirun -np 4 openmx4.0/source/test-fft-grid
+```
+
+The four-rank run reverses communicator order and includes empty ranks
+and a middle partition larger than the real-space output. Both runs
+check mixed odd and even lengths, planar normalization, shared buffers,
+preservation of distinct inputs and reuse after a grid change.
+
 ## Force and stress checks
 
 Build `test-force-density` separately and run it with one MPI rank and

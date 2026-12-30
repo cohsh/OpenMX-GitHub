@@ -365,10 +365,11 @@ test-fft: ../tests/fft_index.c fft_index.h
 test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-grid-exchange: ../tests/grid_exchange.c atom_grid.h libopenmx_api.a
+test-fft-grid: ../tests/fft_transform.c fft_lines.h tran_prototypes.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
 test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
-test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
+test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-fft-grid test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -535,7 +536,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-fft-grid test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
 
 #
 #
