@@ -117,7 +117,10 @@ orbitals. Projection uses the core rows with the full column stride.
 Check both a buffered cluster and a cluster with no buffer. With at
 least as many MPI ranks as atoms and more than one OpenMP thread,
 the basis routines parallelize work within an atom. The fixed 512-atom
-case exercises parallelism across atoms.
+case exercises parallelism across atoms. For buffered clusters, the
+embedding step projects several columns together. Test a partial final
+panel and a small workspace. Check the diagonalization interval separately
+from overall runtime, since the two need not improve together.
 
 ## Local DC-LNO solves
 
