@@ -11,6 +11,8 @@
 ***********************************************************************/
 
 #include <stdio.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -19,6 +21,7 @@
 #include "mpi.h"
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
+#include "band_solver.h"
 #include <omp.h>
 
 #define  measure_time   0
@@ -76,15 +79,6 @@ static double Krylov_Col(char *mode,
   Matomnum==1 && openmp_threads_num>1
 *******************************************************/
 
-static double Krylov_Col_trd(char *mode,
-			 int SCF_iter,
-			 double *****Hks,
-			 double ****OLP0,
-			 double *****CDM,
-			 double *****EDM,
-			 double Eele0[2],
-			 double Eele1[2]);
-
 static void Generate_pMatrix_trd( int myid, int spin, int Mc_AN, double *****Hks, double ****OLP0, double **invS,
                               double ***Krylov_U, double ***Krylov_U_OLP, double **inv_RS, int *MP,
                               int *Msize, int *Msize2, int *Msize3, int *Msize4, int Msize2_max, 
@@ -121,48 +115,176 @@ double Krylov(char *mode,
               double *****EDM,
               double Eele0[2], double Eele1[2])
 {
-  double time0;
+  if ((SpinP_switch==0 || SpinP_switch==1) && SO_switch==0)
+    return Krylov_Col(mode,SCF_iter,Hks,OLP0,CDM,EDM,Eele0,Eele1);
 
-  /****************************************************
-         collinear without spin-orbit coupling
-  ****************************************************/
-
-  if ( (SpinP_switch==0 || SpinP_switch==1) && SO_switch==0 ){
-
-    if(atomnum<=NUMPROCS_MPI_COMM_WORLD && 1<openmp_threads_num) 
-      time0 = Krylov_Col_trd(mode, SCF_iter, Hks, OLP0, CDM, EDM, Eele0, Eele1);
-    else
-      time0 = Krylov_Col(mode, SCF_iter, Hks, OLP0, CDM, EDM, Eele0, Eele1);
-  }
-
-  /****************************************************
-         collinear with spin-orbit coupling
-  ****************************************************/
-
-  else if ( (SpinP_switch==0 || SpinP_switch==1) && SO_switch==1 ){
-    printf("Spin-orbit coupling is not supported for collinear DFT calculations.\n");
-    MPI_Finalize();
-    exit(1);
-  }
-
-  /****************************************************
-   non-collinear with and without spin-orbit coupling
-  ****************************************************/
-
-  else if (SpinP_switch==3){
+  if (SpinP_switch==3)
     printf("The O(N) Krylov subspace method is not supported for non-collinear DFT calculations.\n");
-    MPI_Finalize();
-    exit(1);
-  }
-
-  return time0;
+  else
+    printf("Spin-orbit coupling is not supported for collinear DFT calculations.\n");
+  MPI_Finalize();
+  exit(EXIT_FAILURE);
 }
 
+/* The first shell is the active part of each Krylov vector. The full
+   vector, including its buffer, is the leading dimension for BLAS. */
+typedef struct {
+  int core, stride, states;
+  double *matrix, *values, *coefficients;
+} KrylovWork;
 
+static int krylov_layout(int atom, int *offset, int *core)
+{
+  int center = M2G[atom], count = 0;
+  for (int h=0; h<=FNAN[center]+SNAN[center]; h++){
+    int orbitals = band_orbitals(natn[center][h]);
+    if (orbitals<0 || orbitals>INT_MAX-4-count){
+      fprintf(stderr,"Invalid local Krylov orbital count.\n");
+      abort();
+    }
+    if (offset) offset[h] = count+1;
+    count += orbitals;
+    if (h==FNAN[center]) *core = count;
+  }
+  return count;
+}
 
+static KrylovWork krylov_workspace(int atom, int *offset, int states)
+{
+  int core = 0;
+  int stride = krylov_layout(atom,offset,&core);
+  /* Eigen_lapack2 accepts a one-based square matrix and returns compact
+     eigenvectors. The two rectangular products share one buffer. */
+  size_t order = core>states ? (size_t)core : (size_t)states+1;
+  size_t limit = SIZE_MAX/sizeof(double);
+  if (core<=0 || core>stride || states<=0 || states==INT_MAX ||
+      order>limit/order || (size_t)core>(limit-order*order)/states ||
+      (size_t)states+1>limit-order*order-(size_t)core*states){
+    fprintf(stderr,"Invalid local Krylov matrix size.\n");
+    abort();
+  }
+  size_t square = order*order, product = (size_t)core*states;
+  double *matrix = malloc((square+product+states+1)*sizeof(*matrix));
+  if (!matrix){
+    fprintf(stderr,"Cannot allocate the local Krylov matrices.\n");
+    abort();
+  }
+  return (KrylovWork){core,stride,states,matrix,matrix+square+product,matrix+square};
+}
 
+static void krylov_elapsed(double *times, int stage, double *start)
+{
+  if (times){
+    double now;
+    dtime(&now);
+    times[stage] += now-*start;
+    *start = now;
+  }
+}
 
+static void krylov_project(KrylovWork w, double *basis, double **embedding,
+                           double *times, double *start)
+{
+  double one = 1.0, zero = 0.0;
+  double *h = w.matrix, *c = w.coefficients;
+  int n = w.core, k = w.states;
+  /* Entry zero stores the number of null vectors. Only the first n
+     entries of each physical column contribute to the core projection. */
+  double *u = basis+1;
+  F77_NAME(dgemm,DGEMM)("N","N",&n,&k,&n,&one,h,&n,u,&w.stride,&zero,c,&n);
+  krylov_elapsed(times,6,start);
+  F77_NAME(dgemm,DGEMM)("T","N",&k,&k,&n,&one,u,&w.stride,c,&n,&zero,h,&k);
+  krylov_elapsed(times,7,start);
 
+  for (int i=0; i<(int)basis[0]; i++) h[(size_t)i*k+i] = 1.0e+3;
+  /* Expand in reverse row order to preserve the compact input. */
+  for (int i=k-1; i>=0; i--)
+    for (int j=0; j<k; j++)
+      h[(size_t)(i+1)*(k+1)+j+1] = h[(size_t)i*k+j]+embedding[i+1][j+1];
+  krylov_elapsed(times,8,start);
+  Eigen_lapack2(h,k+1,w.values,k,k);
+  krylov_elapsed(times,9,start);
+  F77_NAME(dgemm,DGEMM)("T","T",&k,&n,&k,&one,h,&k,u,&w.stride,&zero,c,&k);
+  krylov_elapsed(times,10,start);
+}
+
+static size_t krylov_poles(int low, int high)
+{
+  return (size_t)(high-low)+1;
+}
+
+static void krylov_residue_memory(const int *core, int **low, int **high)
+{
+  size_t entries = SpinP_switch+1; /* One dummy entry per spin. */
+  for (int spin=0; spin<=SpinP_switch; spin++){
+    for (int atom=1; atom<=Matomnum; atom++){
+      size_t rows = band_orbitals(M2G[atom]);
+      entries += rows*core[atom]*krylov_poles(low[spin][atom],high[spin][atom]);
+    }
+  }
+  PrintMemory("Krylov: Residues",sizeof(double)*entries,NULL);
+}
+
+static void krylov_local_states(KrylovWork w, int atom, int spin, const int *offset,
+                                double ****hks, double ***cdm, double ***edm,
+                                double ****residues, double *energy, int *low, int *high,
+                                double *times)
+{
+  double start;
+  if (times) dtime(&start);
+  int center = M2G[atom];
+  for (int a=0; a<=FNAN[center]; a++){
+    int left = natn[center][a];
+    int rows = band_orbitals(left);
+    for (int b=0; b<=FNAN[center]; b++){
+      int pair = RMI1[atom][a][b];
+      int cols = band_orbitals(natn[center][b]);
+      for (int i=0; i<rows; i++){
+        double *row = w.matrix+(size_t)(offset[a]-1+i)*w.core+(offset[b]-1);
+        if (pair<0) memset(row,0,sizeof(*row)*cols);
+        else memcpy(row,hks[S_G2M[left]][pair][i],sizeof(*row)*cols);
+      }
+    }
+  }
+  krylov_elapsed(times,5,&start);
+  krylov_project(w,Krylov_U[spin][atom],EC_matrix[spin][atom],times,&start);
+
+  memcpy(energy,w.values+1,sizeof(*energy)*w.states);
+  /* Retain the first pole above each bound of the 10 eV window. */
+  const double range = 0.367493245;
+  int lo = 0, hi = w.states-1;
+  for (int i=0; i<w.states; i++){
+    if (ChemP-range<energy[i]){ lo = i; break; }
+  }
+  for (int i=0; i<w.states; i++){
+    if (ChemP+range<energy[i]){ hi = i; break; }
+  }
+  *low = lo;
+  *high = hi;
+  int rows = band_orbitals(center);
+  for (int h=0; h<=FNAN[center]; h++){
+    int cols = band_orbitals(natn[center][h]);
+    for (int i=0; i<rows; i++){
+      const double *left = w.coefficients+(size_t)i*w.states;
+      for (int j=0; j<cols; j++){
+        const double *right = w.coefficients+(size_t)(offset[h]-1+j)*w.states;
+        for (int s=0; s<lo; s++){
+          double weight = left[s]*right[s];
+          cdm[h][i][j] += weight;
+          edm[h][i][j] += weight*energy[s];
+        }
+        double *poles = malloc(sizeof(*poles)*krylov_poles(lo,hi));
+        if (!poles){
+          fprintf(stderr,"Cannot allocate Krylov residues.\n");
+          abort();
+        }
+        residues[h][i][j] = poles;
+        for (int s=lo; s<=hi; s++) poles[s-lo] = left[s]*right[s];
+      }
+    }
+  }
+  krylov_elapsed(times,11,&start);
+}
 
 static double Krylov_Col(char *mode,
 			 int SCF_iter,
@@ -173,35 +295,28 @@ static double Krylov_Col(char *mode,
 			 double Eele0[2],
 			 double Eele1[2])
 {
+  /* With at most one atom per rank the basis routines distribute their
+     own loops. Otherwise the outer team distributes atoms. */
+  const int within_atom = atomnum<=NUMPROCS_MPI_COMM_WORLD && openmp_threads_num>1;
   static int firsttime=1,recalc_firsttime=1,recalc_flag;
-  int Mc_AN,Gc_AN,i,is,js,Gi,wan,wanA,wanB,Anum;
-  int num,NUM0,NUM,NUM1,n2,Cwan,Hwan,Rn2;
-  int size1,size2,max_size1,max_size2;
-  int ih,ig,ian,j,kl,jg,jan,Bnum,m,n,spin,i2,ip;
-  int k,l,i1,j1,P_min,m_size,q1,q2,csize,Residues_size;
-  int h_AN1,Mh_AN1,h_AN2,Gh_AN1,Gh_AN2,wan1,wan2;
-  int po,po1,loopN,tno1,tno2,h_AN,Gh_AN,rl1,rl2,rl;
-  int MA_AN,GA_AN,tnoA,GB_AN,tnoB,ct_on;
-  int Msize2_max;
   static double TZ;
-  double My_TZ,sum,FermiF,time0,srt;
-  double sum00,sum10,sum20,sum30;
-  double sum01,sum11,sum21,sum31;
-  double sum02,sum12,sum22,sum32;
-  double sum03,sum13,sum23,sum33;
-  double tmp0,tmp1,tmp2,tmp3,b2,co,x0,Sx,Dx,xmin,xmax;
+  int Mc_AN,Gc_AN,i,wan,wanA,wanB;
+  int num,n2,Cwan,Hwan;
+  int size1,size2;
+  int j,n,spin,k,l,i1;
+  size_t m_size;
+  int po,loopN,tno1,tno2,h_AN,Gh_AN;
+  int MA_AN,GA_AN,tnoA,GB_AN,tnoB;
+  int Msize2_max;
+  double My_TZ,FermiF,time0,tmp1;
   double My_Num_State,Num_State,x,Dnum;
-  double emin,emax,de;
   double TStime,TEtime,Stime1,Etime1;
   double Stime2,Etime2;
-  double time1,time2,time3,time4,time5;
-  double time6,time7,time8,time9,time10;
-  double time11,time12,time13,time14,time15,time16;
-  double Erange;
+  double time1,time2,time3,time4,time12,time13,time14,time15,time16;
+  double core_time[12] = {0};
   double My_Eele0[2],My_Eele1[2];
   double max_x=30.0;
   double ChemP_MAX,ChemP_MIN,spin_degeneracy;
-  double spetrum_radius;
   double ***EVal;
   double ******Residues;
   double ***PDOS_DC;
@@ -215,14 +330,12 @@ static double Krylov_Col(char *mode,
   Msize2:  \sum_FNAN+SNAN Spe_Total_CNO  
   Msize3:  rlmax_EC[Mc_AN]*EKC_core_size[Mc_AN]
   Msize4:  rlmax_EC2[Mc_AN]*EKC_core_size[Mc_AN]
-  Msize5:  dimension for the last column of Residues
   *****************************************************/
 
   int *Msize;
   int *Msize2;
   int *Msize3;
   int *Msize4;
-  int *Msize5;
   int **LO_TC;
   int **HO_TC;
   int numprocs,myid,ID,IDS,IDR,tag=999;
@@ -232,7 +345,7 @@ static double Krylov_Col(char *mode,
   MPI_Request request;
 
   /* for OpenMP */
-  int OMPID,Nthrds,Nprocs;
+  int OMPID,Nthrds;
 
   /* MPI */
   MPI_Barrier(mpi_comm_level1);
@@ -246,13 +359,6 @@ static double Krylov_Col(char *mode,
     time2 = 0.0;
     time3 = 0.0;
     time4 = 0.0;
-    time5 = 0.0;
-    time6 = 0.0;
-    time7 = 0.0;
-    time8 = 0.0;
-    time9 = 0.0;
-    time10 = 0.0;
-    time11 = 0.0;
     time12 = 0.0;
     time13 = 0.0;
     time14 = 0.0;
@@ -267,64 +373,15 @@ static double Krylov_Col(char *mode,
   Msize2 = (int*)malloc(sizeof(int)*(Matomnum+1));
   Msize3 = (int*)malloc(sizeof(int)*(Matomnum+1));
   Msize4 = (int*)malloc(sizeof(int)*(Matomnum+1));
-  Msize2_max = 0;
-
-  /* find Msize */
-
-  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-    if (Mc_AN==0){
-      Msize[Mc_AN] = 1;
-    }
-    else{
-
-      Gc_AN = M2G[Mc_AN];
-
-      NUM = 0;
-      for (i=0; i<=FNAN[Gc_AN]; i++){
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	NUM += Spe_Total_CNO[wanA];
-      }
-      Msize[Mc_AN] = NUM;
-    }
-  }
-
-  /* find Msize2 and Msize2_max */
-
-  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-    if (Mc_AN==0){
-      Msize2[Mc_AN] = 1;
-    }
-    else{
-
-      Gc_AN = M2G[Mc_AN];
-
-      NUM = 0;
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	NUM += Spe_Total_CNO[wanA];
-      }
-      Msize2[Mc_AN] = NUM;
-    }
- 
-    if (Msize2_max<Msize2[Mc_AN]) Msize2_max = Msize2[Mc_AN] + 4;
-  }
-
-  /* find Msize3 and Msize4 */
-
-  Msize3[0] = 1;
-  Msize4[0] = 1;
-
+  Msize[0] = Msize2[0] = Msize3[0] = Msize4[0] = 1;
+  Msize2_max = Msize2[0];
   for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    wan = WhatSpecies[Gc_AN];
-    ct_on = Spe_Total_CNO[wan];
+    Msize2[Mc_AN] = krylov_layout(Mc_AN,NULL,&Msize[Mc_AN]);
+    if (Msize2_max<Msize2[Mc_AN]) Msize2_max = Msize2[Mc_AN];
     Msize3[Mc_AN] = rlmax_EC[Mc_AN]*EKC_core_size[Mc_AN];
     Msize4[Mc_AN] = rlmax_EC2[Mc_AN]*EKC_core_size[Mc_AN];
   }
+  Msize2_max += 4;
 
   m_size = 0;
 
@@ -340,7 +397,7 @@ static double Krylov_Col(char *mode,
   }
 
   if (firsttime){
-  PrintMemory("Krylov: EVal",  sizeof(double)*m_size,NULL);
+    PrintMemory("Krylov: EVal",  sizeof(double)*m_size,NULL);
   }
 
   if (2<=level_stdout){
@@ -370,7 +427,7 @@ static double Krylov_Col(char *mode,
   }
 
   if (firsttime){
-  PrintMemory("Krylov: PDOS_DC",sizeof(double)*m_size,NULL);
+    PrintMemory("Krylov: PDOS_DC",sizeof(double)*m_size,NULL);
   }
 
   /****************************************************
@@ -398,7 +455,7 @@ static double Krylov_Col(char *mode,
                    [FNAN[Gc_AN]+1]
                    [Spe_Total_CNO[Gc_AN]] 
                    [Spe_Total_CNO[Gh_AN]] 
-                   [HO_TC-LO_TC+3]
+                   [HO_TC-LO_TC+1]
   ****************************************************/
 
   Residues = (double******)malloc(sizeof(double*****)*(SpinP_switch+1));
@@ -433,13 +490,6 @@ static double Krylov_Col(char *mode,
         Residues[spin][Mc_AN][h_AN] = (double***)malloc(sizeof(double**)*tno1);
         for (i=0; i<tno1; i++){
           Residues[spin][Mc_AN][h_AN][i] = (double**)malloc(sizeof(double*)*tno2);
-          /* note that the array is allocated once more in the loop */
-
-	  /*
-          for (j=0; j<tno2; j++){
-            Residues[spin][Mc_AN][h_AN][i][j] = (double*)malloc(sizeof(double)*4100);
-	  }
-	  */
 
         }
       }
@@ -547,8 +597,7 @@ static double Krylov_Col(char *mode,
 
   /* find maximum size of size1 */
 
-  max_size1 = 0;
-  max_size2 = 0;
+  int max_size1 = 0, max_size2 = 0;
   for (ID=0; ID<numprocs; ID++){
     size1 = Snd_HFS_Size[ID];
     if (max_size1<size1) max_size1 = size1;
@@ -770,25 +819,15 @@ static double Krylov_Col(char *mode,
 
   if (measure_time==1) dtime(&Stime2);
 
-#pragma omp parallel shared(EKC_invS_flag,List_YOUSO,Residues,EDM,CDM,HO_TC,LO_TC,ChemP,EVal,RMI1,S_G2M,EC_matrix,recalc_flag,recalc_EM,Krylov_U,SpinP_switch,EKC_core_size,EKC_core_size_max,rlmax_EC,rlmax_EC2,time11,time10,time9,time8,time7,time6,time5,time4,time3,time2,Hks,OLP0,EKC_Exact_invS_flag,SCF_iter,Msize4,Msize3,Msize2,Msize,Msize2_max,natn,FNAN,SNAN,Spe_Total_CNO,WhatSpecies,M2G,Matomnum,myid,time_per_atom,firsttime) 
+#pragma omp parallel if(!within_atom) shared(EKC_invS_flag,List_YOUSO,Residues,EDM,CDM,HO_TC,LO_TC,ChemP,EVal,RMI1,S_G2M,EC_matrix,recalc_flag,recalc_EM,Krylov_U,SpinP_switch,EKC_core_size,EKC_core_size_max,rlmax_EC,rlmax_EC2,core_time,time4,time3,time2,Hks,OLP0,EKC_Exact_invS_flag,SCF_iter,Msize4,Msize3,Msize2,Msize,Msize2_max,natn,FNAN,SNAN,Spe_Total_CNO,WhatSpecies,M2G,Matomnum,myid,time_per_atom,firsttime)
   {
-    int OMPID,Nthrds,Nprocs;
-    int Mc_AN,Gc_AN,wan,spin;
-    int ig,ian,ih,kl,jg,jan,Bnum,m,n,rl;
-    int Anum,i,j,k,Gi,wanA,NUM,n2,csize,is,i2;
-    int i1,rl1,js,ip,po1,tno1,h_AN,Gh_AN,wanB,tno2;
+    int OMPID,Nthrds;
+    int Mc_AN,Gc_AN,spin,i,j,k;
     int *MP;
-    int KU_d1, KU_d2,lda,ldb,ldc,M,N,K;
-    double alpha, beta;
-    double **invS;
+    double **invS = NULL;
     double *LoS;
-    double *C,*KU;
-    double *H_DC,*ko;
-    double ***Krylov_U_OLP;
-    double **inv_RS;
-    double sum00,sum10,sum20,sum30,sum;
-    double tmp0,tmp1,tmp2,tmp3;
-    double Erange;
+    double ***Krylov_U_OLP = NULL;
+    double **inv_RS = NULL;
     double Stime_atom,Etime_atom;
     double Stime1,Etime1;
     double **tmpvec0;
@@ -799,7 +838,6 @@ static double Krylov_Col(char *mode,
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
 
     /* allocation of arrays */
 
@@ -835,36 +873,7 @@ static double Krylov_Col(char *mode,
       dtime(&Stime_atom);
 
       Gc_AN = M2G[Mc_AN];
-      wan = WhatSpecies[Gc_AN];
-
-      /* MP array */
-
-      Anum = 1;
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	MP[i] = Anum;
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	Anum += Spe_Total_CNO[wanA];
-      }
-      NUM = Anum - 1;
-      n2 = NUM + 40;
-
-      /***********************************************
-                 allocation of arrays:
-      ***********************************************/
-
-      if (Msize[Mc_AN]<Msize3[Mc_AN])
-	csize = Msize3[Mc_AN] + 40;
-      else
-	csize = Msize[Mc_AN] + 40;
-
-      KU_d1 = EKC_core_size[Mc_AN]*Msize2[Mc_AN];
-      KU_d2 = Msize2[Mc_AN];
-
-      H_DC = (double*)malloc(sizeof(double)*csize*csize);
-      ko = (double*)malloc(sizeof(double)*csize);
-      C = (double*)malloc(sizeof(double)*csize*csize);
-      KU = (double*)malloc(sizeof(double)*(Msize2[Mc_AN]+2)*Msize3[Mc_AN]);
+      KrylovWork work = krylov_workspace(Mc_AN,MP,Msize3[Mc_AN]);
 
       /***********************************************
           calculate the inverse of overlap matrix
@@ -881,7 +890,7 @@ static double Krylov_Col(char *mode,
 
 	if (measure_time==1) dtime(&Stime1);
 
-	Inverse_S_by_Cholesky(Mc_AN, OLP0, invS, MP, NUM, LoS); 
+	Inverse_S_by_Cholesky(Mc_AN, OLP0, invS, MP, work.stride, LoS);
 
 	if (measure_time==1 && OMPID==0){ 
 	  dtime(&Etime1);
@@ -907,7 +916,7 @@ static double Krylov_Col(char *mode,
 
 	if (measure_time==1) dtime(&Stime1);
 
-	Krylov_IOLP( Mc_AN, OLP0, Krylov_U_OLP, inv_RS, MP, Msize2, Msize4, Msize2_max, tmpvec0, tmpvec1 );
+	(within_atom ? Krylov_IOLP_trd : Krylov_IOLP)(Mc_AN, OLP0, Krylov_U_OLP, inv_RS, MP, Msize2, Msize4, Msize2_max, tmpvec0, tmpvec1 );
 
 	if (measure_time==1 && OMPID==0){ 
 	  dtime(&Etime1);
@@ -925,12 +934,12 @@ static double Krylov_Col(char *mode,
 
 	if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN]){
 
-	  Generate_pMatrix( myid, spin, Mc_AN, Hks, OLP0, invS, Krylov_U, Krylov_U_OLP, inv_RS, MP, 
+	  (within_atom ? Generate_pMatrix_trd : Generate_pMatrix)(myid, spin, Mc_AN, Hks, OLP0, invS, Krylov_U, Krylov_U_OLP, inv_RS, MP,
                             Msize, Msize2, Msize3, Msize4, Msize2_max, tmpvec0, tmpvec1, tmpvec2 );
 
 	}
 	else if (SCF_iter==1){
-	  Generate_pMatrix2( myid, spin, Mc_AN, Hks, OLP0, Krylov_U, MP, Msize, Msize2, Msize3, tmpvec1 );
+	  (within_atom ? Generate_pMatrix2_trd : Generate_pMatrix2)(myid, spin, Mc_AN, Hks, OLP0, Krylov_U, MP, Msize, Msize2, Msize3, tmpvec1 );
 	}
 
 	if (measure_time==1 && OMPID==0){ 
@@ -940,320 +949,25 @@ static double Krylov_Col(char *mode,
 
 	if (measure_time==1) dtime(&Stime1);
 
-	if (recalc_EM==1 || SCF_iter==1 || recalc_flag==1){
-
-	  Embedding_Matrix( spin, Mc_AN, Hks, Krylov_U, EC_matrix, MP, Msize, Msize2, Msize3, tmpvec1);
-	}
+        /* Preserve the original three initial updates for intra-atom work. */
+        if (recalc_EM==1 || recalc_flag==1 || (within_atom ? SCF_iter<=3 : SCF_iter==1)){
+          if (within_atom)
+            Embedding_Matrix_trd(spin,Mc_AN,Hks,Krylov_U,EC_matrix,MP,Msize,Msize2,Msize3,
+                                 tmpvec1,EKC_core_size_max,Msize2_max);
+          else
+            Embedding_Matrix(spin,Mc_AN,Hks,Krylov_U,EC_matrix,MP,Msize,Msize2,Msize3,tmpvec1);
+        }
 
 	if (measure_time==1 && OMPID==0){ 
 	  dtime(&Etime1);
 	  time4 += Etime1 - Stime1;      
 	}
 
-	/****************************************************
-                construct the Hamiltonian matrix
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-        
-	for (i=0; i<=FNAN[Gc_AN]; i++){
-	  ig = natn[Gc_AN][i];
-	  ian = Spe_Total_CNO[WhatSpecies[ig]];
-	  Anum = MP[i] - 1;
-	  ih = S_G2M[ig]; /* S_G2M should be used */
-
-	  for (j=0; j<=FNAN[Gc_AN]; j++){
-
-	    kl = RMI1[Mc_AN][i][j];
-	    jg = natn[Gc_AN][j];
-	    jan = Spe_Total_CNO[WhatSpecies[jg]];
-	    Bnum = MP[j] - 1;
-
-	    if (0<=kl){
-	      for (m=0; m<ian; m++){
-		for (n=0; n<jan; n++){
-		  H_DC[(Anum+m)*Msize[Mc_AN]+Bnum+n] = Hks[spin][ih][kl][m][n];
-		}
-	      }
-	    }
-
-	    else{
-	      for (m=0; m<ian; m++){
-		for (n=0; n<jan; n++){
-		  H_DC[(Anum+m)*Msize[Mc_AN]+Bnum+n] = 0.0;
-		}
-	      }
-	    }
-	  }
-	}
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time5 += Etime1 - Stime1;      
-	}
-
-	/****************************************************
-                   transform u1^+ * H_DC * u1
-	****************************************************/
-
-	/* H_DC * u1 */
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version
-
-	for (i=1; i<=Msize[Mc_AN]; i++){
-	  for (rl=0; rl<rlmax_EC[Mc_AN]; rl++){
-	    for (n=0; n<EKC_core_size[Mc_AN]; n++){
-
-	      sum = 0.0;
-	      for (j=1; j<=Msize[Mc_AN]; j++){
-		sum += H_DC[i][j]*Krylov_U[spin][Mc_AN][rl][n][j];  
-	      }
-
-	      C[rl*EKC_core_size[Mc_AN]+n+1][i] = sum;
-	    }      
-	  }      
-	} 
-	*/
-
-	/* BLAS3 version */
-
-	for (i=0; i<Msize[Mc_AN]; i++){
-	  for (j=0; j<Msize3[Mc_AN]; j++){
-	    KU[j*Msize[Mc_AN]+i] = Krylov_U[spin][Mc_AN][j*Msize2[Mc_AN]+i+1];
-	  }
-	}
-
-	alpha = 1.0; beta = 0.0; 
-	M = Msize[Mc_AN]; N = Msize3[Mc_AN]; K = Msize[Mc_AN];
-	lda = M; ldb = K; ldc = Msize[Mc_AN]; 
-	
-	F77_NAME(dgemm,DGEMM)( "N", "N", &M, &N, &K, &alpha, 
-			       H_DC, &lda, KU, &ldb, &beta, C, &ldc);
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time6 += Etime1 - Stime1;      
-	}
-
-	/* u1^+ * H_DC * u1 */
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version */
-
-	/*
-	for (rl1=0; rl1<rlmax_EC[Mc_AN]; rl1++){                                                     
-          for (m=0; m<EKC_core_size[Mc_AN]; m++){                                                
-	    for (rl2=rl1; rl2<rlmax_EC[Mc_AN]; rl2++){                            
-	      for (n=0; n<EKC_core_size[Mc_AN]; n++){                                      
-		sum = 0.0;                                                                              
-		i2 = rl2*EKC_core_size[Mc_AN] + n + 1;                                                  
-		for (i=1; i<=Msize[Mc_AN]; i++){                                                    
-		  sum += Krylov_U[spin][Mc_AN][rl1][m][i]*C[i2][i];                          
-		}                                                                                  
-
-		H_DC[rl1*EKC_core_size[Mc_AN]+m+1][rl2*EKC_core_size[Mc_AN]+n+1] = sum;                 
-		H_DC[rl2*EKC_core_size[Mc_AN]+n+1][rl1*EKC_core_size[Mc_AN]+m+1] = sum;          
-	      }                                                                                         
-	    }                                                                              
-          }                                                                               
-	}                                            
-	*/
-
-	/* BLAS3 version */
-
-	alpha = 1.0; beta = 0.0; 
-	M = Msize3[Mc_AN]; N = Msize3[Mc_AN]; K = Msize[Mc_AN];
-	lda = K; ldb = K; ldc = Msize3[Mc_AN]; 
-
-	F77_NAME(dgemm,DGEMM)("T", "N", &M, &N, &K, &alpha, 
-			      KU, &lda, C, &ldb, &beta, H_DC, &ldc);
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time7 += Etime1 - Stime1;      
-	}
-
-	/* correction for ZeroNum */
-
-	m = (int)Krylov_U[spin][Mc_AN][0];
-	for (i=0; i<m; i++){
-	  H_DC[i*Msize3[Mc_AN]+i] = 1.0e+3;
-	}
-
-	/****************************************************
-            H0 = u1^+ * H_DC * u1 + D 
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	for (i=(Msize3[Mc_AN]-1); 0<=i; i--){
-	  for (j=0; j<Msize3[Mc_AN]; j++){
-	    H_DC[(i+1)*(Msize3[Mc_AN]+1)+(j+1)] = H_DC[i*Msize3[Mc_AN]+j] + EC_matrix[spin][Mc_AN][i+1][j+1];
-	  }
-	}
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time8 += Etime1 - Stime1;      
-	}
-
-	/****************************************************
-           diagonalize
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	Eigen_lapack2(H_DC,Msize3[Mc_AN]+1,ko,Msize3[Mc_AN],Msize3[Mc_AN]);
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time9 += Etime1 - Stime1;      
-	}
-
-	/********************************************
-           back transformation of eigenvectors
-                      c = u1 * b
-	*********************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version */
-
-	/*
-	for (i=1; i<=Msize[Mc_AN]; i++){                                                              
-          for (rl=0; rl<rlmax_EC[Mc_AN]; rl++){                                                   
-	    for (n=0; n<EKC_core_size[Mc_AN]; n++){  
-
-	      tmp1 = Krylov_U[spin][Mc_AN][rl][n][i]; 
-	      i1 = rl*EKC_core_size[Mc_AN] + n + 1; 
-
-	      for (j=1; j<=Msize3[Mc_AN]; j++){  
-		C[i][j] += tmp1*H_DC[i1][j];                                                     
-	      }
-	    }   
-          }                                                                                           
-	}                                                                                              
-	*/
-
-	/* BLAS3 version */
-
-	alpha = 1.0; beta = 0.0; 
-        M = Msize3[Mc_AN]; N = Msize[Mc_AN]; K = Msize3[Mc_AN];
-        lda = K; ldb = N; ldc = Msize3[Mc_AN]; 
-
-	F77_NAME(dgemm,DGEMM)("T", "T", &M, &N, &K, &alpha, 
-                               H_DC, &lda, KU, &ldb, &beta, C, &ldc);
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time10 += Etime1 - Stime1;      
-	}
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/***********************************************
-          store eigenvalues and residues of poles
-	***********************************************/
-
-	for (i=1; i<=Msize3[Mc_AN]; i++){
-	  EVal[spin][Mc_AN][i-1] = ko[i];
-	}
-
-	/******************************************************
-        set an energy range (-Erange+ChemP to Erange+ChemP)
-        of eigenvalues used to store the Residues.
-	******************************************************/
-
-	Erange = 0.367493245;  /* in hartree, corresponds to 10 eV */
-
-	/***********************************************
-          find LO_TC and HO_TC
-	***********************************************/
-
-	/* LO_TC */ 
-	i = 0;
-	ip = 0;
-	po1 = 0;
-	do{
-	  if ( (ChemP-Erange)<EVal[spin][Mc_AN][i]){
-	    ip = i;
-	    po1 = 1; 
-	  }
-	  i++;
-	} while (po1==0 && i<Msize3[Mc_AN]);
-
-	LO_TC[spin][Mc_AN] = ip;
-
-	/* HO_TC */ 
-	i = 0;
-	ip = Msize3[Mc_AN]-1;
-	po1 = 0;
-	do{
-	  if ( (ChemP+Erange)<EVal[spin][Mc_AN][i]){
-	    ip = i;
-	    po1 = 1; 
-	  }
-	  i++;
-	} while (po1==0 && i<Msize3[Mc_AN]);
-
-	HO_TC[spin][Mc_AN] = ip;
-
-	/***********************************************
-          store residues of poles
-	***********************************************/
-
-	n2 = HO_TC[spin][Mc_AN] - LO_TC[spin][Mc_AN] + 3;
-	if (n2<1) n2 = 1;
-
-	wanA = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wanA];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wanB = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[wanB];
-	  Bnum = MP[h_AN] - 1;
-
-	  for (i=0; i<tno1; i++){
-	    for (j=0; j<tno2; j++){
-
-	      for (i1=0; i1<LO_TC[spin][Mc_AN]; i1++){
-		tmp1 = C[i*Msize3[Mc_AN]+i1]*C[(Bnum+j)*Msize3[Mc_AN]+i1];
-		CDM[spin][Mc_AN][h_AN][i][j] += tmp1;
-		EDM[spin][Mc_AN][h_AN][i][j] += tmp1*EVal[spin][Mc_AN][i1];
-	      }      
-      
-	      /* <allocation of Residues */
-	      Residues[spin][Mc_AN][h_AN][i][j] = (double*)malloc(sizeof(double)*n2);
-	      /* allocation of Residues> */
-
-	      for (i1=LO_TC[spin][Mc_AN]; i1<=HO_TC[spin][Mc_AN]; i1++){
-		Residues[spin][Mc_AN][h_AN][i][j][i1-LO_TC[spin][Mc_AN]]
-		  = C[i*Msize3[Mc_AN]+i1]*C[(Bnum+j)*Msize3[Mc_AN]+i1];
-	      }
-	    }
-	  }
-	}
-
-	if (measure_time==1 && OMPID==0){ 
-	  dtime(&Etime1);
-	  time11 += Etime1 - Stime1;      
-	}
-
+        krylov_local_states(work,Mc_AN,spin,MP,Hks[spin],CDM[spin][Mc_AN],EDM[spin][Mc_AN],
+                            Residues[spin][Mc_AN],EVal[spin][Mc_AN],&LO_TC[spin][Mc_AN],
+                            &HO_TC[spin][Mc_AN],measure_time && OMPID==0 ? core_time : NULL);
       } /* spin */
-
-      /***********************************************
-                    freeing of arrays:
-      ***********************************************/
-
-      free(H_DC);
-      free(ko);
-      free(C);
-      free(KU);
+      free(work.matrix);
 
       if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN] && EKC_Exact_invS_flag==1){
 
@@ -1312,27 +1026,7 @@ static double Krylov_Col(char *mode,
     time16 = Etime2 - Stime2;      
   }
 
-  if (firsttime){
-
-    Residues_size = 1;
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-	Gc_AN = M2G[Mc_AN];
-	wan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wanB = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[wanB];
-	  n2 = HO_TC[spin][Mc_AN] - LO_TC[spin][Mc_AN] + 3;
-	  Residues_size += tno1*tno2*n2;
-	}
-      }
-    }
-
-    PrintMemory("Krylov: Residues",sizeof(double)*Residues_size,NULL);
-  }
+  if (firsttime) krylov_residue_memory(Msize,LO_TC,HO_TC);
 
   /****************************************************
                 calculate the projected DOS
@@ -1340,14 +1034,13 @@ static double Krylov_Col(char *mode,
 
   if (measure_time==1) dtime(&Stime1);
 
-#pragma omp parallel shared(time_per_atom,Residues,LO_TC,HO_TC,EDM,CDM,OLP0,natn,FNAN,PDOS_DC,Msize3,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,spin,Gc_AN,wanA,tno1,i1,i,h_AN,Gh_AN,wanB,tno2,j,tmp1,Etime_atom)
+#pragma omp parallel if(!within_atom) shared(time_per_atom,Residues,LO_TC,HO_TC,EDM,CDM,OLP0,natn,FNAN,PDOS_DC,Msize3,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Mc_AN,Stime_atom,spin,Gc_AN,wanA,tno1,i1,i,h_AN,Gh_AN,wanB,tno2,j,tmp1,Etime_atom)
   {
 
     /* get info. on OpenMP */ 
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
 
     for (Mc_AN=1+OMPID; Mc_AN<=Matomnum; Mc_AN+=Nthrds){
 
@@ -1527,14 +1220,13 @@ static double Krylov_Col(char *mode,
 
   if (measure_time==1) dtime(&Stime1);
 
-#pragma omp parallel shared(FNAN,time_per_atom,EDM,CDM,Residues,natn,max_x,Beta,ChemP,EVal,LO_TC,HO_TC,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,spin,Stime_atom,Gc_AN,wanA,tno1,i1,x,FermiF,h_AN,Gh_AN,wanB,tno2,i,j,tmp1,Etime_atom)
+#pragma omp parallel if(!within_atom) shared(FNAN,time_per_atom,EDM,CDM,Residues,natn,max_x,Beta,ChemP,EVal,LO_TC,HO_TC,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Mc_AN,spin,Stime_atom,Gc_AN,wanA,tno1,i1,x,FermiF,h_AN,Gh_AN,wanB,tno2,i,j,tmp1,Etime_atom)
   {
 
     /* get info. on OpenMP */ 
 
     OMPID = omp_get_thread_num();
     Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
 
     for (Mc_AN=1+OMPID; Mc_AN<=Matomnum; Mc_AN+=Nthrds){
       for (spin=0; spin<=SpinP_switch; spin++){
@@ -1627,11 +1319,11 @@ static double Krylov_Col(char *mode,
 
   if (measure_time==1){ 
     printf("myid=%2d time1 =%5.3f time2 =%5.3f time3 =%5.3f time4 =%5.3f time5 =%5.3f\n",
-            myid,time1,time2,time3,time4,time5);
+            myid,time1,time2,time3,time4,core_time[5]);
     printf("myid=%2d time6 =%5.3f time7 =%5.3f time8 =%5.3f time9 =%5.3f time10=%5.3f\n",
-            myid,time6,time7,time8,time9,time10);
+            myid,core_time[6],core_time[7],core_time[8],core_time[9],core_time[10]);
     printf("myid=%2d time11=%5.3f time12=%5.3f time13=%5.3f time14=%5.3f time15=%5.3f\n",
-            myid,time11,time12,time13,time14,time15);
+            myid,core_time[11],time12,time13,time14,time15);
     printf("myid=%2d time16=%5.3f\n",myid,time16);
   }
 
@@ -5345,1594 +5037,6 @@ void Save_DOS_Col(double ******Residues, double ****OLP0, double ***EVal, int **
 
   if (fp_ev)  fclose(fp_ev);
 }
-
-
-static double Krylov_Col_trd(char *mode,
-			 int SCF_iter,
-			 double *****Hks,
-			 double ****OLP0,
-			 double *****CDM,
-			 double *****EDM,
-			 double Eele0[2],
-			 double Eele1[2])
-
-/**********************************************************************************
-  The structure of this subroutine is exactly the same as the original Krylov_Col,
-  except for the main loop where OMP parallelization at the atom level is removed.
-**********************************************************************************/
-
-{
-  static int firsttime=1,recalc_firsttime=1,recalc_flag;
-  int Mc_AN,Gc_AN,i,is,js,Gi,wan,wanA,wanB,Anum;
-  int num,NUM0,NUM,NUM1,n2,Cwan,Hwan,Rn2;
-  int size1,size2,max_size1,max_size2;
-  int ih,ig,ian,j,kl,jg,jan,Bnum,m,n,spin,i2,ip;
-  int k,l,i1,j1,P_min,m_size,q1,q2,csize,Residues_size;
-  int h_AN1,Mh_AN1,h_AN2,Gh_AN1,Gh_AN2,wan1,wan2;
-  int po,po1,loopN,tno1,tno2,h_AN,Gh_AN,rl1,rl2,rl;
-  int MA_AN,GA_AN,tnoA,GB_AN,tnoB,ct_on;
-  int Msize2_max;
-  static double TZ;
-  double My_TZ,sum,FermiF,time0,srt;
-  double sum00,sum10,sum20,sum30;
-  double sum01,sum11,sum21,sum31;
-  double sum02,sum12,sum22,sum32;
-  double sum03,sum13,sum23,sum33;
-  double tmp0,tmp1,tmp2,tmp3,b2,co,x0,Sx,Dx,xmin,xmax;
-  double My_Num_State,Num_State,x,Dnum;
-  double emin,emax,de;
-  double TStime,TEtime,Stime1,Etime1;
-  double Stime2,Etime2;
-  double time1,time2,time3,time4,time5;
-  double time6,time7,time8,time9,time10;
-  double time11,time12,time13,time14,time15,time16;
-  double Erange;
-  double My_Eele0[2],My_Eele1[2];
-  double max_x=30.0;
-  double ChemP_MAX,ChemP_MIN,spin_degeneracy;
-  double spetrum_radius;
-  double ***EVal;
-  double ******Residues;
-  double ***PDOS_DC;
-  double *tmp_array;
-  double *tmp_array2;
-  int *MP;
-
-  /*****************************************************
-  Msize:   \sum_FNAN Spe_Total_CNO  
-  Msize2:  \sum_FNAN+SNAN Spe_Total_CNO  
-  Msize3:  rlmax_EC[Mc_AN]*EKC_core_size[Mc_AN]
-  Msize4:  rlmax_EC2[Mc_AN]*EKC_core_size[Mc_AN]
-  Msize5:  dimension for the last column of Residues
-  *****************************************************/
-
-  int *Msize;
-  int *Msize2;
-  int *Msize3;
-  int *Msize4;
-  int *Msize5;
-  int **LO_TC;
-  int **HO_TC;
-  int numprocs,myid,ID,IDS,IDR,tag=999;
-  double Stime_atom, Etime_atom;
-
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* for OpenMP */
-  int OMPID,Nthrds,Nprocs;
-
-  /* MPI */
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  printf("ABC1 myid=%2d\n",myid);
-
-  dtime(&TStime);
-
-  if (measure_time==1){ 
-    time1 = 0.0;
-    time2 = 0.0;
-    time3 = 0.0;
-    time4 = 0.0;
-    time5 = 0.0;
-    time6 = 0.0;
-    time7 = 0.0;
-    time8 = 0.0;
-    time9 = 0.0;
-    time10 = 0.0;
-    time11 = 0.0;
-    time12 = 0.0;
-    time13 = 0.0;
-    time14 = 0.0;
-    time15 = 0.0;
-  }
-
-  /****************************************************
-                   allocation of arrays:
-  ****************************************************/
-
-  Msize = (int*)malloc(sizeof(int)*(Matomnum+1));
-  Msize2 = (int*)malloc(sizeof(int)*(Matomnum+1));
-  Msize3 = (int*)malloc(sizeof(int)*(Matomnum+1));
-  Msize4 = (int*)malloc(sizeof(int)*(Matomnum+1));
-  Msize2_max = 0;
-
-  /* find Msize */
-
-  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-    if (Mc_AN==0){
-      Msize[Mc_AN] = 1;
-    }
-    else{
-
-      Gc_AN = M2G[Mc_AN];
-
-      NUM = 0;
-      for (i=0; i<=FNAN[Gc_AN]; i++){
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	NUM += Spe_Total_CNO[wanA];
-      }
-      Msize[Mc_AN] = NUM;
-    }
-  }
-
-  /* find Msize2 and Msize2_max */
-
-  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-    if (Mc_AN==0){
-      Msize2[Mc_AN] = 1;
-    }
-    else{
-
-      Gc_AN = M2G[Mc_AN];
-
-      NUM = 0;
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	NUM += Spe_Total_CNO[wanA];
-      }
-      Msize2[Mc_AN] = NUM;
-    }
- 
-    if (Msize2_max<Msize2[Mc_AN]) Msize2_max = Msize2[Mc_AN] + 4;
-  }
-
-  /* find Msize3 and Msize4 */
-
-  Msize3[0] = 1;
-  Msize4[0] = 1;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    wan = WhatSpecies[Gc_AN];
-    ct_on = Spe_Total_CNO[wan];
-    Msize3[Mc_AN] = rlmax_EC[Mc_AN]*EKC_core_size[Mc_AN];
-    Msize4[Mc_AN] = rlmax_EC2[Mc_AN]*EKC_core_size[Mc_AN];
-  }
-
-  m_size = 0;
-
-  EVal = (double***)malloc(sizeof(double**)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    EVal[spin] = (double**)malloc(sizeof(double*)*(Matomnum+1));
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      n2 = Msize3[Mc_AN] + 2;
-      m_size += n2;
-      EVal[spin][Mc_AN] = (double*)malloc(sizeof(double)*n2);
-    }
-  }
-
-  if (firsttime){
-  PrintMemory("Krylov: EVal",  sizeof(double)*m_size,NULL);
-  }
-
-  if (2<=level_stdout){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-        printf("<Krylov> myid=%4d Mc_AN=%4d Gc_AN=%4d Msize=%4d\n",
-        myid,Mc_AN,M2G[Mc_AN],Msize[Mc_AN]);
-    }
-  }
-
-  /****************************************************
-    allocation of arrays:
-
-    double PDOS[SpinP_switch+1]
-               [Matomnum+1]
-               [n2]
-  ****************************************************/
-
-  m_size = 0;
-  PDOS_DC = (double***)malloc(sizeof(double**)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    PDOS_DC[spin] = (double**)malloc(sizeof(double*)*(Matomnum+1));
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      n2 = Msize3[Mc_AN] + 4;
-      m_size += n2;
-      PDOS_DC[spin][Mc_AN] = (double*)malloc(sizeof(double)*n2);
-    }
-  }
-
-  if (firsttime){
-  PrintMemory("Krylov: PDOS_DC",sizeof(double)*m_size,NULL);
-  }
-
-  /****************************************************
-    allocation of arrays:
-
-    int LO_TC[SpinP_switch+1][Matomnum+1]
-    int HO_TC[SpinP_switch+1][Matomnum+1]
-  ****************************************************/
-
-  LO_TC = (int**)malloc(sizeof(int*)*(SpinP_switch+1));
-  for (spin=0; spin<(SpinP_switch+1); spin++){
-    LO_TC[spin] = (int*)malloc(sizeof(int)*(Matomnum+1));
-  }
-
-  HO_TC = (int**)malloc(sizeof(int*)*(SpinP_switch+1));
-  for (spin=0; spin<(SpinP_switch+1); spin++){
-    HO_TC[spin] = (int*)malloc(sizeof(int)*(Matomnum+1));
-  }
-
-  /****************************************************
-    allocation of array:
-
-    double Residues[SpinP_switch+1]
-                   [Matomnum+1]
-                   [FNAN[Gc_AN]+1]
-                   [Spe_Total_CNO[Gc_AN]] 
-                   [Spe_Total_CNO[Gh_AN]] 
-                   [HO_TC-LO_TC+3]
-  ****************************************************/
-
-  Residues = (double******)malloc(sizeof(double*****)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Residues[spin] = (double*****)malloc(sizeof(double****)*(Matomnum+1));
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        FNAN[0] = 0;
-        tno1 = 1;
-      }
-      else{
-
-        Gc_AN = M2G[Mc_AN];
-        wanA = WhatSpecies[Gc_AN];
-        tno1 = Spe_Total_CNO[wanA];
-      }
-
-      Residues[spin][Mc_AN] = (double****)malloc(sizeof(double***)*(FNAN[Gc_AN]+1));
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno2 = 1;
-        }
-        else {
-          Gh_AN = natn[Gc_AN][h_AN];
-          wanB = WhatSpecies[Gh_AN];
-          tno2 = Spe_Total_CNO[wanB];
-        }
-
-        Residues[spin][Mc_AN][h_AN] = (double***)malloc(sizeof(double**)*tno1);
-        for (i=0; i<tno1; i++){
-          Residues[spin][Mc_AN][h_AN][i] = (double**)malloc(sizeof(double*)*tno2);
-          /* note that the array is allocated once more in the loop */
-        }
-      }
-    }
-  }
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Residues[spin][0][0][0][0] = (double*)malloc(sizeof(double)*1);
-  }
-
-  /****************************************************
-     initialize density and energy density matrices
-  ****************************************************/
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      Gc_AN = M2G[Mc_AN];
-      wanA = WhatSpecies[Gc_AN];
-      tno1 = Spe_Total_CNO[wanA];
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	Gh_AN = natn[Gc_AN][h_AN];
-	wanB = WhatSpecies[Gh_AN];
-	tno2 = Spe_Total_CNO[wanB];
-	for (i=0; i<tno1; i++){
-	  for (j=0; j<tno2; j++){
-	    CDM[spin][Mc_AN][h_AN][i][j] = 0.0;
-	    EDM[spin][Mc_AN][h_AN][i][j] = 0.0;
-	  }
-	}
-      }
-    }
-  }
-
-  /****************************************************
-   MPI
-
-   Hks
-  ****************************************************/
-
-  if (measure_time==1) dtime(&Stime1);
-
-  if (SCF_iter==1){
-
-    /***********************************
-               set data size
-    ************************************/
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-	tag = 999;
-
-	/* find data size to send block data */
-	if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0){
-
-	  size1 = 0;
-	  for (spin=0; spin<=SpinP_switch; spin++){
-	    for (n=0; n<(F_Snd_Num[IDS]+S_Snd_Num[IDS]); n++){
-	      Mc_AN = Snd_MAN[IDS][n];
-	      Gc_AN = Snd_GAN[IDS][n];
-	      Cwan = WhatSpecies[Gc_AN]; 
-	      tno1 = Spe_Total_CNO[Cwan];
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-		Gh_AN = natn[Gc_AN][h_AN];        
-		Hwan = WhatSpecies[Gh_AN];
-		tno2 = Spe_Total_CNO[Hwan];
-		size1 += tno1*tno2;
-	      }
-	    }
-	  }
-
-	  Snd_HFS_Size[IDS] = size1;
-	  MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-	}
-	else{
-	  Snd_HFS_Size[IDS] = 0;
-	}
-
-	/* receiving of size of data */
-
-	if ((F_Rcv_Num[IDR]+S_Rcv_Num[IDR])!=0){
-
-	  MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-	  Rcv_HFS_Size[IDR] = size2;
-	}
-	else{
-	  Rcv_HFS_Size[IDR] = 0;
-	}
-
-	if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0) MPI_Wait(&request,&stat);
-      }
-      else{
-	Snd_HFS_Size[IDS] = 0;
-	Rcv_HFS_Size[IDR] = 0;
-      }
-    }
-  }
-
-  /***********************************
-             data transfer
-  ************************************/
-
-  /* find maximum size of size1 */
-
-  max_size1 = 0;
-  max_size2 = 0;
-  for (ID=0; ID<numprocs; ID++){
-    size1 = Snd_HFS_Size[ID];
-    if (max_size1<size1) max_size1 = size1;
-    size2 = Rcv_HFS_Size[ID];
-    if (max_size2<size2) max_size2 = size2;
-  }
-
-  /* allocation of arrays */
-
-  tmp_array  = (double*)malloc(sizeof(double)*max_size1);
-  tmp_array2 = (double*)malloc(sizeof(double)*max_size2);
-
-  /* MPI communication */
-
-  tag = 999;
-  for (ID=0; ID<numprocs; ID++){
-
-    IDS = (myid + ID) % numprocs;
-    IDR = (myid - ID + numprocs) % numprocs;
-
-    if (ID!=0){
-
-      /*****************************
-              sending of data 
-      *****************************/
-
-      if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0){
-
-        size1 = Snd_HFS_Size[IDS];
-
-        /* multidimentional array to vector array */
-
-        num = 0;
-        for (spin=0; spin<=SpinP_switch; spin++){
-          for (n=0; n<(F_Snd_Num[IDS]+S_Snd_Num[IDS]); n++){
-            Mc_AN = Snd_MAN[IDS][n];
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  tmp_array[num] = Hks[spin][Mc_AN][h_AN][i][j];
-                  num++;
-                } 
-              } 
-	    }
-          }
-	}
-
-        MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-      }
-
-      /*****************************
-         receiving of block data
-      *****************************/
-
-      if ((F_Rcv_Num[IDR]+S_Rcv_Num[IDR])!=0){
-
-        size2 = Rcv_HFS_Size[IDR];
-        
-        MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-        num = 0;
-        for (spin=0; spin<=SpinP_switch; spin++){
-          Mc_AN = S_TopMAN[IDR] - 1;  /* S_TopMAN should be used. */
-          for (n=0; n<(F_Rcv_Num[IDR]+S_Rcv_Num[IDR]); n++){
-            Mc_AN++;
-            Gc_AN = Rcv_GAN[IDR][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];        
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  Hks[spin][Mc_AN][h_AN][i][j] = tmp_array2[num];
-                  num++;
-		}
-	      }
-	    }
-	  }        
-	}
-      }
-
-      if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0){
-        MPI_Wait(&request,&stat);
-      }
-    }
-  }
-
-  /****************************************************
-   MPI
-
-   OLP0
-  ****************************************************/
-
-  /***********************************
-             set data size
-  ************************************/
-
-  if (SCF_iter==1){
-
-    /***********************************
-               data transfer
-    ************************************/
-
-    tag = 999;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-
-        /*****************************
-                sending of data 
-        *****************************/
-
-        if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0){
-
-          size1 = Snd_HFS_Size[IDS]/(1+SpinP_switch);
-
-          /* multidimentional array to vector array */
-
-          num = 0;
-
-          for (n=0; n<(F_Snd_Num[IDS]+S_Snd_Num[IDS]); n++){
-            Mc_AN = Snd_MAN[IDS][n];
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];        
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  tmp_array[num] = OLP0[Mc_AN][h_AN][i][j];
-                  num++;
-                } 
-              } 
-	    }
-          }
-
-          MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS, tag, mpi_comm_level1, &request);
-        }
-
-        /*****************************
-           receiving of block data
-        *****************************/
-
-        if ((F_Rcv_Num[IDR]+S_Rcv_Num[IDR])!=0){
-          
-          size2 = Rcv_HFS_Size[IDR]/(1+SpinP_switch);
-        
-          MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-          num = 0;
-          Mc_AN = S_TopMAN[IDR] - 1; /* S_TopMAN should be used. */
-          for (n=0; n<(F_Rcv_Num[IDR]+S_Rcv_Num[IDR]); n++){
-            Mc_AN++;
-            Gc_AN = Rcv_GAN[IDR][n];
-            Cwan = WhatSpecies[Gc_AN]; 
-            tno1 = Spe_Total_CNO[Cwan];
-
-            for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-              Gh_AN = natn[Gc_AN][h_AN];        
-              Hwan = WhatSpecies[Gh_AN];
-              tno2 = Spe_Total_CNO[Hwan];
-              for (i=0; i<tno1; i++){
-                for (j=0; j<tno2; j++){
-                  OLP0[Mc_AN][h_AN][i][j] = tmp_array2[num];
-                  num++;
-   	        }
-	      }
-	    }
-	  }        
-        }
-
-        if ((F_Snd_Num[IDS]+S_Snd_Num[IDS])!=0){
-          MPI_Wait(&request,&stat);
-	}
-      }
-    }
-  }
-
-  /* freeing of arrays */
-  free(tmp_array);
-  free(tmp_array2);
-
-  if (measure_time==1){ 
-    dtime(&Etime1);
-    time1 = Etime1 - Stime1;      
-  }
-
-  /***********************************************
-    for regeneration of the buffer matrix
-  ***********************************************/
-
-  if (sqrt(fabs(NormRD[0]))<(0.2+0.10*(double)atomnum) && recalc_firsttime){
-    recalc_flag = 1;
-    recalc_firsttime = 0;
-  }
-  else{
-    recalc_flag = 0;
-  }
-
-  if (SCF_iter==1) recalc_firsttime = 1;
-
-  if (error_check==1){
-    printf("SCF_iter=%2d recalc_firsttime=%2d\n",SCF_iter,recalc_firsttime);
-  }
-
-  if (measure_time==1) dtime(&Stime2);
-
-  /*
-#pragma omp parallel shared(List_YOUSO,Residues,EDM,CDM,HO_TC,LO_TC,ChemP,EVal,RMI1,S_G2M,EC_matrix,recalc_flag,recalc_EM,Krylov_U,SpinP_switch,EKC_core_size,rlmax_EC,rlmax_EC2,time11,time10,time9,time8,time7,time6,time5,time4,time3,time2,Hks,OLP0,EKC_Exact_invS_flag,SCF_iter,Msize3,Msize2,Msize,natn,FNAN,SNAN,Spe_Total_CNO,WhatSpecies,M2G,Matomnum,myid,time_per_atom,firsttime) 
-  */
-
-  {
-    int OMPID,Nthrds,Nprocs;
-    int Mc_AN,Gc_AN,wan,spin;
-    int ig,ian,ih,kl,jg,jan,Bnum,m,n,rl;
-    int Anum,i,j,k,Gi,wanA,NUM,n2,csize,is,i2;
-    int i1,rl1,js,ip,po1,tno1,h_AN,Gh_AN,wanB,tno2;
-    int *MP;
-    int KU_d1, KU_d2,lda,ldb,ldc,M,N,K;
-    double alpha, beta;
-    double **invS;
-    double *LoS;
-    double *C,*KU;
-    double *H_DC,*ko;
-    double ***Krylov_U_OLP;
-    double **inv_RS;
-    double sum00,sum10,sum20,sum30,sum;
-    double tmp0,tmp1,tmp2,tmp3;
-    double Erange;
-    double Stime_atom,Etime_atom;
-    double Stime1,Etime1;
-    double **tmpvec0;
-    double **tmpvec1;
-    double **tmpvec2;
-
-    __m128d mmSum00,mmSum01,mmSum10,mmSum11;
-    __m128d mmSum20,mmSum21,mmSum30,mmSum31;
-    __m128d mmTmp0, mmTmp1, mmTmp2, mmTmp3;
-    __m128d mmTmp4, mmTmp5; 
-
-    /* get info. on OpenMP */ 
-
-    OMPID = omp_get_thread_num();
-
-    /*
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-    */
-
-    /* allocation of arrays */
-
-    MP = (int*)malloc(sizeof(int)*List_YOUSO[2]);
-
-    tmpvec0 = (double**)malloc(sizeof(double*)*EKC_core_size_max);
-    for (i=0; i<EKC_core_size_max; i++){
-      tmpvec0[i] = (double*)malloc(sizeof(double)*Msize2_max);
-    }
-
-    tmpvec1 = (double**)malloc(sizeof(double*)*EKC_core_size_max);
-    for (i=0; i<EKC_core_size_max; i++){
-      tmpvec1[i] = (double*)malloc(sizeof(double)*Msize2_max);
-    }
-
-    tmpvec2 = (double**)malloc(sizeof(double*)*EKC_core_size_max);
-    for (i=0; i<EKC_core_size_max; i++){
-      tmpvec2[i] = (double*)malloc(sizeof(double)*Msize2_max);
-    }
-
-    if (firsttime && OMPID==0){
-      PrintMemory("Krylov: tmpvec0",sizeof(double)*EKC_core_size_max*Msize2_max,NULL);
-      PrintMemory("Krylov: tmpvec1",sizeof(double)*EKC_core_size_max*Msize2_max,NULL);
-      PrintMemory("Krylov: tmpvec2",sizeof(double)*EKC_core_size_max*Msize2_max,NULL);
-    }
-
-    /***********************************************
-     main loop of calculation 
-    ***********************************************/
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      Gc_AN = M2G[Mc_AN];
-      wan = WhatSpecies[Gc_AN];
-
-      /* MP array */
-
-      Anum = 1;
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	MP[i] = Anum;
-	Gi = natn[Gc_AN][i];
-	wanA = WhatSpecies[Gi];
-	Anum += Spe_Total_CNO[wanA];
-      }
-      NUM = Anum - 1;
-      n2 = NUM + 40;
-
-      /***********************************************
-                 allocation of arrays:
-      ***********************************************/
-
-      if (Msize[Mc_AN]<Msize3[Mc_AN])
-	csize = Msize3[Mc_AN] + 40;
-      else
-	csize = Msize[Mc_AN] + 40;
-
-      KU_d1 = EKC_core_size[Mc_AN]*Msize2[Mc_AN];
-      KU_d2 = Msize2[Mc_AN];
-
-      H_DC = (double*)malloc(sizeof(double)*csize*csize);
-      ko = (double*)malloc(sizeof(double)*csize);
-      C = (double*)malloc(sizeof(double)*csize*csize);
-      KU = (double*)malloc(sizeof(double)*(Msize2[Mc_AN]+2)*Msize3[Mc_AN]);
-
-      /***********************************************
-        calculate the inverse of overlap matrix
-      ***********************************************/
-
-      if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN] && EKC_Exact_invS_flag==1){
-
-	LoS = (double*)malloc(sizeof(double)*(Msize2[Mc_AN]+3)*(Msize2[Mc_AN]+3));
-
-	invS = (double**)malloc(sizeof(double*)*(Msize2[Mc_AN]+3));
-	for (i=0; i<(Msize2[Mc_AN]+3); i++){
-	  invS[i] = (double*)malloc(sizeof(double)*(Msize2[Mc_AN]+3));
-	}
-
-	if (measure_time==1) dtime(&Stime1);
-
-	Inverse_S_by_Cholesky(Mc_AN, OLP0, invS, MP, NUM, LoS); 
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time2 += Etime1 - Stime1;      
-	}
-      }
-
-      else if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN] && EKC_invS_flag==1){
-
-	Krylov_U_OLP = (double***)malloc(sizeof(double**)*rlmax_EC2[Mc_AN]);
-	for (i=0; i<rlmax_EC2[Mc_AN]; i++){
-	  Krylov_U_OLP[i] = (double**)malloc(sizeof(double*)*EKC_core_size[Mc_AN]);
-	  for (j=0; j<EKC_core_size[Mc_AN]; j++){
-	    Krylov_U_OLP[i][j] = (double*)malloc(sizeof(double)*(Msize2[Mc_AN]+3));
-	    for (k=0; k<(Msize2[Mc_AN]+3); k++)  Krylov_U_OLP[i][j][k] = 0.0;
-	  }
-	}  
-
-	inv_RS = (double**)malloc(sizeof(double*)*(rlmax_EC2[Mc_AN]+1)*EKC_core_size[Mc_AN]);
-	for (i=0; i<(rlmax_EC2[Mc_AN]+1)*EKC_core_size[Mc_AN]; i++){
-	  inv_RS[i] = (double*)malloc(sizeof(double)*(rlmax_EC2[Mc_AN]+1)*EKC_core_size[Mc_AN]);
-	}      
-
-	if (measure_time==1) dtime(&Stime1);
-
-	Krylov_IOLP_trd( Mc_AN, OLP0, Krylov_U_OLP, inv_RS, MP, Msize2, Msize4, Msize2_max, tmpvec0, tmpvec1 );
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time2 += Etime1 - Stime1;      
-	}
-      }
-
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-	/****************************************************
-                generate a preconditioning matrix
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN]){
-
-	  Generate_pMatrix_trd( myid, spin, Mc_AN, Hks, OLP0, invS, Krylov_U, Krylov_U_OLP, inv_RS, MP, 
-                            Msize, Msize2, Msize3, Msize4, Msize2_max, tmpvec0, tmpvec1, tmpvec2 );
-	}
-	else if (SCF_iter==1){
-
-	  Generate_pMatrix2_trd( myid, spin, Mc_AN, Hks, OLP0, Krylov_U, MP, Msize, Msize2, Msize3, tmpvec1 );
-	}
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time3 += Etime1 - Stime1;      
-	}
-
-	if (measure_time==1) dtime(&Stime1);
-
-	if (recalc_EM==1 || SCF_iter<=3 || recalc_flag==1){
-
-	  Embedding_Matrix_trd( spin, Mc_AN, Hks, Krylov_U, EC_matrix, MP, Msize, Msize2, Msize3, tmpvec1, EKC_core_size_max, Msize2_max);
-	}
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time4 += Etime1 - Stime1;      
-	}
-
-	/****************************************************
-                construct the Hamiltonian matrix
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-        
-	for (i=0; i<=FNAN[Gc_AN]; i++){
-	  ig = natn[Gc_AN][i];
-	  ian = Spe_Total_CNO[WhatSpecies[ig]];
-	  Anum = MP[i] - 1;
-	  ih = S_G2M[ig]; /* S_G2M should be used */
-
-	  for (j=0; j<=FNAN[Gc_AN]; j++){
-
-	    kl = RMI1[Mc_AN][i][j];
-	    jg = natn[Gc_AN][j];
-	    jan = Spe_Total_CNO[WhatSpecies[jg]];
-	    Bnum = MP[j] - 1;
-
-	    if (0<=kl){
-	      for (m=0; m<ian; m++){
-		for (n=0; n<jan; n++){
-		  H_DC[(Anum+m)*Msize[Mc_AN]+Bnum+n] = Hks[spin][ih][kl][m][n];
-		}
-	      }
-	    }
-
-	    else{
-	      for (m=0; m<ian; m++){
-		for (n=0; n<jan; n++){
-		  H_DC[(Anum+m)*Msize[Mc_AN]+Bnum+n] = 0.0;
-		}
-	      }
-	    }
-	  }
-	}
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time5 += Etime1 - Stime1;      
-	}
-
-	/****************************************************
-                   transform u1^+ * H_DC * u1
-	****************************************************/
-
-	/* H_DC * u1 */
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version
-
-	for (i=1; i<=Msize[Mc_AN]; i++){
-	  for (rl=0; rl<rlmax_EC[Mc_AN]; rl++){
-	    for (n=0; n<EKC_core_size[Mc_AN]; n++){
-
-	      sum = 0.0;
-	      for (j=1; j<=Msize[Mc_AN]; j++){
-		sum += H_DC[i][j]*Krylov_U[spin][Mc_AN][rl][n][j];  
-	      }
-
-	      C[rl*EKC_core_size[Mc_AN]+n+1][i] = sum;
-	    }      
-	  }      
-	} 
-	*/
-
-	/* BLAS3 version */
-
-	for (i=0; i<Msize[Mc_AN]; i++){
-	  for (j=0; j<Msize3[Mc_AN]; j++){
-	    KU[j*Msize[Mc_AN]+i] = Krylov_U[spin][Mc_AN][j*Msize2[Mc_AN]+i+1];
-	  }
-	}
-
-	alpha = 1.0; beta = 0.0; 
-	M = Msize[Mc_AN]; N = Msize3[Mc_AN]; K = Msize[Mc_AN];
-	lda = M; ldb = K; ldc = Msize[Mc_AN]; 
-	
-	F77_NAME(dgemm,DGEMM)( "N", "N", &M, &N, &K, &alpha, 
-			       H_DC, &lda, KU, &ldb, &beta, C, &ldc);
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time6 += Etime1 - Stime1;      
-	}
-
-	/* u1^+ * H_DC * u1 */
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version */
-
-	/*
-	for (rl1=0; rl1<rlmax_EC[Mc_AN]; rl1++){                                                     
-          for (m=0; m<EKC_core_size[Mc_AN]; m++){                                                
-	    for (rl2=rl1; rl2<rlmax_EC[Mc_AN]; rl2++){                            
-	      for (n=0; n<EKC_core_size[Mc_AN]; n++){                                      
-		sum = 0.0;                                                                              
-		i2 = rl2*EKC_core_size[Mc_AN] + n + 1;                                                  
-		for (i=1; i<=Msize[Mc_AN]; i++){                                                    
-		  sum += Krylov_U[spin][Mc_AN][rl1][m][i]*C[i2][i];                          
-		}                                                                                  
-
-		H_DC[rl1*EKC_core_size[Mc_AN]+m+1][rl2*EKC_core_size[Mc_AN]+n+1] = sum;                 
-		H_DC[rl2*EKC_core_size[Mc_AN]+n+1][rl1*EKC_core_size[Mc_AN]+m+1] = sum;          
-	      }                                                                                         
-	    }                                                                              
-          }                                                                               
-	}                                            
-	*/
-
-	/* BLAS3 version */
-
-	alpha = 1.0; beta = 0.0; 
-	M = Msize3[Mc_AN]; N = Msize3[Mc_AN]; K = Msize[Mc_AN];
-	lda = K; ldb = K; ldc = Msize3[Mc_AN]; 
-
-	F77_NAME(dgemm,DGEMM)("T", "N", &M, &N, &K, &alpha, 
-			      KU, &lda, C, &ldb, &beta, H_DC, &ldc);
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time7 += Etime1 - Stime1;      
-	}
-
-	/* correction for ZeroNum */
-
-	m = (int)Krylov_U[spin][Mc_AN][0];
-	for (i=0; i<m; i++){
-	  H_DC[i*Msize3[Mc_AN]+i] = 1.0e+3;
-	}
-
-	/****************************************************
-            H0 = u1^+ * H_DC * u1 + D 
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	for (i=(Msize3[Mc_AN]-1); 0<=i; i--){
-	  for (j=0; j<Msize3[Mc_AN]; j++){
-	    H_DC[(i+1)*(Msize3[Mc_AN]+1)+(j+1)] = H_DC[i*Msize3[Mc_AN]+j] + EC_matrix[spin][Mc_AN][i+1][j+1];
-	  }
-	}
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time8 += Etime1 - Stime1;      
-	}
-
-	/****************************************************
-           diagonalize
-	****************************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	Eigen_lapack2(H_DC,Msize3[Mc_AN]+1,ko,Msize3[Mc_AN],Msize3[Mc_AN]);
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time9 += Etime1 - Stime1;      
-	}
-
-	/********************************************
-           back transformation of eigenvectors
-                      c = u1 * b
-	*********************************************/
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/* original version */
-
-	/*
-	for (i=1; i<=Msize[Mc_AN]; i++){                                                              
-          for (rl=0; rl<rlmax_EC[Mc_AN]; rl++){                                                   
-	    for (n=0; n<EKC_core_size[Mc_AN]; n++){  
-
-	      tmp1 = Krylov_U[spin][Mc_AN][rl][n][i]; 
-	      i1 = rl*EKC_core_size[Mc_AN] + n + 1; 
-
-	      for (j=1; j<=Msize3[Mc_AN]; j++){  
-		C[i][j] += tmp1*H_DC[i1][j];                                                     
-	      }
-	    }   
-          }                                                                                           
-	}                                                                                              
-	*/
-
-	/* BLAS3 version */
-
-	alpha = 1.0; beta = 0.0; 
-        M = Msize3[Mc_AN]; N = Msize[Mc_AN]; K = Msize3[Mc_AN];
-        lda = K; ldb = N; ldc = Msize3[Mc_AN]; 
-
-	F77_NAME(dgemm,DGEMM)("T", "T", &M, &N, &K, &alpha, 
-                               H_DC, &lda, KU, &ldb, &beta, C, &ldc);
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time10 += Etime1 - Stime1;      
-	}
-
-	if (measure_time==1) dtime(&Stime1);
-
-	/***********************************************
-          store eigenvalues and residues of poles
-	***********************************************/
-
-	for (i=1; i<=Msize3[Mc_AN]; i++){
-	  EVal[spin][Mc_AN][i-1] = ko[i];
-	}
-
-	/******************************************************
-        set an energy range (-Erange+ChemP to Erange+ChemP)
-        of eigenvalues used to store the Residues.
-	******************************************************/
-
-	Erange = 0.367493245;  /* in hartree, corresponds to 10 eV */
-
-	/***********************************************
-          find LO_TC and HO_TC
-	***********************************************/
-
-	/* LO_TC */ 
-	i = 0;
-	ip = 0;
-	po1 = 0;
-	do{
-	  if ( (ChemP-Erange)<EVal[spin][Mc_AN][i]){
-	    ip = i;
-	    po1 = 1; 
-	  }
-	  i++;
-	} while (po1==0 && i<Msize3[Mc_AN]);
-
-	LO_TC[spin][Mc_AN] = ip;
-
-	/* HO_TC */ 
-	i = 0;
-	ip = Msize3[Mc_AN]-1;
-	po1 = 0;
-	do{
-	  if ( (ChemP+Erange)<EVal[spin][Mc_AN][i]){
-	    ip = i;
-	    po1 = 1; 
-	  }
-	  i++;
-	} while (po1==0 && i<Msize3[Mc_AN]);
-
-	HO_TC[spin][Mc_AN] = ip;
-
-	/***********************************************
-          store residues of poles
-	***********************************************/
-
-	wanA = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wanA];
-
-	for (i=0; i<tno1; i++){
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    wanB = WhatSpecies[Gh_AN];
-	    tno2 = Spe_Total_CNO[wanB];
-	    Bnum = MP[h_AN] - 1;
-	    for (j=0; j<tno2; j++){
-
-	      for (i1=0; i1<LO_TC[spin][Mc_AN]; i1++){
-		tmp1 = C[i*Msize3[Mc_AN]+i1]*C[(Bnum+j)*Msize3[Mc_AN]+i1];
-		CDM[spin][Mc_AN][h_AN][i][j] += tmp1;
-		EDM[spin][Mc_AN][h_AN][i][j] += tmp1*EVal[spin][Mc_AN][i1];
-	      }      
-      
-	      /* <allocation of Residues */
-	      n2 = HO_TC[spin][Mc_AN] - LO_TC[spin][Mc_AN] + 3;
-	      Residues[spin][Mc_AN][h_AN][i][j] = (double*)malloc(sizeof(double)*n2);
-	      /* allocation of Residues> */
-	      for (i1=LO_TC[spin][Mc_AN]; i1<=HO_TC[spin][Mc_AN]; i1++){
-		Residues[spin][Mc_AN][h_AN][i][j][i1-LO_TC[spin][Mc_AN]]
-                          = C[i*Msize3[Mc_AN]+i1]*C[(Bnum+j)*Msize3[Mc_AN]+i1];
-
-	      }
-	    }
-	  }
-	}
-
-	if (measure_time==1){ 
-	  dtime(&Etime1);
-	  time11 += Etime1 - Stime1;      
-	}
-
-      } /* spin */
-
-      /***********************************************
-                    freeing of arrays:
-      ***********************************************/
-
-      free(H_DC);
-      free(ko);
-      free(C);
-      free(KU);
-
-      if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN] && EKC_Exact_invS_flag==1){
-
-	free(LoS);
-
-	for (i=0; i<(Msize2[Mc_AN]+3); i++){
-	  free(invS[i]);
-	}
-	free(invS);
-      }
-
-      else if (SCF_iter==1 && Msize3[Mc_AN]<Msize2[Mc_AN] && EKC_invS_flag==1){
-
-	for (i=0; i<rlmax_EC2[Mc_AN]; i++){
-	  for (j=0; j<EKC_core_size[Mc_AN]; j++){
-	    free(Krylov_U_OLP[i][j]);
-	  }
-	  free(Krylov_U_OLP[i]);
-	}  
-	free(Krylov_U_OLP);
-
-	for (i=0; i<(rlmax_EC2[Mc_AN]+1)*EKC_core_size[Mc_AN]; i++){
-	  free(inv_RS[i]);
-	}      
-	free(inv_RS);
-      }
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-    /* freeing of array */
-
-    free(MP);
-
-    for (i=0; i<EKC_core_size_max; i++){
-      free(tmpvec0[i]);
-    }
-    free(tmpvec0);
-
-    for (i=0; i<EKC_core_size_max; i++){
-      free(tmpvec1[i]);
-    }
-    free(tmpvec1);
-
-    for (i=0; i<EKC_core_size_max; i++){
-      free(tmpvec2[i]);
-    }
-    free(tmpvec2);
-
-  } /* #pragma omp parallel */
-
-  if (measure_time==1){ 
-    dtime(&Etime2);
-    time16 = Etime2 - Stime2;      
-  }
-
-  if (firsttime){
-
-    Residues_size = 1;
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-	Gc_AN = M2G[Mc_AN];
-	wan = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wan];
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  wanB = WhatSpecies[Gh_AN];
-	  tno2 = Spe_Total_CNO[wanB];
-	  n2 = HO_TC[spin][Mc_AN] - LO_TC[spin][Mc_AN] + 3;
-	  Residues_size += tno1*tno2*n2;
-	}
-      }
-    }
-
-    PrintMemory("Krylov: Residues",sizeof(double)*Residues_size,NULL);
-  }
-
-  /****************************************************
-                calculate the projected DOS
-  ****************************************************/
-
-  if (measure_time==1) dtime(&Stime1);
-
-  /*
-#pragma omp parallel shared(time_per_atom,Residues,LO_TC,HO_TC,EDM,CDM,OLP0,natn,FNAN,PDOS_DC,Msize3,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,Stime_atom,spin,Gc_AN,wanA,tno1,i1,i,h_AN,Gh_AN,wanB,tno2,j,tmp1,Etime_atom)
-  */
-
-  {
-
-    /* get info. on OpenMP */ 
-
-    /*
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-    */
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-	Gc_AN = M2G[Mc_AN];
-	wanA = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wanA];
-
-	for (i1=0; i1<=(Msize3[Mc_AN]+1); i1++){
-	  PDOS_DC[spin][Mc_AN][i1] = 0.0;
-	}
-
-	for (i=0; i<tno1; i++){
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    wanB = WhatSpecies[Gh_AN];
-	    tno2 = Spe_Total_CNO[wanB];
-	    for (j=0; j<tno2; j++){
-
-	      tmp1 = OLP0[Mc_AN][h_AN][i][j];
-
-	      PDOS_DC[spin][Mc_AN][0] += tmp1*CDM[spin][Mc_AN][h_AN][i][j];
-	      PDOS_DC[spin][Mc_AN][1] += tmp1*EDM[spin][Mc_AN][h_AN][i][j];
-
-	      for (i1=0; i1<(HO_TC[spin][Mc_AN]-LO_TC[spin][Mc_AN]+1); i1++){
-		PDOS_DC[spin][Mc_AN][i1+2] += Residues[spin][Mc_AN][h_AN][i][j][i1]*tmp1;
-	      }
-
-	    }            
-	  }        
-	}
-
-      } /* spin */
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-    } /* Mc_AN */
-
-  } /* #pragma omp parallel */
-
-  if (measure_time==1){ 
-    dtime(&Etime1);
-    time12 += Etime1 - Stime1;      
-  }
-
-  /****************************************************
-           find the total number of electrons 
-  ****************************************************/
-
-  if (measure_time==1) dtime(&Stime1);
-
-  My_TZ = 0.0;
-  for (i=1; i<=Matomnum; i++){
-    Gc_AN = M2G[i];
-    wan = WhatSpecies[Gc_AN];
-    My_TZ += Spe_Core_Charge[wan];
-  }
-
-  /* MPI, My_TZ */
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_TZ, &TZ, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /****************************************************
-                find the chemical potential
-  ****************************************************/
-
-  po = 0;
-  loopN = 0;
-
-  ChemP_MAX = 10.0;  
-  ChemP_MIN =-10.0;
-  if      (SpinP_switch==0) spin_degeneracy = 2.0;
-  else if (SpinP_switch==1) spin_degeneracy = 1.0;
-
-  do {
-    ChemP = 0.50*(ChemP_MAX + ChemP_MIN);
-
-    My_Num_State = 0.0;
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-        dtime(&Stime_atom);
-
-        Gc_AN = M2G[Mc_AN];
-
-        My_Num_State += spin_degeneracy*PDOS_DC[spin][Mc_AN][0];
-
-        for (i=0; i<(HO_TC[spin][Mc_AN]-LO_TC[spin][Mc_AN]+1); i++){
-
-          x = (EVal[spin][Mc_AN][i+LO_TC[spin][Mc_AN]] - ChemP)*Beta;
-          if (x<=-max_x) x = -max_x;
-          if (max_x<=x)  x = max_x;
-          FermiF = 1.0/(1.0 + exp(x));
-          My_Num_State += spin_degeneracy*FermiF*PDOS_DC[spin][Mc_AN][i+2];
-	}
-
-        dtime(&Etime_atom);
-        time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-      }
-    }
-
-    /* MPI, My_Num_State */
-
-    MPI_Barrier(mpi_comm_level1);
-    MPI_Allreduce(&My_Num_State, &Num_State, 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-    Dnum = (TZ - Num_State) - system_charge;
-    if (0.0<=Dnum) ChemP_MIN = ChemP;
-    else           ChemP_MAX = ChemP;
-    if (fabs(Dnum)<1.0e-11) po = 1;
-
-
-    if (myid==Host_ID && 3<=level_stdout){
-      printf("  ChemP=%15.12f TZ=%15.12f Num_state=%15.12f\n",ChemP,TZ,Num_State); 
-    }
-
-    loopN++;
-  }
-  while (po==0 && loopN<1000); 
-
-  if (measure_time==1){ 
-    dtime(&Etime1);
-    time13 += Etime1 - Stime1;      
-  }
-
-  /****************************************************
-        eigenenergy by summing up eigenvalues
-  ****************************************************/
-
-  if (measure_time==1) dtime(&Stime1);
-
-  My_Eele0[0] = 0.0;
-  My_Eele0[1] = 0.0;
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      dtime(&Stime_atom);
-
-      Gc_AN = M2G[Mc_AN];
-      My_Eele0[spin] += PDOS_DC[spin][Mc_AN][1];
-
-      for (i=0; i<(HO_TC[spin][Mc_AN]-LO_TC[spin][Mc_AN]+1); i++){
-
-        x = (EVal[spin][Mc_AN][i+LO_TC[spin][Mc_AN]] - ChemP)*Beta;
-
-        if (x<=-max_x) x = -max_x;
-        if (max_x<=x)  x = max_x;
-        FermiF = 1.0/(1.0 + exp(x));
-        My_Eele0[spin] += FermiF*EVal[spin][Mc_AN][i+LO_TC[spin][Mc_AN]]*PDOS_DC[spin][Mc_AN][i+2];
-      }
-
-      dtime(&Etime_atom);
-      time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-    }
-  }
-
-  /* MPI, My_Eele0 */
-  for (spin=0; spin<=SpinP_switch; spin++){
-    MPI_Barrier(mpi_comm_level1);
-    MPI_Allreduce(&My_Eele0[spin], &Eele0[spin], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  }
-
-  if (SpinP_switch==0){
-    Eele0[1] = Eele0[0];
-  }
-
-  if (measure_time==1){ 
-    dtime(&Etime1);
-    time14 += Etime1 - Stime1;      
-  }
-
-  if (measure_time==1) dtime(&Stime1);
-
-  /*
-#pragma omp parallel shared(time_per_atom,EDM,CDM,Residues,natn,max_x,Beta,ChemP,EVal,LO_TC,HO_TC,Spe_Total_CNO,WhatSpecies,M2G,SpinP_switch,Matomnum) private(OMPID,Nthrds,Nprocs,Mc_AN,spin,Stime_atom,Gc_AN,wanA,tno1,i1,x,FermiF,h_AN,Gh_AN,wanB,tno2,i,j,tmp1,Etime_atom)
-  */
-
-  {
-
-    /* get info. on OpenMP */ 
-
-    /*
-    OMPID = omp_get_thread_num();
-    Nthrds = omp_get_num_threads();
-    Nprocs = omp_get_num_procs();
-    */
-
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      for (spin=0; spin<=SpinP_switch; spin++){
-
-	dtime(&Stime_atom);
-
-	Gc_AN = M2G[Mc_AN];
-	wanA = WhatSpecies[Gc_AN];
-	tno1 = Spe_Total_CNO[wanA];
-
-	for (i1=0; i1<(HO_TC[spin][Mc_AN]-LO_TC[spin][Mc_AN]+1); i1++){
-
-	  x = (EVal[spin][Mc_AN][i1+LO_TC[spin][Mc_AN]] - ChemP)*Beta;
-	  if (x<=-max_x) x = -max_x;
-	  if (max_x<=x)  x = max_x;
-	  FermiF = 1.0/(1.0 + exp(x));
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    wanB = WhatSpecies[Gh_AN];
-	    tno2 = Spe_Total_CNO[wanB];
-	    for (i=0; i<tno1; i++){
-	      for (j=0; j<tno2; j++){
-		tmp1 = FermiF*Residues[spin][Mc_AN][h_AN][i][j][i1];
-		CDM[spin][Mc_AN][h_AN][i][j] += tmp1;
-		EDM[spin][Mc_AN][h_AN][i][j] += tmp1*EVal[spin][Mc_AN][i1+LO_TC[spin][Mc_AN]];
-	      }
-	    }
-	  }
-	}
-
-	dtime(&Etime_atom);
-	time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-      }
-    }
-
-  } /* #pragma omp parallel */
-
-  /****************************************************
-                      bond energies
-  ****************************************************/
-
-  My_Eele1[0] = 0.0;
-  My_Eele1[1] = 0.0;
-  for (MA_AN=1; MA_AN<=Matomnum; MA_AN++){
-    GA_AN = M2G[MA_AN];    
-    wanA = WhatSpecies[GA_AN];
-    tnoA = Spe_Total_CNO[wanA];
-
-    for (j=0; j<=FNAN[GA_AN]; j++){
-      GB_AN = natn[GA_AN][j];  
-      wanB = WhatSpecies[GB_AN];
-      tnoB = Spe_Total_CNO[wanB];
-
-      for (k=0; k<tnoA; k++){
-	for (l=0; l<tnoB; l++){
-	  for (spin=0; spin<=SpinP_switch; spin++){
-	    My_Eele1[spin] += CDM[spin][MA_AN][j][k][l]*Hks[spin][MA_AN][j][k][l];
-	  }
-	}
-      }
-  
-    }
-  }
-
-  /* MPI, My_Eele1 */
-  MPI_Barrier(mpi_comm_level1);
-  for (spin=0; spin<=SpinP_switch; spin++){
-    MPI_Allreduce(&My_Eele1[spin], &Eele1[spin], 1, MPI_DOUBLE,
-                   MPI_SUM, mpi_comm_level1);
-  }
-
-  if (SpinP_switch==0){
-    Eele1[1] = Eele1[0];
-  }
-
-  if (3<=level_stdout && myid==Host_ID){
-    printf("  Eele00=%15.12f Eele01=%15.12f\n",Eele0[0],Eele0[1]);
-    printf("  Eele10=%15.12f Eele11=%15.12f\n",Eele1[0],Eele1[1]);
-  }
-
-  if (measure_time==1){ 
-    dtime(&Etime1);
-    time15 += Etime1 - Stime1;      
-  }
-
-  if ( strcasecmp(mode,"dos")==0 ){
-    Save_DOS_Col(Residues,OLP0,EVal,LO_TC,HO_TC);
-  }
-
-  if (measure_time==1){ 
-    printf("myid=%2d time1 =%5.3f time2 =%5.3f time3 =%5.3f time4 =%5.3f time5 =%5.3f\n",
-            myid,time1,time2,time3,time4,time5);
-    printf("myid=%2d time6 =%5.3f time7 =%5.3f time8 =%5.3f time9 =%5.3f time10=%5.3f\n",
-            myid,time6,time7,time8,time9,time10);
-    printf("myid=%2d time11=%5.3f time12=%5.3f time13=%5.3f time14=%5.3f time15=%5.3f\n",
-            myid,time11,time12,time13,time14,time15);
-    printf("myid=%2d time16=%5.3f\n",myid,time16);
-  }
-
-  /****************************************************
-    freeing of arrays:
-
-  ****************************************************/
-
-  free(Msize);
-  free(Msize2);
-  free(Msize3);
-  free(Msize4);
-
-  for (spin=0; spin<(SpinP_switch+1); spin++){
-    free(LO_TC[spin]);
-  }
-  free(LO_TC);
-
-  for (spin=0; spin<(SpinP_switch+1); spin++){
-    free(HO_TC[spin]);
-  }
-  free(HO_TC);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(EVal[spin][Mc_AN]);
-    }
-    free(EVal[spin]);
-  }
-  free(EVal);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        FNAN[0] = 0;
-        tno1 = 1;
-      }
-      else{
-        Gc_AN = M2G[Mc_AN];
-        wanA = WhatSpecies[Gc_AN];
-        tno1 = Spe_Total_CNO[wanA];
-      }
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        if (Mc_AN==0){
-          tno2 = 1;
-        }
-        else {
-          Gh_AN = natn[Gc_AN][h_AN];
-          wanB = WhatSpecies[Gh_AN];
-          tno2 = Spe_Total_CNO[wanB];
-        }
-
-        for (i=0; i<tno1; i++){
-          for (j=0; j<tno2; j++){
-            free(Residues[spin][Mc_AN][h_AN][i][j]);
-	  }
-          free(Residues[spin][Mc_AN][h_AN][i]);
-        }
-        free(Residues[spin][Mc_AN][h_AN]);
-      }
-      free(Residues[spin][Mc_AN]);
-    }
-    free(Residues[spin]);
-  }
-  free(Residues);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(PDOS_DC[spin][Mc_AN]);
-    }
-    free(PDOS_DC[spin]);
-  }
-  free(PDOS_DC);
-
-  /* for time */
-  dtime(&TEtime);
-  time0 = TEtime - TStime;
-
-  if (measure_time==1){ 
-  printf("total time=%15.12f\n",time0);
-  }
-
-  /* for PrintMemory */
-  firsttime=0;
-
-  return time0;
-}
-
-
-
-
-
-
-
 
 
 void Generate_pMatrix_trd( int myid, int spin, int Mc_AN, double *****Hks, 

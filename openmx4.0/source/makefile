@@ -232,6 +232,7 @@ grid_cuda.o: grid_cuda.cu grid_device.h
 grid_device.o $(GRID_CALLERS): grid_device.h
 grid_device.o: openmx_common.h
 grid_device.o Divide_Conquer_LNO.o test-lno: cuda_device.h
+Krylov.o: band_solver.h lapack_prototypes.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
