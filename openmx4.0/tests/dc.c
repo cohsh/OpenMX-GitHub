@@ -78,6 +78,31 @@ static int check(int drop, double edge)
     }
     if (!small(norm-1) || !small(sy-sign) || !small(2*(real*real+imag*imag)-1)) return 7;
   }
+  /* Retain three rows from a larger cluster. Check the last retained
+     state of a neighbor, with distinct spin components and phases. */
+  int offset[] = {1,3}, last = N-drop;
+  double packed[6*N] = {0};
+  dcomplex spinor[6*M] = {0};
+  DcPoles p = {.core=3,.rows=2,.states=last,.offset=offset,.data=packed};
+  v[2][last] = 3.5;
+  v[3][last] = -2.0;
+  dc_store_vectors(&p,1,N,v,NULL);
+  DcPair pair = dc_pair(&p,1,1,0);
+  if (dc_real(&p,pair,1,last-1)!=-7 || dc_real(&p,pair,0,last-1)!=0) return 8;
+  last *= 2;
+  p.states = last;
+  p.data = spinor;
+  c[2][last]=(dcomplex){1,2};
+  c[3][last]=(dcomplex){5,-1};
+  c[N+2][last]=(dcomplex){2,-1};
+  c[N+3][last]=(dcomplex){3,-4};
+  dc_store_vectors(&p,0,N,NULL,c);
+  pair = dc_pair(&p,1,1,0);
+  const dcomplex expected[] = {{3,-11},{10,-5},{-5,-10}};
+  for (int field=0; field<3; field++){
+    dcomplex value = dc_spin(&p,pair,field,last-1);
+    if (value.r!=expected[field].r || value.i!=expected[field].i) return 9;
+  }
   return 0;
 }
 

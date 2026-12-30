@@ -100,27 +100,27 @@ static DcWeight dc_project_row(const DcPoles *p, int atom, double ***overlap,
     int cols = band_orbitals(natn[atom][h]);
     for (int j=0; j<cols; j++){
       double s = overlap[h][i][j];
+      DcPair pair = dc_pair(p,h,i,j);
       if (SpinP_switch==3){
-        const dcomplex *up = dc_spin(p,0,h,i,j), *dn = dc_spin(p,1,h,i,j);
         if (trace){
-          for (int k=0; k<p->states; k++) trace[k] += (up[k].r+dn[k].r)*s;
+          for (int k=0; k<p->states; k++){
+            double spin_sum = dc_spin(p,pair,0,k).r+dc_spin(p,pair,1,k).r;
+            trace[k] += spin_sum*s;
+          }
         }
         else {
-          dcomplex cross = dc_spin(p,2,h,i,j)[state];
-          v.up += up[state].r*s;
-          v.down += dn[state].r*s;
+          dcomplex cross = dc_spin(p,pair,2,state);
+          v.up += dc_spin(p,pair,0,state).r*s;
+          v.down += dc_spin(p,pair,1,state).r*s;
           v.re += cross.r*s;
           /* Charge density uses the conjugate of the stored spin block. */
           v.im -= cross.i*s;
         }
       }
-      else {
-        const double *row = dc_real(p,spin,h,i,j);
-        if (trace){
-          for (int k=0; k<p->states; k++) trace[k] += row[k]*s;
-        }
-        else v.up += row[state]*s;
+      else if (trace){
+        for (int k=0; k<p->states; k++) trace[k] += dc_real(p,pair,spin,k)*s;
       }
+      else v.up += dc_real(p,pair,spin,state)*s;
     }
   }
   return v;
@@ -221,28 +221,28 @@ static void dc_density(const DcPoles *poles, double ***energies, double ***weigh
         int cols = band_orbitals(natn[g][h]);
         for (int i=0; i<p->rows; i++){
           for (int j=0; j<cols; j++){
-            for (int field=ch; field<=(nc ? 3 : ch); field++){
-              double sum = 0, energy = 0, imaginary = 0;
-              if (nc){
-                const dcomplex *row = dc_spin(p,field==3 ? 2 : field,h,i,j);
-                for (int k=0; k<p->states; k++){
-                  double term = f[k]*(field==3 ? row[k].i : row[k].r);
-                  sum += term;
-                  energy += term*e[k];
-                  if (extra && field<2) imaginary += f[k]*row[k].i;
-                }
-                if (extra && field<2) iDM[0][field][a][h][i][j] = imaginary;
-              }
-              else {
-                const double *row = dc_real(p,field,h,i,j);
-                for (int k=0; k<p->states; k++){
-                  double term = f[k]*row[k];
-                  sum += term;
-                  energy += term*e[k];
+            DcPair pair = dc_pair(p,h,i,j);
+            for (int field=ch; field<=(nc ? 2 : ch); field++){
+              double sum = 0, energy = 0, imaginary = 0, cross_energy = 0;
+              for (int k=0; k<p->states; k++){
+                dcomplex v = nc ? dc_spin(p,pair,field,k)
+                                : (dcomplex){dc_real(p,pair,field,k),0.0};
+                double term = f[k]*v.r;
+                sum += term;
+                energy += term*e[k];
+                if (extra || field==2){
+                  double imag_term = f[k]*v.i;
+                  imaginary += imag_term;
+                  if (field==2) cross_energy += imag_term*e[k];
                 }
               }
               density[field][a][h][i][j] = sum;
               weighted[field][a][h][i][j] = energy;
+              if (field==2){
+                density[3][a][h][i][j] = imaginary;
+                weighted[3][a][h][i][j] = cross_energy;
+              }
+              else if (extra) iDM[0][field][a][h][i][j] = imaginary;
             }
           }
         }

@@ -125,8 +125,8 @@ static void dc_real_solve(DcSpace s, double **h, double **c)
   dc_interval(s.time,PROFILE_DC_BACKTRANSFORM);
 }
 
-/* Each local atom keeps only the retained states and first-shell
-   orbital pairs. The state dimension is contiguous for DOS integration. */
+/* Store the retained eigenvector rows once per orbital. The SCF and DOS
+   projections form pole residues from these factors as needed. */
 typedef struct {
   int core, rows, states;
   int *offset;
@@ -136,12 +136,12 @@ typedef struct {
 
 static void dc_poles(DcPoles *p, DcSpace s, int atom, const int *offset, int spinor)
 {
-  int center = M2G[atom], fields = spinor ? 3 : SpinP_switch+1;
+  int center = M2G[atom], fields = spinor ? 2 : SpinP_switch+1;
   p->states = (s.n-s.first+1)*(spinor ? 2 : 1);
   p->core = s.core;
   p->rows = band_orbitals(center);
   size_t width = spinor ? sizeof(dcomplex) : sizeof(double);
-  size_t entries = (size_t)fields*p->rows;
+  size_t entries = fields;
   if (entries>SIZE_MAX/p->core || entries*p->core>SIZE_MAX/p->states)
     dc_error("invalid residue dimensions");
   entries *= (size_t)p->core*p->states;
@@ -152,20 +152,29 @@ static void dc_poles(DcPoles *p, DcSpace s, int atom, const int *offset, int spi
   memcpy(p->offset,offset,shell*sizeof(int));
 }
 
-static inline size_t dc_index(const DcPoles *p, int field, int h, int i, int j)
+typedef struct {
+  size_t left, right, plane;
+} DcPair;
+
+static inline DcPair dc_pair(const DcPoles *p, int h, int i, int j)
 {
-  size_t row = (size_t)field*p->rows+i;
-  return (row*p->core+p->offset[h]-1+j)*p->states;
+  size_t states = p->states;
+  return (DcPair){i*states,(p->offset[h]-1+j)*states,p->core*states};
 }
 
-static inline double *dc_real(const DcPoles *p, int spin, int h, int i, int j)
+static inline double dc_real(const DcPoles *p, DcPair pair, int spin, int k)
 {
-  return (double *)p->data+dc_index(p,spin,h,i,j);
+  const double *data = (const double *)p->data+spin*pair.plane+k;
+  return data[pair.left]*data[pair.right];
 }
 
-static inline dcomplex *dc_spin(const DcPoles *p, int component, int h, int i, int j)
+static inline dcomplex dc_spin(const DcPoles *p, DcPair pair, int field, int k)
 {
-  return (dcomplex *)p->data+dc_index(p,component,h,i,j);
+  const dcomplex *data = (const dcomplex *)p->data+k;
+  /* The three independent spin blocks are up-up, down-down and up-down. */
+  dcomplex a = data[pair.left+(field==1 ? pair.plane : 0)];
+  dcomplex b = data[pair.right+(field==0 ? 0 : pair.plane)];
+  return (dcomplex){a.r*b.r+a.i*b.i,a.r*b.i-a.i*b.r};
 }
 
 static void dc_free_poles(DcPoles *p, int report)
@@ -176,39 +185,18 @@ static void dc_free_poles(DcPoles *p, int report)
     free(p[atom].data);
     free(p[atom].offset);
   }
-  if (report) PrintMemory("Divide_Conquer: Residues",bytes,NULL);
+  if (report) PrintMemory("Divide_Conquer: Local eigenvectors",bytes,NULL);
   free(p);
 }
 
-static inline dcomplex dc_residue(dcomplex a, dcomplex b)
+static void dc_store_vectors(DcPoles *p, int spin, int n, double **real, dcomplex **z)
 {
-  return (dcomplex){a.r*b.r+a.i*b.i,a.r*b.i-a.i*b.r};
-}
-
-/* Each local eigenstate contributes only to the central atom and its
-   first neighbors. Spinors store the two diagonal and one cross term. */
-static void dc_store_poles(DcPoles *p, int atom, int spin, int n, double **real, dcomplex **z)
-{
-  BandDensityBlock block = {.index=atom-1};
-  while (band_next_block(&block,M2G,atom)){
-    int h = block.h;
-    for (int i=0; i<block.rows; i++){
-      for (int j=0; j<block.cols; j++){
-        int u = i+1, v = p->offset[h]+j;
-        if (z){
-          dcomplex *aa = dc_spin(p,0,h,i,j), *bb = dc_spin(p,1,h,i,j);
-          dcomplex *ab = dc_spin(p,2,h,i,j);
-          for (int k=1; k<=p->states; k++){
-            aa[k-1] = dc_residue(z[u][k],z[v][k]);
-            bb[k-1] = dc_residue(z[u+n][k],z[v+n][k]);
-            ab[k-1] = dc_residue(z[u][k],z[v+n][k]);
-          }
-        }
-        else {
-          double *row = dc_real(p,spin,h,i,j);
-          for (int k=1; k<=p->states; k++) row[k-1] = real[u][k]*real[v][k];
-        }
-      }
+  size_t bytes = (size_t)p->states*(z ? sizeof(dcomplex) : sizeof(double));
+  for (int component=0; component<=(z!=NULL); component++){
+    size_t base = (size_t)(spin+component)*p->core;
+    for (int i=0; i<p->core; i++){
+      const void *src = z ? (const void *)(z[i+1+component*n]+1) : (const void *)(real[i+1]+1);
+      memcpy((char *)p->data+(base+i)*bytes,src,bytes);
     }
   }
 }
@@ -226,7 +214,7 @@ static void dc_collinear(DcSpace s, int atom, int *offset, SpinBlocks hks,
     dc_interval(s.time,PROFILE_DC_ASSEMBLE);
     dc_real_solve(s,h,c);
     memcpy(energy[spin][atom],s.values+1,sizeof(double)*r);
-    dc_store_poles(residues,atom,spin,s.n,c,NULL);
+    dc_store_vectors(residues,spin,s.n,c,NULL);
     dc_interval(s.time,PROFILE_DC_STORE);
   }
   dc_free_rows(h,h[0]);
@@ -322,7 +310,7 @@ static void dc_noncollinear(DcSpace s, int atom, const int *offset, SpinBlocks h
   dc_spinor_solve(s,h,c);
   dc_free_rows(h,h[0]);
   memcpy(energy[atom],s.values+1,sizeof(double)*density->states);
-  dc_store_poles(density,atom,0,s.n,NULL,c);
+  dc_store_vectors(density,0,s.n,NULL,c);
   dc_free_rows(c,c[0]);
 }
 
