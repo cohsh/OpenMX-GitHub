@@ -80,7 +80,10 @@ with `methane-ef` and isolate the dependence on thread count.
 1. If SCF counts differ, locate the first divergent iteration using
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
    from a change in cost per iteration.
-2. For [DC-LNO](../../docs/benchmarks.md#local-dc-lno-solves), check
+2. Select the matching [order-N case](../../docs/benchmarks.md#order-n-solver-checks).
+   For Krylov, distinguish parallelism across atoms from parallelism
+   within one atom. Check local projection costs and storage per atom.
+   For [DC-LNO](../../docs/benchmarks.md#local-dc-lno-solves), check
    the rank count against the atom count and record explicit solver
    choices. For band calculations, compare overlap and Hamiltonian solve
    counts, matrix assembly, basis transforms and eigenvector exchange.

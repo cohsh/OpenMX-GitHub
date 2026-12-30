@@ -55,6 +55,34 @@ The meshes and spin constraints define reproducible workloads. Establish
 k-point convergence and the relevant magnetic ground state independently
 before using any of these inputs for materials predictions.
 
+## Order-N solver checks
+
+The v1 `large` cases exercise different algorithms. Use the
+[CPU workflow](#run-the-cpu-workflow) to compare each with its own
+upstream result.
+
+| Case | System | Solver |
+| --- | --- | --- |
+| `diamond-dc` | Diamond, 216 atoms | Divide and conquer |
+| `diamond-krylov` | Diamond, 512 atoms | Krylov subspace |
+| `silicon-lno` | Silicon, 8 atoms | Divide and conquer with localized natural orbitals |
+
+The two diamond inputs differ in cutoff and mixing settings as well as
+size and solver. A ratio between them cannot establish linear scaling.
+For a size study, hold the basis, density of grid points, local region,
+Krylov order, SCF tolerances and parallel layout fixed. Record time and
+peak process RSS per atom. Check convergence with respect to the local
+region and subspace separately.
+
+For [Krylov](../openmx4.0/source/Krylov.c), compare total time, the
+diagonalization interval per SCF step and peak RSS. The core spans the
+center and its first neighbors. The stored basis also contains buffer
+orbitals. Projection uses the core rows with the full column stride.
+Check both a buffered cluster and a cluster with no buffer. With at
+least as many MPI ranks as atoms and more than one OpenMP thread,
+the basis routines parallelize work within an atom. The fixed 512-atom
+case exercises parallelism across atoms.
+
 ## Local DC-LNO solves
 
 Use `run_study large silicon --case silicon-lno --direct` with the
