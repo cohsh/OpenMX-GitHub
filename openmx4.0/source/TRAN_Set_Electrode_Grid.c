@@ -20,11 +20,13 @@
 #include <math.h>
 #include "openmx_common.h"
 #include "mpi.h"
-#include <fftw3.h> 
+#include "fft_lines.h"
 #include "tran_variables.h"
 #include "tran_prototypes.h" 
 
 #define print_stdout 0
+
+static void transform_electrodes(double *const field[2], int n2, int n3);
 
 double Interpolated_Func(double R, double *xg, double *v, int N);
 double Dot_Product(double a[4], double b[4]);
@@ -51,11 +53,6 @@ double Dot_Product(double a[4], double b[4]);
  *      double  **dDen_Grid_e
  *      double  **dVHart_Grid_e
  */
-
-
-
-
-
 
 void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
                              int *TRAN_Poisson_flag2,
@@ -92,8 +89,6 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
   double *Chi0,*Chi1,*Chi2;
   int idim=1;
   int myid;
-  fftw_complex *in, *out;
-  fftw_plan p;
    
   MPI_Comm_rank(MPI_COMM_WORLD, &myid);
 
@@ -110,8 +105,6 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
   Chi1 = (double*)malloc(sizeof(double)*List_YOUSO[7]);
   Chi2 = (double*)malloc(sizeof(double)*List_YOUSO[7]);
 
-  in  = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
-  out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]); 
 
   /* allocation of arrays */
 
@@ -397,83 +390,7 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
    left and right leads on the bc plane for TRAN_Poisson
   *******************************************************/
 
-  for (side=0; side<=1; side++){
-
-    /* set VHart_Boundary in real space */
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-	for (n3=0; n3<Ngrid3; n3++){
-
-          /* borrow the array "VHart_Boundary" */
-          VHart_Boundary[side][n1][n2][n3].r = dDen_Grid_e[side][n1*Ngrid2*Ngrid3+n2*Ngrid3+n3];
-	  VHart_Boundary[side][n1][n2][n3].i = 0.0;
-	}
-      }
-    }
-
-    /* FFT of VHart_Boundary for c-axis */
-
-    p = fftw_plan_dft_1d(Ngrid3,in,out,-1,FFTW_ESTIMATE);
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-
-	for (n3=0; n3<Ngrid3; n3++){
-
-	  in[n3][0] = VHart_Boundary[side][n1][n2][n3].r;
-	  in[n3][1] = VHart_Boundary[side][n1][n2][n3].i;
-	}  
-
-	fftw_execute(p);
-
-	for (k3=0; k3<Ngrid3; k3++){
-
-	  VHart_Boundary[side][n1][n2][k3].r = out[k3][0];
-	  VHart_Boundary[side][n1][n2][k3].i = out[k3][1];
-	}
-      }
-    }
-
-    fftw_destroy_plan(p);  
-
-    /* FFT of VHart_Boundary for b-axis */
-
-    p = fftw_plan_dft_1d(Ngrid2,in,out,-1,FFTW_ESTIMATE);
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (k3=0; k3<Ngrid3; k3++){
-
-	for (n2=0; n2<Ngrid2; n2++){
-
-	  in[n2][0] = VHart_Boundary[side][n1][n2][k3].r;
-	  in[n2][1] = VHart_Boundary[side][n1][n2][k3].i;
-	}
-
-	fftw_execute(p);
-
-	for (k2=0; k2<Ngrid2; k2++){
-
-	  VHart_Boundary[side][n1][k2][k3].r = out[k2][0];
-	  VHart_Boundary[side][n1][k2][k3].i = out[k2][1];
-	}
-      }
-    }
-
-    fftw_destroy_plan(p);  
-
-    tmp = 1.0/(double)(Ngrid2*Ngrid3); 
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (k2=0; k2<Ngrid2; k2++){
-	for (k3=0; k3<Ngrid3; k3++){
-	  VHart_Boundary[side][n1][k2][k3].r *= tmp;
-	  VHart_Boundary[side][n1][k2][k3].i *= tmp;
-	}
-      }
-    }
-
-  } /* side */
+  transform_electrodes(dDen_Grid_e,Ngrid2,Ngrid3);
 
   /*******************************************************
    interpolation of 2D Fourier transformed difference
@@ -585,90 +502,13 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
     on the bc plane for TRAN_Poisson
   ****************************************************/
 
-  for (side=0; side<=1; side++){
-
-    /* set VHart_Boundary in real space */
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-	for (n3=0; n3<Ngrid3; n3++){
-
-          VHart_Boundary[side][n1][n2][n3].r = dVHart_Grid_e[side][n1*Ngrid2*Ngrid3+n2*Ngrid3+n3];
-	  VHart_Boundary[side][n1][n2][n3].i = 0.0;
-	}
-      }
-    }
-
-    /* FFT of VHart_Boundary for c-axis */
-
-    p = fftw_plan_dft_1d(Ngrid3,in,out,-1,FFTW_ESTIMATE);
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-
-	for (n3=0; n3<Ngrid3; n3++){
-
-	  in[n3][0] = VHart_Boundary[side][n1][n2][n3].r;
-	  in[n3][1] = VHart_Boundary[side][n1][n2][n3].i;
-	}  
-
-	fftw_execute(p);
-
-	for (k3=0; k3<Ngrid3; k3++){
-
-	  VHart_Boundary[side][n1][n2][k3].r = out[k3][0];
-	  VHart_Boundary[side][n1][n2][k3].i = out[k3][1];
-	}
-      }
-    }
-
-    fftw_destroy_plan(p);  
-
-    /* FFT of VHart_Boundary for b-axis */
-
-    p = fftw_plan_dft_1d(Ngrid2,in,out,-1,FFTW_ESTIMATE);
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (k3=0; k3<Ngrid3; k3++){
-
-	for (n2=0; n2<Ngrid2; n2++){
-
-	  in[n2][0] = VHart_Boundary[side][n1][n2][k3].r;
-	  in[n2][1] = VHart_Boundary[side][n1][n2][k3].i;
-	}
-
-	fftw_execute(p);
-
-	for (k2=0; k2<Ngrid2; k2++){
-
-	  VHart_Boundary[side][n1][k2][k3].r = out[k2][0];
-	  VHart_Boundary[side][n1][k2][k3].i = out[k2][1];
-	}
-      }
-    }
-
-    fftw_destroy_plan(p);  
-
-    tmp = 1.0/(double)(Ngrid2*Ngrid3); 
-
-    for (n1=0; n1<Ngrid1_e[side]; n1++){
-      for (k2=0; k2<Ngrid2; k2++){
-	for (k3=0; k3<Ngrid3; k3++){
-	  VHart_Boundary[side][n1][k2][k3].r *= tmp;
-	  VHart_Boundary[side][n1][k2][k3].i *= tmp;
-	}
-      }
-    }
-
-  } /* side */
+  transform_electrodes(dVHart_Grid_e,Ngrid2,Ngrid3);
 
   /* freeing of arrays */
   free(Chi0);
   free(Chi1);
   free(Chi2);
 
-  fftw_free(in);
-  fftw_free(out);
 }
 
 
@@ -765,4 +605,18 @@ double Interpolated_Func(double R, double *xg, double *v, int N)
   }
   result = f;
   return result;
+}
+
+static void transform_electrodes(double *const field[2], int n2, int n3)
+{
+  for (int side=0; side<2; side++){
+    const double *rho = field[side];
+    for (int i=0; i<Ngrid1_e[side]; i++){
+      dcomplex **plane = VHart_Boundary[side][i];
+      for (int j=0; j<n2; j++)
+        for (int k=0; k<n3; k++)
+          plane[j][k] = (dcomplex){*rho++,0.0};
+      Grid_FFT_Plane(plane,n2,n3);
+    }
+  }
 }

@@ -27,7 +27,7 @@
 #include "openmx_common.h"
 #include "fft_grid.h"
 #include "mpi.h"
-#include <fftw3.h>
+#include "fft_lines.h"
 
 /* The slab normal is the first lattice vector, with Cartesian components
    selected by ESM.direction. The other two indices span the slab. */
@@ -35,26 +35,10 @@ typedef struct {
   double z0, z1, scale;
 } ESM_Cell;
 
-typedef struct {
-  fftw_complex *in, *out;
-  fftw_plan plan;
-} ESM_Transform;
-
 static const double pi2 = 2.0*PI;
 static const double pi4 = 4.0*PI;
 
-static void transform_line(ESM_Transform *fft, double *re, double *im)
-{
-  for (int k=0; k<Ngrid1; k++){
-    fft->in[k][0] = re[k];
-    fft->in[k][1] = im[k];
-  }
-  fftw_execute(fft->plan);
-  for (int k=0; k<Ngrid1; k++){
-    re[k] = fft->out[k][0];
-    im[k] = fft->out[k][1];
-  }
-}
+
 
 static double normal_position(int index)
 {
@@ -235,7 +219,7 @@ static void smooth_average(double *line[2], const double charge[2],
 
 /* A CB partition contains complete lines along the first axis.
    Process the in-plane average separately after all nonzero modes. */
-static void solve_line(ESM_Transform *fft, const ESM_Cell *cell, int average,
+static void solve_line(GridLine fft, const ESM_Cell *cell, int average,
                        double gp2, double *re, double *im)
 {
   double *line[] = {re, im};
@@ -261,7 +245,7 @@ static void solve_line(ESM_Transform *fft, const ESM_Cell *cell, int average,
     for (int j=0; j<2; j++) line[j][k] = pi4*line[j][k]/g2*cell->scale;
   }
 
-  transform_line(fft, re, im);
+  apply_grid_line(fft,re,im,re,im);
   for (int k=0; k<Ngrid1; k++){
     double z = normal_position(OpenMX_FFT_Index(k, Ngrid1));
     if (average){
@@ -280,9 +264,6 @@ double Poisson_ESM(int fft_charge_flag,
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
-  ESM_Transform fft;
-  fft.in = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]);
-  fft.out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]);
 
   if (myid==Host_ID){
     printf("<Poisson_ESM> Poisson's equation using FFT & ESM...\n");
@@ -309,7 +290,7 @@ double Poisson_ESM(int fft_charge_flag,
   for (int offset=0; offset<My_NumGridB_CB; offset+=Ngrid1)
     shift_origin(ReRhok+offset, ImRhok+offset, z0, 0);
 
-  fft.plan = fftw_plan_dft_1d(Ngrid1, fft.in, fft.out, FFTW_BACKWARD, FFTW_ESTIMATE);
+  GridLine fft = Grid_FFT_Line(1,FFTW_BACKWARD);
   for (int offset=0; offset<My_NumGridB_CB; offset+=Ngrid1){
     size_t index = first + offset/Ngrid1;
     int k2 = index%Ngrid2, k3 = index/Ngrid2;
@@ -318,27 +299,21 @@ double Poisson_ESM(int fft_charge_flag,
     double sk3 = OpenMX_FFT_Index(k3, Ngrid3);
     double gx = sk2*rtv[2][iESM[2]] + sk3*rtv[3][iESM[2]];
     double gy = sk2*rtv[2][iESM[3]] + sk3*rtv[3][iESM[3]];
-    solve_line(&fft, &cell, 0, gx*gx+gy*gy, ReRhok+offset, ImRhok+offset);
+    solve_line(fft, &cell, 0, gx*gx+gy*gy, ReRhok+offset, ImRhok+offset);
   }
-  if (myid==Host_ID) solve_line(&fft, &cell, 1, 0.0, ReRhok, ImRhok);
-  fftw_destroy_plan(fft.plan);
-  fftw_cleanup();
+  if (myid==Host_ID) solve_line(fft, &cell, 1, 0.0, ReRhok, ImRhok);
 
-  fft.plan = fftw_plan_dft_1d(Ngrid1, fft.in, fft.out, FFTW_FORWARD, FFTW_ESTIMATE);
+  fft = Grid_FFT_Line(1,FFTW_FORWARD);
   for (int offset=0; offset<My_NumGridB_CB; offset+=Ngrid1){
-    transform_line(&fft, ReRhok+offset, ImRhok+offset);
+    apply_grid_line(fft,ReRhok+offset,ImRhok+offset,ReRhok+offset,ImRhok+offset);
     shift_origin(ReRhok+offset, ImRhok+offset, z0, 1);
   }
 
-  /* The following inverse FFT may release FFTW global state. */
-  fftw_destroy_plan(fft.plan);
   Get_Value_inReal(0,dVHart_Grid_B,dVHart_Grid_B,ReRhok,ImRhok);
   if (fft_charge_flag==2){
     for (int i=0; i<My_NumGridB_AB; i++) dVHart_Periodic_Grid_B[i] = dVHart_Grid_B[i];
   }
 
-  fftw_free(fft.in);
-  fftw_free(fft.out);
   MPI_Barrier(mpi_comm_level1);
   dtime(&end);
   return end-start;

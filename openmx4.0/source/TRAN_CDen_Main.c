@@ -1,17 +1,16 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
-#include <fftw3.h> 
 #include <mpi.h>
 #include <unistd.h>
 #include "openmx_common.h"
 #include "fft_grid.h"
+#include "fft_lines.h"
 #include "lapack_prototypes.h"
 #include "tran_prototypes.h"
 #include "tran_variables.h"
 #include "tran_poisson_line.h"
 
-void FFT2D_Poisson(double *ReRhor, double *ImRhor, double *ReRhok, double *ImRhok);
 
 
 
@@ -328,82 +327,12 @@ static void TRAN_Current_NonLoc(double *Rho, double **Current)
 
 static void TRAN_Current_Boundary(dcomplex **JBound)
 {
-  int k2, k3;
-  int side;
-  int n2, n3;
-  double tmp;
-  fftw_complex *in, *out;
-  fftw_plan p;
-
-  /* allocation of array */
-
-  in = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]);
-  out = fftw_malloc(sizeof(fftw_complex)*List_YOUSO[17]);
-
-  for (side = 0; side <= 1; side++){
-
-    /* FFT of JBound for c-axis */
-
-    p = fftw_plan_dft_1d(Ngrid3, in, out, -1, FFTW_ESTIMATE);
-
-    for (n2 = 0; n2 < Ngrid2; n2++){
-
-      for (n3 = 0; n3 < Ngrid3; n3++){
-
-        in[n3][0] = JBound[side][n2 * Ngrid3 + n3].r;
-        in[n3][1] = JBound[side][n2 * Ngrid3 + n3].i;
-      } /*for (n3 = 0; n3 < Ngrid3; n3++)*/
-
-      fftw_execute(p);
-
-      for (k3 = 0; k3 < Ngrid3; k3++){
-
-        JBound[side][n2 * Ngrid3 + k3].r = out[k3][0];
-        JBound[side][n2 * Ngrid3 + k3].i = out[k3][1];
-      } /*for (k3 = 0; k3 < Ngrid3; k3++)*/
-    } /*for (n2 = 0; n2 < Ngrid2; n2++)*/
-
-    fftw_destroy_plan(p);
-
-    /* FFT of JBound for b-axis */
-
-    p = fftw_plan_dft_1d(Ngrid2, in, out, -1, FFTW_ESTIMATE);
-
-    for (k3 = 0; k3 < Ngrid3; k3++){
-
-      for (n2 = 0; n2 < Ngrid2; n2++){
-
-        in[n2][0] = JBound[side][n2 * Ngrid3 + k3].r;
-        in[n2][1] = JBound[side][n2 * Ngrid3 + k3].i;
-      } /*for (n2 = 0; n2 < Ngrid2; n2++)*/
-
-      fftw_execute(p);
-
-      for (k2 = 0; k2 < Ngrid2; k2++){
-
-        JBound[side][k2 * Ngrid3 + k3].r = out[k2][0];
-        JBound[side][k2 * Ngrid3 + k3].i = out[k2][1];
-      } /*for (k2 = 0; k2 < Ngrid2; k2++)*/
-    } /*for (k3 = 0; k3 < Ngrid3; k3++)*/
-
-    fftw_destroy_plan(p);
-
-    tmp = 1.0 / (double)(Ngrid2*Ngrid3);
-
-    for (k2 = 0; k2 < Ngrid2; k2++){
-      for (k3 = 0; k3 < Ngrid3; k3++){
-        JBound[side][k2 * Ngrid3 + k3].r *= tmp;
-        JBound[side][k2 * Ngrid3 + k3].i *= tmp;
-      } /*for (k3 = 0; k3 < Ngrid3; k3++)*/
-    } /*for (k2 = 0; k2 < Ngrid2; k2++)*/
-
-  } /* side */
-
-  /* freeing of arrays */
-
-  fftw_free(in);
-  fftw_free(out);
-} /*static void TRAN_Current_Boundary*/
+  dcomplex *rows[Ngrid2];
+  for (int side=0; side<2; side++){
+    for (int j=0; j<Ngrid2; j++) rows[j] = JBound[side]+(size_t)j*Ngrid3;
+    Grid_FFT_Plane(rows,Ngrid2,Ngrid3);
+  }
+}
 
 static void FFT2D_CurrentDensity(double *ReRhok, double *ImRhok)
 {

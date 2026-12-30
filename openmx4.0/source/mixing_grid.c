@@ -237,15 +237,11 @@ void Grid_Density_Output(Grid_History grid, double *re, double *im,
 {
   if (grid.field==GRID_TRANSPORT){
     double start = OpenMX_StartTimer(0);
-    /* Noncollinear NEGF transformation by Y. Xiao. Unlike the 3D inverse,
-       this transform overwrites its input, so use the Poisson buffers. */
-    for (int s=0; s<Mixing_Grid_Channels(); s++){
-      for (int k=0; k<My_NumGridB_CB; k++){
-        re[k] = grid.re[0][s][k];
-        im[k] = grid.im[0][s][k];
-      }
-      Get_Value_inReal2D(s==2, Density_Grid_B[s], s==2 ? Density_Grid_B[3] : NULL, re, im);
-    }
+    /* Noncollinear NEGF transformation by Y. Xiao. The transverse
+       inverse now preserves both reciprocal history fields. */
+    for (int s=0; s<Mixing_Grid_Channels(); s++)
+      Get_Value_inReal2D(s==2,Density_Grid_B[s],s==2 ? Density_Grid_B[3] : NULL,
+                         grid.re[0][s],grid.im[0][s]);
     OpenMX_StopTimer(PROFILE_MIX_INVERSE, start, 0);
   }
   else Grid_Inverse3D(grid, Density_Grid_B, scale);

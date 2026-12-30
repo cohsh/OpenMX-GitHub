@@ -333,7 +333,6 @@ force_vna.o force_projector.o: force_vna.h
 force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
 Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o force_grid.o: atom_grid.h
-Set_Density_Grid.o: grid_transfer.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o OutData_Binary.o: grid_d_to_b.h
 OutData.o OutData_Binary.o: potential_output.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
@@ -345,6 +344,8 @@ Mixing_DM.o DIIS_Mixing_Rhok.o Kerker_Mixing_Rhok.o Mixing_V.o Set_Vpot.o: mixin
 force_grid.o Set_Vpot.o: grid_potential.h
 FFT_INDEX_OBJECTS = Set_Vpot.o Kerker_Mixing_Rhok.o Cluster_DFT_Col.o Poisson.o Poisson_ESM.o Stress.o TRAN_CDen_Main.o TRAN_Poisson.o
 $(FFT_INDEX_OBJECTS): fft_index.h fft_grid.h
+Poisson.o Set_Density_Grid.o: grid_transfer.h
+Poisson.o Poisson_ESM.o TRAN_Poisson.o TRAN_CDen_Main.o TRAN_Set_Electrode_Grid.o truncation.o: fft_lines.h
 TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 

@@ -20,6 +20,7 @@
 #include "mpi.h"
 #include "omp.h"
 #include "tran_prototypes.h"
+#include "fft_lines.h"
 
 #define  measure_time   0
 
@@ -5770,6 +5771,7 @@ static void release_fields(double **fields, int channels)
 
 void Free_Grid_Fields(int myid)
 {
+  Free_Grid_FFT();
   int i,h_AN,Gh_AN,tno,Cwan,num,Nc,Gc_AN,Mc_AN;
   if (alloc_first[3]==0){
     int channels = SpinP_switch==3 ? 4 : 2;
