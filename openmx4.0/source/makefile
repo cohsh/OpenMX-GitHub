@@ -333,6 +333,7 @@ force_vna.o force_projector.o: force_vna.h
 force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
 Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o force_grid.o: atom_grid.h
+Set_Density_Grid.o: grid_transfer.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o OutData_Binary.o: grid_d_to_b.h
 OutData.o OutData_Binary.o: potential_output.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h

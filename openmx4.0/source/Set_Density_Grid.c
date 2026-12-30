@@ -24,6 +24,7 @@
 #include "grid_orbitals.h"
 #include "grid_device.h"
 #include "atom_grid.h"
+#include "grid_transfer.h"
 
 #define  measure_time   0
 
@@ -521,19 +522,6 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
   return time0;
 }
 
-/* The B-to-C and B-to-D maps are rebuilt with the grid. Each destination
-   has one owner, including individual copies in the periodic halo. */
-typedef struct {
-  int peers;
-  const int *ids, *counts, *offsets;
-  int *const *indices;
-} GridRoute;
-
-typedef struct {
-  GridRoute send, receive;
-  int points;
-} GridMap;
-
 static GridMap grid_to_c(void)
 {
   return (GridMap){
@@ -552,13 +540,8 @@ static GridMap grid_to_d(void)
   };
 }
 
-/* Keep the original memory labels but report only off-rank payloads. */
-typedef struct {
-  char *send, *receive;
-} GridMemory;
-
 #define GRID_MEMORY(origin,partition) {origin ": Work_Array_Snd_Grid_B2" #partition, \
-                                       origin ": Work_Array_Rcv_Grid_B2" #partition}
+                                       origin ": Work_Array_Rcv_Grid_B2" #partition,0,0}
 
 static size_t remote_entries(GridRoute route, int local, int fields)
 {
@@ -567,7 +550,7 @@ static size_t remote_entries(GridRoute route, int local, int fields)
   return (size_t)(total-local)*fields;
 }
 
-static void distribute_grid(GridMap map, int fields, double *const *source,
+void Grid_Transfer(GridMap map, int fields, double *const *source,
                             double *const *target, GridMemory *memory)
 {
   int rank;
@@ -579,12 +562,15 @@ static void distribute_grid(GridMap map, int fields, double *const *source,
   size_t nr = remote_entries(receive,local,fields);
   size_t capacity = (size_t)send.peers+receive.peers;
   if (local) capacity -= 2;
-  if (capacity>INT_MAX || capacity>SIZE_MAX/sizeof(MPI_Request)) atom_grid_error();
+  if (nr>SIZE_MAX/sizeof(double)-ns || capacity>INT_MAX || capacity>SIZE_MAX/sizeof(MPI_Request)) atom_grid_error();
 
   double *out = ns ? malloc(ns*sizeof(*out)) : NULL;
   double *in = nr ? malloc(nr*sizeof(*in)) : NULL;
   MPI_Request *requests = capacity ? malloc(capacity*sizeof(*requests)) : NULL;
   if ((ns && !out) || (nr && !in) || (capacity && !requests)) atom_grid_error();
+  size_t bytes = (ns+nr)*sizeof(double);
+  if (bytes>memory->bytes) memory->bytes = bytes;
+  if (capacity*sizeof(*requests)>memory->requests) memory->requests = capacity*sizeof(*requests);
   if (memory->send){
     PrintMemory(memory->send,ns*sizeof(*out),NULL);
     PrintMemory(memory->receive,nr*sizeof(*in),NULL);
@@ -642,7 +628,7 @@ static void distribute_grid(GridMap map, int fields, double *const *source,
 
 static void distribute_spin(GridMap map, double **source, double **target, GridMemory *memory)
 {
-  distribute_grid(map,SpinP_switch+1,source,target,memory);
+  Grid_Transfer(map,SpinP_switch+1,source,target,memory);
   if (SpinP_switch==0){
     if (My_NumGridB_AB) memcpy(source[1],source[0],sizeof(double)*My_NumGridB_AB);
     if (map.points) memcpy(target[1],target[0],sizeof(double)*map.points);
@@ -658,7 +644,7 @@ void Data_Grid_Copy_B2C_2(double **data_B, double **data_C)
 void Data_Grid_Copy_B2C_1(double *data_B, double *data_C)
 {
   static GridMemory memory = GRID_MEMORY("Data_Grid_Copy_B2C_1",C);
-  distribute_grid(grid_to_c(),1,&data_B,&data_C,&memory);
+  Grid_Transfer(grid_to_c(),1,&data_B,&data_C,&memory);
 }
 
 void Density_Grid_Copy_B2D(double **density)
@@ -674,7 +660,7 @@ void atom_grid_distribute_density(void)
   /* Atomic superposition supplies both spin densities even for a
      nonmagnetic system. Partition D also needs both core densities. */
   int spins = SpinP_switch==3 ? 4 : 2;
-  distribute_grid(grid_to_c(),spins,Density_Grid_B,Density_Grid,&c_memory);
+  Grid_Transfer(grid_to_c(),spins,Density_Grid_B,Density_Grid,&c_memory);
   double *source[6], *target[6];
   for (int c=0; c<spins; c++){
     source[c] = Density_Grid_B[c];
@@ -684,7 +670,7 @@ void atom_grid_distribute_density(void)
     source[spins+c] = PCCDensity_Grid_B[c];
     target[spins+c] = PCCDensity_Grid_D[c];
   }
-  distribute_grid(grid_to_d(),spins+2,source,target,&d_memory);
+  Grid_Transfer(grid_to_d(),spins+2,source,target,&d_memory);
 }
 
 #undef GRID_MEMORY
