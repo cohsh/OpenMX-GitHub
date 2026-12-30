@@ -102,6 +102,22 @@ For a [variable cell](#npt-regression), check that the lattice and
 gradient and the stress tensor between builds at each step. A match
 at the initial geometry alone cannot rule out reuse of stale distances.
 
+## Local eigensystems
+
+Run `make -C openmx4.0/source test-dc`, then execute
+`openmx4.0/source/test-dc` after changing the conventional divide-and-conquer
+solver. This optional check uses no atomic data. It constructs a metric with
+known discarded modes and a Hermitian spin coupling with an analytic splitting.
+It checks the projected residual, metric normalization, spin direction and
+cache reuse. Cases at the cutoff distinguish equality from a discarded mode.
+
+Compare each build against upstream separately for scalar and spinor
+inputs. Keep the local region, basis, grid and thread count fixed within
+each comparison. For spinors, check the spin vector on each
+site, including nominally nonmagnetic sites. Repeat after a geometry update
+to exercise overlap reconstruction. A successful projection test alone
+does not establish SCF convergence or convergence in the local region.
+
 ## Force and stress checks
 
 Build `test-force-density` separately and run it with one MPI rank and
@@ -109,6 +125,8 @@ then four ranks. It checks that the local matrices still belong to the
 caller, then checks every received block on a directed ring with unequal
 orbital counts. Use more than two ranks to separate the source from
 the destination. The cases include real and imaginary spin channels.
+The spinor case invalidates one entry per received channel before
+exchanging the same atoms through the second-shell map.
 
 For an end-to-end check, run this from the repository root in a
 single-rank environment. Use a new output directory. Omit `--baseline`

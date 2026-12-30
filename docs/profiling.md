@@ -163,6 +163,15 @@ call counts and rank-local values. Several scopes overlap.
   `Band_Transform` and `Band_BackTransform` to isolate solver work.
   Calls count entries on each process. One distributed solve appears on
   each participating rank. Check the [band reuse cases](../openmx4.0/tests/README.md#band-reuse-and-mpi-layout).
+- For conventional divide and conquer, `DC_Exchange` measures the
+  first- and second-neighbor matrix transfers. `DC_Clusters` covers
+  local assembly, transforms, diagonalization and pole residues.
+  `DC_Weights` projects these residues onto the overlap.
+  `DC_Occupations` includes the electron-count search and reductions.
+  `DC_Density` includes energy-weighted densities and the bond energy.
+  A DOS pass also visits the clusters and records output in `DC_DOS`.
+  These intervals measure elapsed time on each rank across its OpenMP
+  team. Compare the same solver and output settings.
 - `Band_DensityMatrix` covers the state sums and their projection onto
   periodic images. It includes workspace allocation and excludes
   occupation weighting and MPI reduction. One call projects one spin

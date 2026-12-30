@@ -96,6 +96,8 @@ with `methane-ef` and isolate the dependence on thread count.
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
    from a change in cost per iteration.
 2. Select the matching [order-N case](../../docs/benchmarks.md#order-n-solver-checks).
+   For conventional DC, compare [cluster and exchange times](../../docs/profiling.md#attribute-a-change)
+   per call. Separate a DOS pass from SCF work.
    For Krylov, distinguish parallelism across atoms from parallelism
    within one atom. Check local projection costs and storage per atom.
    For [DC-LNO](../../docs/benchmarks.md#local-dc-lno-solves), check

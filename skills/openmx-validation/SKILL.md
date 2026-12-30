@@ -11,6 +11,8 @@ the [comparison checklist](../../CONTRIBUTING.md). The
 this unofficial fork. For an official release, use its bundled examples
 and available test modes. Record which checks the release supports.
 
+For conventional DC, run the [local eigensystem checks](../../openmx4.0/tests/README.md#local-eigensystems).
+For changes shared with Krylov, exercise both [order-N controls](../../docs/benchmarks.md#order-n-solver-checks).
 For DC-LNO or orbital grids, use the [optional CUDA check](../../docs/benchmarks.md#optional-cuda-check).
 Verify device use at each geometry, then hide the device to check CPU recovery.
 For grid changes, use the diamond stress case and a methane relaxation

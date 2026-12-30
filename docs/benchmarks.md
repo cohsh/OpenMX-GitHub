@@ -103,6 +103,13 @@ Krylov order, SCF tolerances and parallel layout fixed. Record time and
 peak process RSS per atom. Check convergence with respect to the local
 region and subspace separately.
 
+For conventional [divide and conquer](../openmx4.0/source/Divide_Conquer.c),
+run the [local checks](../openmx4.0/tests/README.md#local-eigensystems)
+before timing. Removing one spatial overlap mode removes one state per
+spin channel or two states in the spinor problem. Compare the retained
+dimension and SCF history before attributing a change to the
+[cluster timers](profiling.md#attribute-a-change).
+
 For [Krylov](../openmx4.0/source/Krylov.c), compare total time, the
 diagonalization interval per SCF step and peak RSS. The core spans the
 center and its first neighbors. The stored basis also contains buffer
