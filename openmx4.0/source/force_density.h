@@ -3,6 +3,12 @@
 
 #include <omp.h>
 
+/* Force derivatives use the first shell. Local eigensolvers also need
+   the buffer atoms whose received rows begin at S_TopMAN. */
+enum AtomShell { FirstShell, SecondShell };
+void Exchange_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
+                          enum AtomShell shell);
+
 /* Half-open ranges use the actual team, even with dynamic teams. */
 typedef struct {
   int id;

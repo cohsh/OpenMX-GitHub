@@ -1,4 +1,4 @@
-/* First-neighbor matrices for atomic forces and the stress tensor. */
+/* Orbital matrix exchange and first-neighbor derivatives. */
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,7 +9,7 @@
 
 static void matrix_failure(const char *message)
 {
-  fprintf(stderr, "Force matrix: %s\n", message);
+  fprintf(stderr, "Orbital matrix: %s\n", message);
   MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
   exit(EXIT_FAILURE);
 }
@@ -93,17 +93,19 @@ SpinOrbitalBlock Pair_Transforms(size_t integrals, int rows, int cols)
 }
 
 /* Traverse the same component, atom, neighbor and orbital order when
-   counting, packing and unpacking. The receive map is F_TopMAN even for
-   overlap arrays that also have room for second-neighbor atoms. */
+   counting, packing and unpacking. Select the receive map by the
+   requested neighborhood, independently of the allocated capacity. */
 static int transfer(double *****matrix, int channels, const int *orbitals,
-                    int peer, int sending, double *buffer)
+                    int peer, int sending, double *buffer, enum AtomShell shell)
 {
   int atoms = sending ? F_Snd_Num[peer] : F_Rcv_Num[peer];
+  if (shell==SecondShell) atoms += sending ? S_Snd_Num[peer] : S_Rcv_Num[peer];
   if (!atoms) return 0;
+  const int *first = shell==SecondShell ? S_TopMAN : F_TopMAN;
   int count = 0;
   for (int s=0; s<channels; s++){
     for (int n=0; n<atoms; n++){
-      int a = sending ? Snd_MAN[peer][n] : F_TopMAN[peer]+n;
+      int a = sending ? Snd_MAN[peer][n] : first[peer]+n;
       int g = sending ? Snd_GAN[peer][n] : Rcv_GAN[peer][n];
       int rows = orbitals[WhatSpecies[g]];
       for (int h=0; h<=FNAN[g]; h++){
@@ -125,7 +127,8 @@ static int transfer(double *****matrix, int channels, const int *orbitals,
   return count;
 }
 
-static void Exchange_Force_Matrix(double *****matrix, int channels, const int *orbitals)
+void Exchange_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
+                          enum AtomShell shell)
 {
   int rank, size;
   MPI_Comm_rank(mpi_comm_level1, &rank);
@@ -133,11 +136,11 @@ static void Exchange_Force_Matrix(double *****matrix, int channels, const int *o
   for (int step=1; step<size; step++){
     int to = (rank+step)%size;
     int from = (rank-step+size)%size;
-    if (!F_Snd_Num[to] && !F_Rcv_Num[from]) continue;
-    int send = transfer(matrix, channels, orbitals, to, 1, NULL);
-    int recv = transfer(matrix, channels, orbitals, from, 0, NULL);
-    double *buf = Force_Zeros((size_t)send+recv, sizeof(double));
-    if (send) transfer(matrix, channels, orbitals, to, 1, buf);
+    int send = transfer(matrix, channels, orbitals, to, 1, NULL, shell);
+    int recv = transfer(matrix, channels, orbitals, from, 0, NULL, shell);
+    if (!send && !recv) continue;
+    double *buf = Force_Buffer((size_t)send+recv, sizeof(double), 0);
+    if (send) transfer(matrix, channels, orbitals, to, 1, buf, shell);
     MPI_Status status;
     MPI_Sendrecv(buf, send, MPI_DOUBLE, send ? to : MPI_PROC_NULL, 999,
                  buf+send, recv, MPI_DOUBLE, recv ? from : MPI_PROC_NULL, 999,
@@ -146,7 +149,7 @@ static void Exchange_Force_Matrix(double *****matrix, int channels, const int *o
       int actual;
       MPI_Get_count(&status, MPI_DOUBLE, &actual);
       if (actual!=recv) matrix_failure("unexpected receive length");
-      transfer(matrix, channels, orbitals, from, 0, buf+send);
+      transfer(matrix, channels, orbitals, from, 0, buf+send, shell);
     }
     free(buf);
   }
@@ -175,7 +178,7 @@ static double *****with_neighbors(double *****local, int channels, const char *l
     }
   }
   if (label) PrintMemory((char *)label, elements*sizeof(double), NULL);
-  Exchange_Force_Matrix(matrix, channels, Spe_Total_CNO);
+  Exchange_Atom_Matrix(matrix, channels, Spe_Total_CNO, FirstShell);
   return matrix;
 }
 
@@ -219,7 +222,7 @@ void Prepare_Force_Overlap(double *****kinetic, double *****overlap)
   }
   /* The full Hubbard potential acts on primitive orbitals. */
   if (Hub_U_switch==1 && Hub_U_occupation==1)
-    Exchange_Force_Matrix(overlap, 4, Spe_Total_NO);
+    Exchange_Atom_Matrix(overlap, 4, Spe_Total_NO, FirstShell);
 }
 
 /* Only a differentiated endpoint contributes the radial term. */
