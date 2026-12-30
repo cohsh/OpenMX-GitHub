@@ -2054,13 +2054,9 @@ double *****PDM;
 double ******iDM;
 
 /*******************************************************
- double ***S12;
-  S^{-1/2} of overlap matrix in divide-conquer (DC) method.
-
-  size: S12[Matomnum    +1][n2][n2] for  DC method
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
+ S12 stores the normalized overlap eigenvectors for each local
+ cluster in a contiguous one-based matrix. Element (0,0) holds the
+ index of the first retained eigenvector.
 *******************************************************/
 double ***S12;
 
@@ -4066,6 +4062,16 @@ void chcp(char name1[YOUSO10],char name2[YOUSO10]);
 void Init_List_YOUSO();
 void Allocate_Arrays(int wherefrom);
 void Free_Arrays(int dokokara);
+void Free_Local_Matrices(void);
+void Free_Grid_Pairs(void);
+void Free_Grid_Fields(int myid);
+void Free_Grid_Lists(void);
+void Free_Overlap_Counts(void);
+void Free_Relative_Indices(void);
+void Free_EGAC_Matrices(int myid);
+void Free_Periodic_Images(int copies, int cells);
+void Allocate_DC_Overlap(int report);
+void Free_DC_Overlap(void);
 double OutData(char *inputfile);
 void init_alloc_first();
 int File_CntCoes(char *mode);

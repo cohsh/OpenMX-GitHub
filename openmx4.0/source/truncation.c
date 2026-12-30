@@ -26,8 +26,7 @@
 
 static void Fixed_FNAN_SNAN();
 static int Set_Periodic(int CpyN, int Allocate_switch);
-static void Free_truncation(int CpyN, int TN, int Free_switch);
-static void free_arrays_truncation0();
+static void free_arrays_truncation0(int myid);
 static void Trn_System(int MD_iter, int CpyCell, int TCpyCell);
 static void Estimate_Trn_System(int CpyCell, int TCpyCell);
 static void Check_System();
@@ -49,7 +48,7 @@ double truncation(int MD_iter,int UCell_flag)
   static int firsttime=1;
   int i,j,k,m,ct_AN,h_AN,Gh_AN,Mc_AN,Gc_AN,s1,s2;
   int tno0,tno1,tno2,Cwan,Hwan,N,so,spin;
-  int num,n2,wanA,wanB,Gi,NO1;
+  int num,wanA,wanB,Gi,NO1;
   int Anum,Bnum,fan,csize,NUM;
   int size_Orbs_Grid=0,size_COrbs_Grid=0;
   int size_Orbs_Grid_FNAN=0;
@@ -64,7 +63,7 @@ double truncation(int MD_iter,int UCell_flag)
   int size_HVNA3=0,size_CntHVNA3=0;
   int size_H_Hub=0,size_DM_onsite=0,size_DM0=0;
   int size_v_eff=0,size_NC_OcpN=0,size_NC_v_eff=0;
-  int size_S12,size_iDM=0;
+  int size_iDM=0;
   int size_ResidualDM=0,size_iResidualDM=0;
   int size_Krylov_U=0,size_EC_matrix=0;
   int size_H_Zeeman_NCO=0;
@@ -121,7 +120,8 @@ double truncation(int MD_iter,int UCell_flag)
     }
   } 
 
-  free_arrays_truncation0();
+  Free_Local_Matrices();
+  free_arrays_truncation0(myid);
 
   if (measure_time){
     dtime(&etime); 
@@ -180,7 +180,7 @@ double truncation(int MD_iter,int UCell_flag)
             ncn            (global)
             Dis            (global)
 
-       In Free_truncation(CpyCell,TCpyCell,0)
+       In Free_Periodic_Images(CpyCell,TCpyCell)
          freeing of arrays:
             ratv           (global)
             atv            (global)
@@ -302,7 +302,7 @@ double truncation(int MD_iter,int UCell_flag)
 
       if (measure_time) dtime(&stime); 
 
-      Free_truncation(CpyCell,TCpyCell,0);
+      Free_Periodic_Images(CpyCell,TCpyCell);
 
       if (measure_time){
 	dtime(&etime); 
@@ -2324,46 +2324,7 @@ double truncation(int MD_iter,int UCell_flag)
     }
   }
 
-  /* S12 for recursion, or DC */  
-
-  if (Solver==1 || Solver==5){
-
-    size_S12 = 0;
-    int *Msize,myid1;
-
-    Msize = (int*)malloc(sizeof(int)*(Matomnum+2));
-
-    if ( Solver==1 || Solver==5 ){
-
-      S12 = (double***)malloc(sizeof(double**)*(Matomnum+1));
-
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0) n2 = 1;
-	else{
-	  Gc_AN = M2G[Mc_AN];
-
-	  num = 1;
-	  for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	    Gi = natn[Gc_AN][i];
-	    wanA = WhatSpecies[Gi];
-	    num += Spe_Total_CNO[wanA];
-	  }
-	  n2 = num + 2;
-	}
-
-	S12[Mc_AN] = (double**)malloc(sizeof(double*)*n2);
-	for (i=0; i<n2; i++){
-	  S12[Mc_AN][i] = (double*)malloc(sizeof(double)*n2);
-	}
-	size_S12 += n2*n2;
-
-	Msize[Mc_AN] = n2;
-      }
-  }
-
-    free(Msize);
-  }
+  Allocate_DC_Overlap(firsttime);
 
   /* CntCoes */
 
@@ -2974,9 +2935,6 @@ double truncation(int MD_iter,int UCell_flag)
         && SpinP_switch==3 ){
   PrintMemory("truncation: size_NC_OcpN",   sizeof(dcomplex)*size_NC_OcpN,     NULL);
   PrintMemory("truncation: size_NC_v_eff",  sizeof(dcomplex)*size_NC_v_eff,    NULL);
-  }
-  if (Solver==1 || Solver==5 || Solver==6){
-  PrintMemory("truncation: S12",       sizeof(double)*size_S12,       NULL);
   }
   if (Solver==8){
   PrintMemory("truncation: Krylov_U",      sizeof(double)*size_Krylov_U,      NULL);
@@ -5191,232 +5149,112 @@ int Set_Periodic(int CpyN, int Allocate_switch)
 
 
 
-void Free_truncation(int CpyN, int TN, int Free_switch)
+void Free_Periodic_Images(int copies, int cells)
 {
-  int i,j,n,Nc;
-
-  if (Free_switch==0){
-
-    if (alloc_first[7]==0){
-
-      for (i=0; i<(TN+1); i++){
-        free(atv[i]);
-      }
-      free(atv);
-
-      n = 2*CpyN + 4;
-
-      for (i=0; i<n; i++){
-        for (j=0; j<n; j++){
-	  free(ratv[i][j]);
-        }
-        free(ratv[i]);
-      }
-      free(ratv);
-
-      for (i=0; i<(TN+1); i++){
-        free(atv_ijk[i]);
-      }
-      free(atv_ijk);
-    }
+  if (alloc_first[7]) return;
+  int width = 2*copies+4;
+  for (int i=0; i<=cells; i++){
+    free(atv[i]);
+    free(atv_ijk[i]);
   }
-} 
+  free(atv);
+  free(atv_ijk);
+  for (int i=0; i<width; i++){
+    for (int j=0; j<width; j++) free(ratv[i][j]);
+    free(ratv[i]);
+  }
+  free(ratv);
+}
 
+/* Ordinary blocks start with a dummy atom. Projector derivatives
+   can also have a final block sized to the largest orbital shell. */
+enum OrbitalRows { CentralRows, NeighborRows, PaddedRows };
+#define NEIGHBOR_RELEASE(name,type) \
+static void name(type ****matrix, int last, const int *map, const int *orbitals, enum OrbitalRows layout) \
+{ \
+  for (int a=0; a<=last+(layout==PaddedRows); a++){ \
+    int atom = a && a<=last ? map[a] : 0; \
+    int rows = a>last ? List_YOUSO[7] : (a ? orbitals[WhatSpecies[atom]] : 1); \
+    int neighbors = a>last ? List_YOUSO[8] : (a ? FNAN[atom] : 0); \
+    for (int h=0; h<=neighbors; h++){ \
+      if (a && layout==NeighborRows) rows = orbitals[WhatSpecies[natn[atom][h]]]; \
+      for (int i=0; i<rows; i++) free(matrix[a][h][i]); \
+      free(matrix[a][h]); \
+    } \
+    free(matrix[a]); \
+  } \
+  free(matrix); \
+}
 
+NEIGHBOR_RELEASE(release_neighbor_matrix,double)
+NEIGHBOR_RELEASE(release_projectors,Type_DS_VNA)
+#undef NEIGHBOR_RELEASE
 
-
-
-
-
-
-void free_arrays_truncation0()
+static void release_channels(double *****matrix, int channels, int last, const int *map,
+                             const int *orbitals, enum OrbitalRows layout)
 {
-  int i,j,k,m,ct_AN,h_AN,Gh_AN,Hwan;
-  int tno0,tno1,tno2,tno,Cwan,so,s1,s2;
-  int num,wan,n2,wanA,wanB,Gi,Nc;
+  for (int k=0; k<channels; k++)
+    release_neighbor_matrix(matrix[k],last,map,orbitals,layout);
+  free(matrix);
+}
+
+static void release_history(double ******history, int steps, int channels, const int *map)
+{
+  for (int m=0; m<steps; m++)
+    release_channels(history[m],channels,Matomnum,map,Spe_Total_NO,CentralRows);
+  free(history);
+}
+
+#define SITE_RELEASE(name,type) \
+static void name(type ***matrix, int last, const int *map) \
+{ \
+  for (int a=0; a<=last; a++){ \
+    int rows = a ? Spe_Total_NO[WhatSpecies[map[a]]] : 1; \
+    for (int i=0; i<rows; i++) free(matrix[a][i]); \
+    free(matrix[a]); \
+  } \
+  free(matrix); \
+}
+SITE_RELEASE(release_sites,double)
+SITE_RELEASE(release_spin_sites,dcomplex)
+#undef SITE_RELEASE
+
+/* Both geometry updates and final cleanup still have the old neighbor
+   lists at this point. Species-specific Hubbard tables live longer. */
+void Free_Local_Matrices(void)
+{
+  int i,j,k,m,h_AN,Gh_AN,Hwan,tno0,Cwan,so,s1,s2;
   int Gc_AN,Mc_AN,spin,fan;
-  int numprocs,myid;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-    freeing of arrays:
-
-      H0
-      CntH0
-      HNL
-      iCntHNL
-      OLP
-      CntOLP
-      H
-      CntH
-      DS_NL
-      CntDS_NL
-      DM
-      ResidualDM
-      EDM
-      PDM
-      CntCoes
-      HVNA
-      DS_VNA
-      HVNA2
-      CntHVNA2
-      DM_onsite
-      v_eff
-      NC_OcpN
-      NC_v_eff
-  ****************************************************/
 
   if (alloc_first[4]==0){
+    FNAN[0] = 0;
 
     /* H0 */
 
-    for (k=0; k<4; k++){
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-          Gc_AN = 0;
-	  tno0 = 1;
-          FNAN[0] = 0;
-	}
-	else{
-          Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  for (i=0; i<tno0; i++){
-	    free(H0[k][Mc_AN][h_AN][i]);
-	  }
-	  free(H0[k][Mc_AN][h_AN]);
-	}
-	free(H0[k][Mc_AN]);
-      }
-      free(H0[k]);
-    }
-    free(H0);
+    release_channels(H0,4,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
     /* CntH0 */
 
     if (Cnt_switch==1){
-      for (k=0; k<4; k++){
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    FNAN[0] = 0;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(CntH0[k][Mc_AN][h_AN][i]);
-	    }
-	    free(CntH0[k][Mc_AN][h_AN]);
-	  }
-	  free(CntH0[k][Mc_AN]);
-	}
-	free(CntH0[k]);
-      }
-      free(CntH0);
+      release_channels(CntH0,4,Matomnum,M2G,Spe_Total_CNO,CentralRows);
     }
 
     /* HNL */
 
-    for (k=0; k<List_YOUSO[5]; k++){
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-          Gc_AN = 0;
-	  tno0 = 1;
-          FNAN[0] = 0;
-	}
-	else{
-          Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  for (i=0; i<tno0; i++){
-	    free(HNL[k][Mc_AN][h_AN][i]);
-	  }
-	  free(HNL[k][Mc_AN][h_AN]);
-	}
-	free(HNL[k][Mc_AN]);
-      }
-      free(HNL[k]);
-    }
-    free(HNL);
+    release_channels(HNL,List_YOUSO[5],Matomnum,M2G,Spe_Total_NO,CentralRows);
 
     /* iHNL */
 
     if ( SpinP_switch==3 ){
 
-      for (k=0; k<List_YOUSO[5]; k++){
-	for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    FNAN[0] = 0;
-	  }
-	  else{
-	    Gc_AN = S_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(iHNL[k][Mc_AN][h_AN][i]);
-	    }
-	    free(iHNL[k][Mc_AN][h_AN]);
-	  }
-	  free(iHNL[k][Mc_AN]);
-	}
-	free(iHNL[k]);
-      }
-      free(iHNL);
+      release_channels(iHNL,List_YOUSO[5],Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_NO,CentralRows);
     }
 
     /* iCntHNL */
 
     if (SO_switch==1 && Cnt_switch==1){
 
-      for (k=0; k<List_YOUSO[5]; k++){
-	for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    FNAN[0] = 0;
-	  }
-	  else{
-	    Gc_AN = S_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(iCntHNL[k][Mc_AN][h_AN][i]);
-	    }
-	    free(iCntHNL[k][Mc_AN][h_AN]);
-	  }
-	  free(iCntHNL[k][Mc_AN]);
-	}
-	free(iCntHNL[k]);
-      }
-      free(iCntHNL);
+      release_channels(iCntHNL,List_YOUSO[5],Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_CNO,CentralRows);
     }
 
     /* for core hole calculations */
@@ -5425,61 +5263,13 @@ void free_arrays_truncation0()
 
       /* HCH */
 
-      for (k=0; k<List_YOUSO[5]; k++){
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    FNAN[0] = 0;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(HCH[k][Mc_AN][h_AN][i]);
-	    }
-	    free(HCH[k][Mc_AN][h_AN]);
-	  }
-	  free(HCH[k][Mc_AN]);
-	}
-	free(HCH[k]);
-      }
-      free(HCH);
+      release_channels(HCH,List_YOUSO[5],Matomnum,M2G,Spe_Total_NO,CentralRows);
 
       /* iHCH */
 
       if ( SpinP_switch==3 ){
 
-	for (k=0; k<List_YOUSO[5]; k++){
-	  for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	      FNAN[0] = 0;
-	    }
-	    else{
-	      Gc_AN = S_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      for (i=0; i<tno0; i++){
-		free(iHCH[k][Mc_AN][h_AN][i]);
-	      }
-	      free(iHCH[k][Mc_AN][h_AN]);
-	    }
-	    free(iHCH[k][Mc_AN]);
-	  }
-	  free(iHCH[k]);
-	}
-	free(iHCH);
+	release_channels(iHCH,List_YOUSO[5],Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_NO,CentralRows);
       }
     }
 
@@ -5488,190 +5278,32 @@ void free_arrays_truncation0()
       // ASK, S. An
       free(pre_spin_moment);
 
-      for (k=0; k<=SpinP_switch; k++){
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];
-	  }
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    }
-            
-	    for (i=0; i<tno0; i++){
-	      free(H_XMCD[k][Mc_AN][h_AN][i]);
-	    }
-            free(H_XMCD[k][Mc_AN][h_AN]);
-	  }
-          free(H_XMCD[k][Mc_AN]);
-	}
-        free(H_XMCD[k]);
-      }
-      free(H_XMCD);
+      release_channels(H_XMCD,SpinP_switch+1,Matomnum,M2G,Spe_Total_NO,CentralRows);
     }
 
-    /* H_Hub  --- added by MJ */  
+    /* H_Hub  --- added by MJ */
 
     if (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
 
-      for (k=0; k<=SpinP_switch; k++){
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(H_Hub[k][Mc_AN][h_AN][i]);
-	    }
-            free(H_Hub[k][Mc_AN][h_AN]);
-	  }
-          free(H_Hub[k][Mc_AN]);
-	}
-        free(H_Hub[k]);
-      }
-      free(H_Hub);
+      release_channels(H_Hub,SpinP_switch+1,Matomnum,M2G,Spe_Total_NO,CentralRows);
     }
 
-    /* H_Zeeman_NCO */  
+    /* H_Zeeman_NCO */
 
     if (Zeeman_NCO_switch==1){
-
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (i=0; i<tno0; i++){
-	  free(H_Zeeman_NCO[Mc_AN][i]);
-	}
-        free(H_Zeeman_NCO[Mc_AN]);
-      }
-      free(H_Zeeman_NCO);
+      release_sites(H_Zeeman_NCO,Matomnum,M2G);
     }
 
     /* iHNL0 */
 
     if (SpinP_switch==3){
 
-      for (k=0; k<List_YOUSO[5]; k++){
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(iHNL0[k][Mc_AN][h_AN][i]);
-	    }
-	    free(iHNL0[k][Mc_AN][h_AN]);
-	  }
-	  free(iHNL0[k][Mc_AN]);
-	}
-        free(iHNL0[k]);
-      }
-      free(iHNL0);
+      release_channels(iHNL0,List_YOUSO[5],Matomnum,M2G,Spe_Total_NO,CentralRows);
     }
 
-    /* OLP_L */  
+    /* OLP_L */
 
-    for (k=0; k<3; k++){
-
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = F_M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(OLP_L[k][Mc_AN][h_AN][i]);
-	  }
-          free(OLP_L[k][Mc_AN][h_AN]);
-	}
-        free(OLP_L[k][Mc_AN]);
-      }
-      free(OLP_L[k]);
-    }
-    free(OLP_L);
+    release_channels(OLP_L,3,Matomnum,F_M2G,Spe_Total_NO,CentralRows);
 
     /* OLP */
 
@@ -5682,27 +5314,27 @@ void free_arrays_truncation0()
 	  Gc_AN = 0;
 	  tno0 = 1;
           FNAN[0] = 0;
-	  fan = FNAN[Gc_AN]; 
+	  fan = FNAN[Gc_AN];
 	}
         else if (Mc_AN==(Matomnum+1)){
           tno0 = List_YOUSO[7];
           fan = List_YOUSO[8];
         }
-        else if ( (Hub_U_switch==0 || Hub_U_occupation!=1 || core_hole_state_flag!=1) 
-                  && 0<k 
+        else if ( (Hub_U_switch==0 || Hub_U_occupation!=1 || core_hole_state_flag!=1)
+                  && 0<k
                   && (Matomnum+1)<Mc_AN
                   && Mc_AN<=(Matomnum+MatomnumF+MatomnumS)){
 
 	  Gc_AN = S_M2G[Mc_AN];
 	  Cwan = WhatSpecies[Gc_AN];
 	  tno0 = 1;
-	  fan = FNAN[Gc_AN]; 
+	  fan = FNAN[Gc_AN];
 	}
 	else if ( Mc_AN<=(Matomnum+MatomnumF+MatomnumS) ){
 	  Gc_AN = S_M2G[Mc_AN];
 	  Cwan = WhatSpecies[Gc_AN];
 	  tno0 = Spe_Total_NO[Cwan];  
-	  fan = FNAN[Gc_AN]; 
+	  fan = FNAN[Gc_AN];
 	}    
 	else {
 	  tno0 = List_YOUSO[7];
@@ -5732,7 +5364,7 @@ void free_arrays_truncation0()
 	    Gc_AN = 0;
 	    tno0 = 1;
 	    FNAN[0] = 0;
-	    fan = FNAN[Gc_AN]; 
+	    fan = FNAN[Gc_AN];
 	  }
 	  else if (Mc_AN==(Matomnum+1)){
 	    tno0 = List_YOUSO[7];
@@ -5742,7 +5374,7 @@ void free_arrays_truncation0()
 	    Gc_AN = S_M2G[Mc_AN];
 	    Cwan = WhatSpecies[Gc_AN];
 	    tno0 = Spe_Total_NO[Cwan];  
-	    fan = FNAN[Gc_AN]; 
+	    fan = FNAN[Gc_AN];
 	  }    
 	  else {
 	    tno0 = List_YOUSO[7];
@@ -5766,216 +5398,38 @@ void free_arrays_truncation0()
 
     if (Cnt_switch==1){
 
-      for (k=0; k<4; k++){
-	for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    FNAN[0] = 0;
-	  }
-	  else{
-	    Gc_AN = S_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(CntOLP[k][Mc_AN][h_AN][i]);
-	    }
-	    free(CntOLP[k][Mc_AN][h_AN]);
-	  }
-	  free(CntOLP[k][Mc_AN]);
-	}
-	free(CntOLP[k]);
-      }
-      free(CntOLP);
+      release_channels(CntOLP,4,Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_CNO,CentralRows);
     }
 
     /* H */
 
-    for (k=0; k<=SpinP_switch; k++){
-      for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	if (Mc_AN==0){
-          Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-          Gc_AN = S_M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(H[k][Mc_AN][h_AN][i]);
-	  }
-
-	  free(H[k][Mc_AN][h_AN]);
-	}
-	free(H[k][Mc_AN]);
-      }
-      free(H[k]);
-    }
-    free(H);
+    release_channels(H,SpinP_switch+1,Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_NO,CentralRows);
 
     /* CntH */
 
     if (Cnt_switch==1){
 
-      for (k=0; k<=SpinP_switch; k++){
-	for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF+MatomnumS); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = S_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_CNO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(CntH[k][Mc_AN][h_AN][i]);
-	    }
-
-	    free(CntH[k][Mc_AN][h_AN]);
-	  }
-	  free(CntH[k][Mc_AN]);
-	}
-	free(CntH[k]);
-      }
-      free(CntH);
+      release_channels(CntH,SpinP_switch+1,Matomnum+MatomnumF+MatomnumS,S_M2G,Spe_Total_CNO,CentralRows);
     }
 
-    /* DS_NL */  
+    /* DS_NL */
 
     for (so=0; so<(SO_switch+1); so++){
-      for (k=0; k<4; k++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    fan = FNAN[Gc_AN];
-	  }
-	  else if ( (Matomnum+1)<=Mc_AN ){
-	    fan = List_YOUSO[8];
-	    tno0 = List_YOUSO[7];
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	    fan = FNAN[Gc_AN];
-	  }    
-
-	  for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else if ( (Matomnum+1)<=Mc_AN ){
-	      tno1 = List_YOUSO[20];  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_VPS_Pro[Hwan] + 2;
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(DS_NL[so][k][Mc_AN][h_AN][i]);
-	    }
-	    free(DS_NL[so][k][Mc_AN][h_AN]);
-	  }
-	  free(DS_NL[so][k][Mc_AN]);
-	}
-	free(DS_NL[so][k]);
-      }
-      free(DS_NL[so]);
+      release_channels(DS_NL[so],4,Matomnum,F_M2G,Spe_Total_NO,PaddedRows);
     }
     free(DS_NL);
 
-    /* CntDS_NL */  
+    /* CntDS_NL */
 
     if (Cnt_switch==1){
 
       for (so=0; so<(SO_switch+1); so++){
-	for (k=0; k<4; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	      fan = FNAN[Gc_AN];
-	    }
-	    else if ( (Matomnum+1)<=Mc_AN ){
-	      fan = List_YOUSO[8];
-	      tno0 = List_YOUSO[7];
-	    }
-	    else{
-	      Gc_AN = F_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_CNO[Cwan];  
-	      fan = FNAN[Gc_AN];
-	    }    
-
-	    for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else if ( (Matomnum+1)<=Mc_AN ){
-		tno1 = List_YOUSO[20];  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_VPS_Pro[Hwan] + 2;
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(CntDS_NL[so][k][Mc_AN][h_AN][i]);
-	      }
-	      free(CntDS_NL[so][k][Mc_AN][h_AN]);
-	    }
-	    free(CntDS_NL[so][k][Mc_AN]);
-	  }
-	  free(CntDS_NL[so][k]);
-	}
-	free(CntDS_NL[so]);
+	release_channels(CntDS_NL[so],4,Matomnum,F_M2G,Spe_Total_CNO,PaddedRows);
       }
       free(CntDS_NL);
     }
 
-    /* for LNO */  
+    /* for LNO */
 
     if (LNO_flag==1){
 
@@ -5995,434 +5449,34 @@ void free_arrays_truncation0()
       }
       free(LNO_pops);
 
-      for (k=0; k<=SpinP_switch; k++){
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(DM0[k][Mc_AN][h_AN][i]);
-	    }
-            free(DM0[k][Mc_AN][h_AN]);
-	  }
-          free(DM0[k][Mc_AN]);
-	}
-        free(DM0[k]);
-      }
-      free(DM0);
+      release_channels(DM0,SpinP_switch+1,Matomnum+MatomnumF,F_M2G,Spe_Total_NO,CentralRows);
 
     }
 
     /* for RMM-DIISH */
 
-    if (Mixing_switch==5){
-
-      /* HisH1 */
-
-      for (m=0; m<List_YOUSO[39]; m++){
-	for (k=0; k<=SpinP_switch; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = S_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(HisH1[m][k][Mc_AN][h_AN][i]);
-	      }
-              free(HisH1[m][k][Mc_AN][h_AN]);
-	    }
-            free(HisH1[m][k][Mc_AN]);
-	  }
-          free(HisH1[m][k]);
-	}
-        free(HisH1[m]);
+    if (Mixing_switch==1 || Mixing_switch==5 || Mixing_switch==6){
+      release_history(HisH1,List_YOUSO[39],SpinP_switch+1,S_M2G);
+      if (SpinP_switch==3) release_history(HisH2,List_YOUSO[39],SpinP_switch,S_M2G);
+      if (Mixing_switch==5){
+        release_history(ResidualH1,List_YOUSO[39],SpinP_switch+1,S_M2G);
+        if (SpinP_switch==3) release_history(ResidualH2,List_YOUSO[39],SpinP_switch,S_M2G);
       }
-      free(HisH1);
-
-      /* HisH2 */
-
-      if (SpinP_switch==3){
-
-	for (m=0; m<List_YOUSO[39]; m++){
-	  for (k=0; k<SpinP_switch; k++){
-	    FNAN[0] = 0;
-	    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	      if (Mc_AN==0){
-		Gc_AN = 0;
-		tno0 = 1;
-	      }
-	      else{
-		Gc_AN = S_M2G[Mc_AN];
-		Cwan = WhatSpecies[Gc_AN];
-		tno0 = Spe_Total_NO[Cwan];  
-	      }    
-
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-		if (Mc_AN==0){
-		  tno1 = 1;  
-		}
-		else{
-		  Gh_AN = natn[Gc_AN][h_AN];
-		  Hwan = WhatSpecies[Gh_AN];
-		  tno1 = Spe_Total_NO[Hwan];
-		} 
-
-		for (i=0; i<tno0; i++){
-		  free(HisH2[m][k][Mc_AN][h_AN][i]);
-		}
-                free(HisH2[m][k][Mc_AN][h_AN]);
-	      }
-              free(HisH2[m][k][Mc_AN]);
-	    }
-            free(HisH2[m][k]);
-	  }
-          free(HisH2[m]);
-	}
-        free(HisH2);
-
-      } /* if (SpinP_switch==3) */
-
-      /* ResidualH1 */
-
-      for (m=0; m<List_YOUSO[39]; m++){
-	for (k=0; k<=SpinP_switch; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = S_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(ResidualH1[m][k][Mc_AN][h_AN][i]);
-	      }
-              free(ResidualH1[m][k][Mc_AN][h_AN]);
-	    }
-            free(ResidualH1[m][k][Mc_AN]);
-	  }
-          free(ResidualH1[m][k]);
-	}
-        free(ResidualH1[m]);
-      }
-      free(ResidualH1);
-
-      /* ResidualH2 */
-
-      if (SpinP_switch==3){
-
-	for (m=0; m<List_YOUSO[39]; m++){
-	  for (k=0; k<SpinP_switch; k++){
-	    FNAN[0] = 0;
-	    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	      if (Mc_AN==0){
-		Gc_AN = 0;
-		tno0 = 1;
-	      }
-	      else{
-		Gc_AN = S_M2G[Mc_AN];
-		Cwan = WhatSpecies[Gc_AN];
-		tno0 = Spe_Total_NO[Cwan];  
-	      }    
-
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-		if (Mc_AN==0){
-		  tno1 = 1;  
-		}
-		else{
-		  Gh_AN = natn[Gc_AN][h_AN];
-		  Hwan = WhatSpecies[Gh_AN];
-		  tno1 = Spe_Total_NO[Hwan];
-		} 
-
-		for (i=0; i<tno0; i++){
-		  free(ResidualH2[m][k][Mc_AN][h_AN][i]);
-		}
-                free(ResidualH2[m][k][Mc_AN][h_AN]);
-	      }
-              free(ResidualH2[m][k][Mc_AN]);
-	    }
-            free(ResidualH2[m][k]);
-	  }
-          free(ResidualH2[m]);
-	}
-        free(ResidualH2);
-
-      } /* if (SpinP_switch==3) */
-
-    } /* if (Mixing_switch==5) */
-
-    /* for RMM-DIIS */
-
-    if (Mixing_switch==1 || Mixing_switch==6){
-
-      /* HisH1 */
-
-      for (m=0; m<List_YOUSO[39]; m++){
-	for (k=0; k<=SpinP_switch; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = S_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(HisH1[m][k][Mc_AN][h_AN][i]);
-	      }
-              free(HisH1[m][k][Mc_AN][h_AN]);
-	    }
-            free(HisH1[m][k][Mc_AN]);
-	  }
-          free(HisH1[m][k]);
-	}
-        free(HisH1[m]);
-      }
-      free(HisH1);
-
-      /* HisH2 */
-
-      if (SpinP_switch==3){
-
-	for (m=0; m<List_YOUSO[39]; m++){
-	  for (k=0; k<SpinP_switch; k++){
-	    FNAN[0] = 0;
-	    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	      if (Mc_AN==0){
-		Gc_AN = 0;
-		tno0 = 1;
-	      }
-	      else{
-		Gc_AN = S_M2G[Mc_AN];
-		Cwan = WhatSpecies[Gc_AN];
-		tno0 = Spe_Total_NO[Cwan];  
-	      }    
-
-	      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-		if (Mc_AN==0){
-		  tno1 = 1;  
-		}
-		else{
-		  Gh_AN = natn[Gc_AN][h_AN];
-		  Hwan = WhatSpecies[Gh_AN];
-		  tno1 = Spe_Total_NO[Hwan];
-		} 
-
-		for (i=0; i<tno0; i++){
-		  free(HisH2[m][k][Mc_AN][h_AN][i]);
-		}
-                free(HisH2[m][k][Mc_AN][h_AN]);
-	      }
-              free(HisH2[m][k][Mc_AN]);
-	    }
-            free(HisH2[m][k]);
-	  }
-          free(HisH2[m]);
-	}
-        free(HisH2);
-
-      } /* if (SpinP_switch==3) */
-
-    } /* if (Mixing_switch==1 || Mixing_switch==6) */
-
-    /* DM */  
-
-    for (m=0; m<List_YOUSO[16]; m++){
-      for (k=0; k<=SpinP_switch; k++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-            Gc_AN = 0;
-	    tno0 = 1;
-            FNAN[0] = 0;
-	  }
-	  else{
-            Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(DM[m][k][Mc_AN][h_AN][i]);
-	    }
-            free(DM[m][k][Mc_AN][h_AN]);
-	  }
-          free(DM[m][k][Mc_AN]);
-	}
-        free(DM[m][k]);
-      }
-      free(DM[m]);
     }
-    free(DM);
+
+    /* DM */
+
+    release_history(DM,List_YOUSO[16],SpinP_switch+1,M2G);
 
     /* For CWF and MO guiding functions */
 
     if (CWF_Calc==1 && CWF_Guiding_Orbital==3){
 
-      for (k=0; k<=SpinP_switch; k++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(ParDM[k][Mc_AN][h_AN][i]);
-	    }
-            free(ParDM[k][Mc_AN][h_AN]);
-	  }
-          free(ParDM[k][Mc_AN]);
-	}
-        free(ParDM[k]);
-      }
-      free(ParDM);
+      release_channels(ParDM,SpinP_switch+1,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
       if (SpinP_switch==3){
 
-	for (k=0; k<2; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(iParDM[k][Mc_AN][h_AN][i]);
-	      }
- 	      free(iParDM[k][Mc_AN][h_AN]);
-	    }
-            free(iParDM[k][Mc_AN]);
-	  }
-          free(iParDM[k]);
-	}
-        free(iParDM);
+	release_channels(iParDM,2,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
       } // end of if (SpinP_switch==3)
     }
@@ -6431,270 +5485,48 @@ void free_arrays_truncation0()
 
     if (cal_partial_charge==1){
 
-      for (k=0; k<=1; k++){
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(Partial_DM[k][Mc_AN][h_AN][i]);
-	    }
-            free(Partial_DM[k][Mc_AN][h_AN]);
-	  }
-          free(Partial_DM[k][Mc_AN]);
-	}
-        free(Partial_DM[k]);
-      }
-      free(Partial_DM);
+      release_channels(Partial_DM,2,Matomnum,M2G,Spe_Total_NO,CentralRows);
     }
 
-    /* DM_onsite   --- MJ */  
-
-    if (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
-
+    if (Hub_U_switch==1 || Constraint_NCS_switch>=1 || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
       for (m=0; m<2; m++){
-	for (k=0; k<=SpinP_switch; k++){
-
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-	  
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }  
-
-	    h_AN = 0;
-	      
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(DM_onsite[m][k][Mc_AN][i]);
-	    }
-
-            free(DM_onsite[m][k][Mc_AN]);
-	  }
-          free(DM_onsite[m][k]);
-	}
+        for (k=0; k<=SpinP_switch; k++) release_sites(DM_onsite[m][k],Matomnum,M2G);
         free(DM_onsite[m]);
       }
       free(DM_onsite);
-    }
-
-    /* v_eff   --- MJ */  
-
-    if (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
-   
-      for (k=0; k<=SpinP_switch; k++){
-
-	FNAN[0] = 0;
-
-        for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }  
-
-	  for (i=0; i<tno0; i++){
-	    free(v_eff[k][Mc_AN][i]);
-	  }
-	  free(v_eff[k][Mc_AN]);
-
-	}
-	free(v_eff[k]);
-      }
+      for (k=0; k<=SpinP_switch; k++) release_sites(v_eff[k],Matomnum+MatomnumF,F_M2G);
       free(v_eff);
-    }
-
-    /*  NC_OcpN */
-
-    if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) 
-         && SpinP_switch==3 ){
-
-      for (m=0; m<2; m++){
-	for (s1=0; s1<2; s1++){
-	  for (s2=0; s2<2; s2++){
-	    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	      if (Mc_AN==0){
-		Gc_AN = 0;
-		tno0 = 1;
-	      }
-	      else{
-		Gc_AN = M2G[Mc_AN];
-		Cwan = WhatSpecies[Gc_AN];
-		tno0 = Spe_Total_NO[Cwan];  
-	      }  
-
-	      for (i=0; i<tno0; i++){
-                free(NC_OcpN[m][s1][s2][Mc_AN][i]);
-	      }
-              free(NC_OcpN[m][s1][s2][Mc_AN]);
-	    }
-            free(NC_OcpN[m][s1][s2]);
-	  }
-          free(NC_OcpN[m][s1]);
-	}
-        free(NC_OcpN[m]);
+      if (SpinP_switch==3){
+        for (m=0; m<2; m++){
+          for (s1=0; s1<2; s1++){
+            for (s2=0; s2<2; s2++) release_spin_sites(NC_OcpN[m][s1][s2],Matomnum,M2G);
+            free(NC_OcpN[m][s1]);
+          }
+          free(NC_OcpN[m]);
+        }
+        free(NC_OcpN);
+        for (s1=0; s1<2; s1++){
+          for (s2=0; s2<2; s2++) release_spin_sites(NC_v_eff[s1][s2],Matomnum+MatomnumF,F_M2G);
+          free(NC_v_eff[s1]);
+        }
+        free(NC_v_eff);
       }
-      free(NC_OcpN);
     }
 
-    /*  NC_v_eff */
-
-    if ( (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1)
-         && SpinP_switch==3 ){
-
-      for (s1=0; s1<2; s1++){
-	for (s2=0; s2<2; s2++){
-	  for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = F_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }  
-
-	    for (i=0; i<tno0; i++){
-	      free(NC_v_eff[s1][s2][Mc_AN][i]);
-	    }
-            free(NC_v_eff[s1][s2][Mc_AN]);
-	  }
-          free(NC_v_eff[s1][s2]);
-	}
-        free(NC_v_eff[s1]);
-      }           
-      free(NC_v_eff);
-    }
-
-    /* ResidualDM */  
+    /* ResidualDM */
 
     if ( Mixing_switch==0 || Mixing_switch==1 || Mixing_switch==2 || Mixing_switch==6 ){
 
-      for (m=0; m<List_YOUSO[16]; m++){
-	for (k=0; k<=SpinP_switch; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(ResidualDM[m][k][Mc_AN][h_AN][i]);
-	      }
-	      free(ResidualDM[m][k][Mc_AN][h_AN]);
-	    }
-	    free(ResidualDM[m][k][Mc_AN]);
-	  }
-	  free(ResidualDM[m][k]);
-	}
-	free(ResidualDM[m]);
-      }
-      free(ResidualDM);
+      release_history(ResidualDM,List_YOUSO[16],SpinP_switch+1,M2G);
     }
 
-    /* iResidualDM */  
+    /* iResidualDM */
 
     if ( (Mixing_switch==0 || Mixing_switch==1 || Mixing_switch==2 || Mixing_switch==6)
 	 && SpinP_switch==3 && ( SO_switch==1 || Hub_U_switch==1 || 1<=Constraint_NCS_switch
          || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1) ){
 
-      for (m=0; m<List_YOUSO[16]; m++){
-        for (k=0; k<2; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_NO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];
-		Hwan = WhatSpecies[Gh_AN];
-		tno1 = Spe_Total_NO[Hwan];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(iResidualDM[m][k][Mc_AN][h_AN][i]);
-	      }
- 	      free(iResidualDM[m][k][Mc_AN][h_AN]);
-	    }
-            free(iResidualDM[m][k][Mc_AN]);
-	  }
-          free(iResidualDM[m][k]);
-	}
-        free(iResidualDM[m]);
-      }
-      free(iResidualDM);
+      release_history(iResidualDM,List_YOUSO[16],2,M2G);
     }
     else{
       for (m=0; m<List_YOUSO[16]; m++){
@@ -6703,165 +5535,23 @@ void free_arrays_truncation0()
         free(iResidualDM[m][0][0]);
         free(iResidualDM[m][0]);
         free(iResidualDM[m]);
-      }   
+      }
       free(iResidualDM);
     }
 
     /* EDM */
 
-    for (k=0; k<=SpinP_switch; k++){
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-          Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-          Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(EDM[k][Mc_AN][h_AN][i]);
-	  }
-
-	  free(EDM[k][Mc_AN][h_AN]);
-	}
-	free(EDM[k][Mc_AN]);
-      }
-      free(EDM[k]);
-    }
-    free(EDM);
+    release_channels(EDM,SpinP_switch+1,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
     /* PDM */
 
-    for (k=0; k<=SpinP_switch; k++){
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0){
-          Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-          Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(PDM[k][Mc_AN][h_AN][i]);
-	  }
-
-	  free(PDM[k][Mc_AN][h_AN]);
-	}
-	free(PDM[k][Mc_AN]);
-      }
-      free(PDM[k]);
-    }
-    free(PDM);
+    release_channels(PDM,SpinP_switch+1,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
     /* iDM */
 
-    for (m=0; m<List_YOUSO[16]; m++){
-      for (k=0; k<2; k++){
+    release_history(iDM,List_YOUSO[16],2,M2G);
 
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_NO[Hwan];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(iDM[m][k][Mc_AN][h_AN][i]);
-	    }
-	    free(iDM[m][k][Mc_AN][h_AN]);
-	  }
-	  free(iDM[m][k][Mc_AN]);
-	}
-	free(iDM[m][k]);
-      }
-      free(iDM[m]);
-    }
-    free(iDM);
-
-    /* S12 for DC, recursion, or DCLNO */  
-
-    if (Solver==1 || Solver==5 ){
-
-      int *Msize,myid1;
-
-      Msize = (int*)malloc(sizeof(int)*(Matomnum+2));
-
-      if ( Solver==1 || Solver==5 ){
-
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0) n2 = 1;
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-
-	    num = 1;
-	    for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-	      Gi = natn[Gc_AN][i];
-	      wanA = WhatSpecies[Gi];
-	      num += Spe_Total_CNO[wanA];
-	    }
-	    n2 = num + 2;
-	  }
-
-  	  Msize[Mc_AN] = n2;
-
-	  for (i=0; i<n2; i++){
-	    free(S12[Mc_AN][i]);
-	  }
-	  free(S12[Mc_AN]);
-	}
-	free(S12);
-      }
-
-      free(Msize);
-    }
+    Free_DC_Overlap();
 
     /* CntCoes */
 
@@ -6885,252 +5575,49 @@ void free_arrays_truncation0()
 
     if (ProExpn_VNA==1){
 
-      /* HVNA */  
+      /* HVNA */
 
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
+      release_neighbor_matrix(HVNA,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Gc_AN = M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-	}    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_NO[Hwan];
-	  } 
-
-	  for (i=0; i<tno0; i++){
-	    free(HVNA[Mc_AN][h_AN][i]);
-	  }
-          free(HVNA[Mc_AN][h_AN]);
-	}
-        free(HVNA[Mc_AN]);
-      }
-      free(HVNA);
-
-      /* DS_VNA */  
+      /* DS_VNA */
 
       for (k=0; k<4; k++){
 
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-          
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	    fan = FNAN[Gc_AN];
-	  }
-  	  else if ( (Matomnum+1)<=Mc_AN ){
-	    fan = List_YOUSO[8];
-	    tno0 = List_YOUSO[7];
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	    fan = FNAN[Gc_AN];
-	  }
-          
-	  for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      tno1 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-	    } 
-
-	    for (i=0; i<tno0; i++){
-	      free(DS_VNA[k][Mc_AN][h_AN][i]);
-	    }
-            free(DS_VNA[k][Mc_AN][h_AN]);
-	  }
-          free(DS_VNA[k][Mc_AN]);
-	}
-        free(DS_VNA[k]);
+	release_projectors(DS_VNA[k],Matomnum,F_M2G,Spe_Total_NO,PaddedRows);
       }
       free(DS_VNA);
 
-      /* CntDS_VNA */  
+      /* CntDS_VNA */
 
       if (Cnt_switch==1){
 
 	for (k=0; k<4; k++){
 
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-          
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	      fan = FNAN[Gc_AN];
-	    }
-	    else if ( Mc_AN==(Matomnum+1) ){
-	      fan = List_YOUSO[8];
-	      tno0 = List_YOUSO[7];
-	    }
-	    else{
-	      Gc_AN = F_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_CNO[Cwan];  
-              fan = FNAN[Gc_AN];
-	    }
-
-	    for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	      if (Mc_AN==0){
-		tno1 = 1;  
-	      }
-	      else{
-		tno1 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-	      } 
-
-	      for (i=0; i<tno0; i++){
-		free(CntDS_VNA[k][Mc_AN][h_AN][i]);
-	      }
- 	      free(CntDS_VNA[k][Mc_AN][h_AN]);
-	    }
-            free(CntDS_VNA[k][Mc_AN]);
-	  }
-          free(CntDS_VNA[k]);
+	  release_projectors(CntDS_VNA[k],Matomnum,F_M2G,Spe_Total_CNO,PaddedRows);
 	}
         free(CntDS_VNA);
       }
 
       /* HVNA2 */
 
-      for (k=0; k<4; k++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_NO[Cwan];  
-	  }    
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    for (i=0; i<tno0; i++){
-	      free(HVNA2[k][Mc_AN][h_AN][i]);
-	    }
-	    free(HVNA2[k][Mc_AN][h_AN]);
-	  }
-	  free(HVNA2[k][Mc_AN]);
-	}
-	free(HVNA2[k]);
-      }
-      free(HVNA2);
+      release_channels(HVNA2,4,Matomnum,F_M2G,Spe_Total_NO,CentralRows);
 
       /* HVNA3 */
 
-      for (k=0; k<4; k++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0)  Gc_AN = 0;
-	  else           Gc_AN = F_M2G[Mc_AN];
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno0 = 1;
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];        
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno0 = Spe_Total_NO[Hwan];  
-	    }    
-
-	    for (i=0; i<tno0; i++){
-	      free(HVNA3[k][Mc_AN][h_AN][i]);
-	    }
-	    free(HVNA3[k][Mc_AN][h_AN]);
-	  }
-	  free(HVNA3[k][Mc_AN]);
-	}
-	free(HVNA3[k]);
-      }
-      free(HVNA3);
+      release_channels(HVNA3,4,Matomnum,F_M2G,Spe_Total_NO,NeighborRows);
 
       /* CntHVNA2 */
 
       if (Cnt_switch==1){
 
-	for (k=0; k<4; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0){
-	      Gc_AN = 0;
-	      tno0 = 1;
-	    }
-	    else{
-	      Gc_AN = F_M2G[Mc_AN];
-	      Cwan = WhatSpecies[Gc_AN];
-	      tno0 = Spe_Total_CNO[Cwan];  
-	    }    
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	      for (i=0; i<tno0; i++){
-		free(CntHVNA2[k][Mc_AN][h_AN][i]);
-	      }
-	      free(CntHVNA2[k][Mc_AN][h_AN]);
-	    }
-	    free(CntHVNA2[k][Mc_AN]);
-	  }
-	  free(CntHVNA2[k]);
-	}
-	free(CntHVNA2);
+	release_channels(CntHVNA2,4,Matomnum,F_M2G,Spe_Total_CNO,CentralRows);
       }
 
       /* CntHVNA3 */
 
       if (Cnt_switch==1){
 
-	for (k=0; k<4; k++){
-	  FNAN[0] = 0;
-	  for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	    if (Mc_AN==0) Gc_AN = 0;
-	    else          Gc_AN = F_M2G[Mc_AN];
-
-	    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	      if (Mc_AN==0){
-		tno0 = 1;
-	      }
-	      else{
-		Gh_AN = natn[Gc_AN][h_AN];        
-		Hwan = WhatSpecies[Gh_AN];
-		tno0 = Spe_Total_CNO[Hwan];  
-	      }    
-
-	      for (i=0; i<tno0; i++){
-		free(CntHVNA3[k][Mc_AN][h_AN][i]);
-	      }
-	      free(CntHVNA3[k][Mc_AN][h_AN]);
-	    }
-	    free(CntHVNA3[k][Mc_AN]);
-	  }
-	  free(CntHVNA3[k]);
-	}
-	free(CntHVNA3);
+	release_channels(CntHVNA3,4,Matomnum,F_M2G,Spe_Total_CNO,NeighborRows);
       }
     }  
 
@@ -7226,88 +5713,79 @@ void free_arrays_truncation0()
     } /* if (Energy_Decomposition_flag==1) */
 
   } /*  if (alloc_first[4]==0){ */
+}
 
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  if (alloc_first[0]==0){
-
-    FNAN[0] = 0; 
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0) Gc_AN = 0;
-      else          Gc_AN = M2G[Mc_AN];
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-        free(GListTAtoms2[Mc_AN][h_AN]);
-        free(GListTAtoms1[Mc_AN][h_AN]);
-      }
-      free(GListTAtoms2[Mc_AN]);
-      free(GListTAtoms1[Mc_AN]);
-    }
-    free(GListTAtoms2);
-    free(GListTAtoms1);
+/* Both tables have a dummy atom followed by rank-local atoms. */
+static void release_indices(int ***table, int second_shell)
+{
+  for (int a=0; a<=Matomnum; a++){
+    int center = a ? M2G[a] : 0;
+    int last = FNAN[center]+(second_shell ? SNAN[center] : 0);
+    for (int h=0; h<=last; h++) free(table[a][h]);
+    free(table[a]);
   }
+  free(table);
+}
 
+void Free_Grid_Pairs(void)
+{
+  if (alloc_first[0]) return;
+  FNAN[0] = 0;
+  release_indices(GListTAtoms2,0);
+  release_indices(GListTAtoms1,0);
+}
+
+void Free_Relative_Indices(void)
+{
+  if (alloc_first[6]) return;
+  FNAN[0] = SNAN[0] = 0;
+  release_indices(RMI1,1);
+  release_indices(RMI2,1);
+}
+
+static void release_atom_list(int **list)
+{
+  for (int a=0; a<=Matomnum; a++) free(list[a]);
+  free(list);
+}
+
+void Free_Grid_Lists(void)
+{
+  if (alloc_first[2]) return;
+  release_atom_list(MGridListAtom);
+  release_atom_list(GridListAtom);
+  release_atom_list(CellListAtom);
+}
+
+void Free_Overlap_Counts(void)
+{
+  if (!alloc_first[5]) release_atom_list(NumOLG);
+}
+
+static void release_fields(double **fields, int channels)
+{
+  for (int k=0; k<channels; k++) free(fields[k]);
+  free(fields);
+}
+
+void Free_Grid_Fields(int myid)
+{
+  int i,h_AN,Gh_AN,tno,Cwan,num,Nc,Gc_AN,Mc_AN;
   if (alloc_first[3]==0){
+    int channels = SpinP_switch==3 ? 4 : 2;
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Density_Grid[k]);
-      }
-      free(Density_Grid);
-    }
-    else{ 
-      for (k=0; k<=1; k++){
-        free(Density_Grid[k]);
-      }
-      free(Density_Grid);
-    }
+    release_fields(Density_Grid,channels);
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Vxc_Grid[k]);
-      }
-      free(Vxc_Grid);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Vxc_Grid[k]);
-      }
-      free(Vxc_Grid);
-    }
+    release_fields(Vxc_Grid,channels);
 
     free(RefVxc_Grid);
     free(dVHart_Grid);
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Vpot_Grid[k]);
-      }
-      free(Vpot_Grid);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Vpot_Grid[k]);
-      }
-      free(Vpot_Grid);
-    }
+    release_fields(Vpot_Grid,channels);
 
     /* arrays for the partitions B and C */
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Density_Grid_B[k]);
-      }
-      free(Density_Grid_B);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Density_Grid_B[k]);
-      }
-      free(Density_Grid_B);
-    }
+    release_fields(Density_Grid_B,channels);
 
     free(ADensity_Grid_B);
     free(PCCDensity_Grid_B[1]); free(PCCDensity_Grid_B[0]);
@@ -7322,67 +5800,22 @@ void free_arrays_truncation0()
 
     free(RefVxc_Grid_B);
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Vxc_Grid_B[k]);
-      }
-      free(Vxc_Grid_B);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Vxc_Grid_B[k]);
-      }
-      free(Vxc_Grid_B);
-    }
+    release_fields(Vxc_Grid_B,channels);
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Vpot_Grid_B[k]);
-      }
-      free(Vpot_Grid_B);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Vpot_Grid_B[k]);
-      }
-      free(Vpot_Grid_B);
-    }
+    release_fields(Vpot_Grid_B,channels);
 
     /* if ( Mixing_switch==7 ) */
 
-    if ( Mixing_switch==7 ){
-
-      int spinmax;
-
-      if      (SpinP_switch==0)  spinmax = 1;
-      else if (SpinP_switch==1)  spinmax = 2;
-      else if (SpinP_switch==3)  spinmax = 3;
-
-      for (m=0; m<List_YOUSO[38]; m++){
-	for (spin=0; spin<spinmax; spin++){
-	  free(ReVKSk[m][spin]);
-	}
-        free(ReVKSk[m]);
+    if (Mixing_switch==7){
+      int spins = SpinP_switch==3 ? 3 : SpinP_switch+1;
+      for (int m=0; m<List_YOUSO[38]; m++){
+        release_fields(ReVKSk[m],spins);
+        release_fields(ImVKSk[m],spins);
       }
       free(ReVKSk);
-
-      for (m=0; m<List_YOUSO[38]; m++){
-	for (spin=0; spin<spinmax; spin++){
-	  free(ImVKSk[m][spin]);
-	}
-        free(ImVKSk[m]);
-      }
       free(ImVKSk);
-
-      for (spin=0; spin<spinmax; spin++){
-	free(Residual_ReVKSk[spin]);
-      }
-      free(Residual_ReVKSk);
-
-      for (spin=0; spin<spinmax; spin++){
-	free(Residual_ImVKSk[spin]);
-      }
-      free(Residual_ImVKSk);
+      release_fields(Residual_ReVKSk,spins);
+      release_fields(Residual_ImVKSk,spins);
     }
 
     /* if (ProExpn_VNA==off) */
@@ -7402,31 +5835,9 @@ void free_arrays_truncation0()
     free(PCCDensity_Grid_D[1]); free(PCCDensity_Grid_D[0]);
     free(PCCDensity_Grid_D); 
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Density_Grid_D[k]);
-      }
-      free(Density_Grid_D);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Density_Grid_D[k]);
-      }
-      free(Density_Grid_D);
-    }
+    release_fields(Density_Grid_D,channels);
 
-    if (SpinP_switch==3){ /* spin non-collinear */
-      for (k=0; k<=3; k++){
-        free(Vxc_Grid_D[k]);
-      }
-      free(Vxc_Grid_D);
-    }
-    else{
-      for (k=0; k<=1; k++){
-        free(Vxc_Grid_D[k]);
-      }
-      free(Vxc_Grid_D);
-    }
+    release_fields(Vxc_Grid_D,channels);
 
     /* Orbs_Grid */
 
@@ -7505,116 +5916,34 @@ void free_arrays_truncation0()
     free(Orbs_Grid_FNAN);
 
   }
+}
 
-  /****************************************************
-    freeing of arrays:
+static void free_arrays_truncation0(int myid)
+{
+  Free_Grid_Pairs();
+  Free_Grid_Fields(myid);
+  Free_Overlap_Counts();
+  Free_Relative_Indices();
+  Free_Periodic_Images(CpyCell,TCpyCell);
+  Free_Grid_Lists();
+  if (alloc_first[34]==0) Free_EGAC_Matrices(myid);
+}
 
-     NumOLG
-  ****************************************************/
-
-  if (alloc_first[5]==0){
-
-    /* NumOLG */
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(NumOLG[Mc_AN]);
-    }
-    free(NumOLG);
-
-  } /* if (alloc_first[5]==0){ */
-
-  /****************************************************
-    freeing of arrays:
-
-      RMI1
-      RMI2
-  ****************************************************/
-
-  if (alloc_first[6]==0){
-
-    FNAN[0] = 0;
-    SNAN[0] = 0;
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      if (Mc_AN==0) Gc_AN = 0;
-      else          Gc_AN = M2G[Mc_AN];
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-        free(RMI1[Mc_AN][i]);
-      }      
-      free(RMI1[Mc_AN]);
-    }
-    free(RMI1);
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      if (Mc_AN==0) Gc_AN = 0;
-      else          Gc_AN = M2G[Mc_AN];
-      for (i=0; i<=(FNAN[Gc_AN]+SNAN[Gc_AN]); i++){
-        free(RMI2[Mc_AN][i]);
-      }      
-      free(RMI2[Mc_AN]);
-    }
-    free(RMI2);
-
-  } /* if (alloc_first[6]==0){ */
-
-  /****************************************************
-    freeing of arrays:
-
-      ratv
-      atv
-      atv_ijk
-  ****************************************************/
-
-  if (alloc_first[7]==0){
-
-    for (i=0; i<(TCpyCell+1); i++){
-      free(atv[i]);
-    }
-    free(atv);
-
-    for (i=0; i<(2*CpyCell+4); i++){
-      for (j=0; j<(2*CpyCell+4); j++){
-	free(ratv[i][j]);
-      }
-      free(ratv[i]);
-    }
-    free(ratv);
-
-    for (i=0; i<(TCpyCell+1); i++){
-      free(atv_ijk[i]);
-    }
-    free(atv_ijk);
-
-  } /* if (alloc_first[7]==0){ */
-
-  /**********************************
-    freeing of arrays: 
-      GridListAtom
-      CellListAtom
-      MGridListAtom
-  **********************************/
-
-  if (alloc_first[2]==0){
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(MGridListAtom[Mc_AN]);
-    }
-    free(MGridListAtom);
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(GridListAtom[Mc_AN]);
-    }
-    free(GridListAtom);
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      free(CellListAtom[Mc_AN]);
-    }
-    free(CellListAtom);
+static void release_egac_block(dcomplex ***block, int item)
+{
+  int indices[4];
+  GN2N_EGAC(item,indices);
+  int center = indices[1], rows = Spe_Total_CNO[WhatSpecies[center]];
+  for (int h=0; h<=FNAN[center]+SNAN[center]; h++){
+    for (int i=0; i<rows; i++) free(block[h][i]);
+    free(block[h]);
   }
+  free(block);
+}
 
-  /* for the EGAC method */
-
-  if (alloc_first[34]==0){
-
+void Free_EGAC_Matrices(int myid)
+{
+    int i,k,m,spin,Mc_AN,Gc_AN,Cwan,tno1,h_AN,Gh_AN,Hwan,tno2;
     for (spin=0; spin<(SpinP_switch+1); spin++){
       for (Mc_AN=0; Mc_AN<Matomnum_EGAC; Mc_AN++){
 
@@ -7723,56 +6052,10 @@ void free_arrays_truncation0()
     }  
     free(fGD_EGAC);
 
-    for (job_id=0; job_id<EGAC_Num; job_id++){ /* job_id: local job_id */
-
-      job_gid = job_id + EGAC_Top[myid]; /* job_gid: global job_id */
-      GN2N_EGAC(job_gid,N3);
-
-      Gc_AN = N3[1];
-      Cwan = WhatSpecies[Gc_AN]; 
-      tno1 = Spe_Total_CNO[Cwan];
-
-      for (h_AN=0; h_AN<=(FNAN[Gc_AN]+SNAN[Gc_AN]); h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];        
-	Hwan = WhatSpecies[Gh_AN];
-	tno2 = Spe_Total_CNO[Hwan];
-
-	for (i=0; i<tno1; i++){
-	  free(GD_EGAC[job_id][h_AN][i]);
-	}
-	free(GD_EGAC[job_id][h_AN]);
-
-      } 
-      free(GD_EGAC[job_id]);
-    }
+    for (int j=0; j<EGAC_Num; j++) release_egac_block(GD_EGAC[j],j+EGAC_Top[myid]);
     free(GD_EGAC);
-
-    for (k=0; k<Num_GA_EGAC; k++){       /* k is the first index of GA_EGAC */
-
-      job_gid = M2G_JOB_EGAC[k];
-      GN2N_EGAC(job_gid,N3);
-
-      Gc_AN = N3[1];
-      Cwan = WhatSpecies[Gc_AN]; 
-      tno1 = Spe_Total_CNO[Cwan];
-
-      for (h_AN=0; h_AN<=(FNAN[Gc_AN]+SNAN[Gc_AN]); h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];        
-	Hwan = WhatSpecies[Gh_AN];
-	tno2 = Spe_Total_CNO[Hwan];
-
-	for (i=0; i<tno1; i++){
-	  free(GA_EGAC[k][h_AN][i]);
-	}
-        free(GA_EGAC[k][h_AN]);
-      } 
-      free(GA_EGAC[k]);
-    }
+    for (k=0; k<Num_GA_EGAC; k++) release_egac_block(GA_EGAC[k],M2G_JOB_EGAC[k]);
     free(GA_EGAC);
-  }
-
 }
 
 

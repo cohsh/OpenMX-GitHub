@@ -232,7 +232,8 @@ grid_cuda.o: grid_cuda.cu grid_device.h
 grid_device.o $(GRID_CALLERS): grid_device.h
 grid_device.o: openmx_common.h
 grid_device.o Divide_Conquer_LNO.o test-lno: cuda_device.h
-Krylov.o: order_n_cluster.h band_solver.h lapack_prototypes.h force_density.h
+Krylov.o Divide_Conquer.o: order_n_cluster.h band_solver.h lapack_prototypes.h force_density.h
+Divide_Conquer.o: dc_solver.h openmx_profile.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
@@ -363,7 +364,8 @@ test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
-test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
+test-dc: ../tests/dc.c dc_solver.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
+test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -530,7 +532,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
 
 #
 #
