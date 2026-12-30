@@ -142,6 +142,19 @@ spin moment within tolerance. This diagnostic remains unresolved and
 has no reported speedup. Check the density residual, spin moments and
 forces independently of the energy stopping criterion.
 
+A separate check used the same Hamiltonian and overlap for both local
+solvers at SCF steps 1, 2, 3, 8, 12, 15 and 19 of one fork run. To
+reproduce it, link the upstream DC routine and its real and complex
+eigensolvers under distinct symbols. Keep a separate overlap cache
+for each solver. At each selected step, save the reference output,
+restore the chemical potential and call the fork solver before mixing.
+Compare all local density, energy-weighted density and imaginary density
+entries for the central atoms and their first neighbors. The maximum
+absolute difference across 2,058,420 entries was zero. The chemical
+potential and both electronic energy sums also matched at these steps.
+This check isolates the local solve. It cannot establish reproducibility
+of two independent SCF trajectories.
+
 ## Local DC-LNO solves
 
 Use `run_study large silicon --case silicon-lno --direct` with the
