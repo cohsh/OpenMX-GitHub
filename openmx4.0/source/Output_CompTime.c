@@ -137,9 +137,9 @@ static void write_profile(FILE *fp, const double *all, int ranks)
     OPENMX_FORCE_KERNELS(FORCE_NAME)
 #undef FORCE_NAME
     "Band_DensityMatrix",
-#define GRID_NAME(key, label) label,
-    OPENMX_GRID_KERNELS(GRID_NAME)
-#undef GRID_NAME
+#define SCF_NAME(key, label) label,
+    OPENMX_SCF_KERNELS(SCF_NAME)
+#undef SCF_NAME
   };
   static const char *const points[PROFILE_POINTS] = {
     "Start", "Input", "Init", "Truncation", "DFT", "Output", "ForceStart", "ForceEnd"

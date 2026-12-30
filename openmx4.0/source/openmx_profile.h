@@ -23,7 +23,7 @@ enum ProfilePoint {
   X(VNA_CENTER, "VNA_Center") \
   X(BARRIER, "Barrier")
 
-#define OPENMX_GRID_KERNELS(X) \
+#define OPENMX_SCF_KERNELS(X) \
   X(HAMILTONIAN_ENTRY, "Hamiltonian_Entry") \
   X(HAMILTONIAN_SETUP, "Hamiltonian_Setup") \
   X(HAMILTONIAN_POTENTIAL, "Hamiltonian_Potential") \
@@ -45,7 +45,13 @@ enum ProfilePoint {
   X(MIX_UPDATE, "Mix_Update") \
   X(MIX_ADVANCE, "Mix_Advance") \
   X(MIX_INVERSE, "Mix_Inverse") \
-  X(MIX_OUTPUT, "Mix_Output")
+  X(MIX_OUTPUT, "Mix_Output") \
+  X(DC_EXCHANGE, "DC_Exchange") \
+  X(DC_CLUSTERS, "DC_Clusters") \
+  X(DC_WEIGHTS, "DC_Weights") \
+  X(DC_OCCUPATIONS, "DC_Occupations") \
+  X(DC_DENSITY, "DC_Density") \
+  X(DC_DOS, "DC_DOS")
 
 enum ProfileKernel {
   PROFILE_ASSEMBLE, PROFILE_OVERLAP, PROFILE_HAMILTONIAN, PROFILE_TRANSFORM,
@@ -55,9 +61,9 @@ enum ProfileKernel {
   OPENMX_FORCE_KERNELS(FORCE_INDEX)
 #undef FORCE_INDEX
   PROFILE_BAND_DENSITY,
-#define GRID_INDEX(key, label) PROFILE_##key,
-  OPENMX_GRID_KERNELS(GRID_INDEX)
-#undef GRID_INDEX
+#define SCF_INDEX(key, label) PROFILE_##key,
+  OPENMX_SCF_KERNELS(SCF_INDEX)
+#undef SCF_INDEX
   PROFILE_KERNELS
 };
 
