@@ -222,6 +222,17 @@ class BenchmarkTests(unittest.TestCase):
         study.write_text(json.dumps(lock))
         self.assertEqual(suite.load(self.destination)[0]["cases"], expected["cases"])
 
+    def test_profile_skips_warmup_and_checks_repetitions(self):
+        with patch("test_openmx_benchmark.OUTPUT", OUTPUT+"Force = 0 1.0 0 1.0\n"), \
+                patch("openmx_performance.time") as clock:
+            clock.monotonic.side_effect = [0, 12, 0, 12, 0, 2, 0, 4, 0, 4, 0, 2]
+            self.suite_run()
+        result, code = self.command(suite.command, ["suite", "profile", self.destination])
+        self.assertEqual(code, 0)
+        report = result["cases"]["test-1x1"]
+        self.assertEqual(report["repeats"], 2)
+        self.assertEqual(report["stages"]["Force"]["wall_fraction"]["median"], 0.5)
+
     def test_fixed_suite_repeated_state(self):
         report = self.suite_run(energy="-4")
         self.assertEqual(report["invalid"], ["test-1x1"])

@@ -6,7 +6,7 @@ import subprocess
 import openmx_archive as archive
 import openmx_catalog as catalog
 from openmx_cli import require
-from openmx_profile import TOTALS, ranked
+from openmx_profile import TOTALS, compact_profile, ranked
 from openmx_report import comparison, model, observations, table_groups
 from openmx_schema import UNKNOWN
 
@@ -145,6 +145,50 @@ def summarize(output, plan, directory):
             fh.write(text)
         Path(fh.name).replace(path)
     return summary
+
+
+def stage_profile(runs, *, kernels=False):
+    """Pair each maximum-rank interval with the wall time of that same run."""
+    require(runs and runs[0].get("scf_samples") and
+            all(row["scf_samples"] == runs[0]["scf_samples"] for row in runs),
+            "missing or different SCF work across repetitions")
+    if kernels:
+        require(all("profile" in row for row in runs), "kernel counters unavailable")
+        tables = [compact_profile(row["profile"])["kernels"] for row in runs]
+    else:
+        tables = [row["stages"] for row in runs]
+    names = sorted(set().union(*tables).difference(TOTALS))
+    stages, omitted = {}, []
+    for name in names:
+        samples = [table.get(name, {}).get("max_seconds") for table in tables]
+        if any(value is None or value == 0 for value in samples):
+            omitted.append(name)
+        else:
+            stages[name] = samples
+    result = catalog.benchmark_toolkit().api.profile(
+        wall_seconds=[row["wall_seconds"] for row in runs], stages=stages)
+    return dict(result, omitted=omitted, scf_samples=runs[0]["scf_samples"])
+
+
+def profile_study(directory, side, kernels=False, reuse_upstream=None):
+    """Replay complete numerical evidence before attributing time to a stage."""
+    from openmx_suite import load, measured_folders
+
+    require(side in archive.SIDES, "unknown measurement side")
+    output, records, plan = load(directory, reuse_upstream)
+    cases = {}
+    status = output["status"]
+    for key, result in output["cases"].items():
+        if not result.get("performance"):
+            cases[key] = dict(reason=result.get("reason", result["status"]))
+            continue
+        paths = measured_folders(directory/key, plan["protocol"], side)
+        try:
+            cases[key] = stage_profile([records[path] for path in paths], kernels=kernels)
+        except ValueError as exc:
+            status = "incomplete"
+            cases[key] = dict(reason=str(exc))
+    return dict(status=status, side=side, kernels=kernels, diagnostic_only=True, cases=cases)
 
 
 def analyze(directories, reuse_upstream=None):

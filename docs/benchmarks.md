@@ -403,6 +403,29 @@ sample. Ranked stage times are maxima over ranks and can overlap. The
 band exchange timer includes waiting and covers only that exchange when
 a local profile provides it. An unknown timer carries no cost estimate.
 
+## Profile a saved study
+
+Use the original study directory to attribute elapsed time without
+rerunning the solver. Each command replays the scientific checks.
+
+```sh
+python3 tools/openmx_suite.py profile paired
+python3 tools/openmx_suite.py profile paired --side baseline
+python3 tools/openmx_suite.py profile instrumented --kernels
+```
+
+The default side is the candidate. For a saved control, also supply
+`--reuse-upstream "$SAVED"`. Use `--kernels` only for a study collected
+with `--profile`. The toolkit ranks timers by the median of per-run
+fractions, pairing the slowest rank's duration for each timer with the
+wall time of the same repetition. The intervals can overlap.
+
+Warm-ups are excluded. Ranking requires at least two measured runs and
+matching SCF iteration counts at every step on the selected side. A
+missing or zero interval omits that timer from the ranking. A failed
+comparison or unavailable ranking carries a reason. The compact public
+records lack the individual stage samples needed for this calculation.
+
 ## Record the builds
 
 Use clean source trees at the two public revisions and the same

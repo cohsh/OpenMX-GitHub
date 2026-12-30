@@ -75,6 +75,12 @@ to find previous studies with the same conditions.
 
 ## Diagnose a slow run
 
+Start with [the saved study](../../docs/benchmarks.md#profile-a-saved-study)
+and `python3 tools/openmx_suite.py profile STUDY`. Inspect the dominant
+timer, the spread in its wall fraction and the omitted timers before
+choosing a kernel. Reuse the same command with `--kernels` for detailed
+counters. Avoid adding overlapping fractions.
+
 Use [detailed profiling](../../docs/profiling.md#capture-a-detailed-profile)
 in this fork. For official archives use the available time table and
 external wall clock and peak RSS measurements. Read the

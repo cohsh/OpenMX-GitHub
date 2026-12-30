@@ -430,7 +430,7 @@ def command():
                          help="baseline source revision (default: upstream)")
         sub.add_argument("--reference-id", help="pin a different stable or pre-change revision")
         sub.add_argument("--profile", action="store_true")
-    for action in ("report", "compare"):
+    for action in ("report", "compare", "profile"):
         sub = commands.add_parser(action)
         sub.add_argument("directory", type=Path)
         if action == "compare":
@@ -438,6 +438,9 @@ def command():
         else:
             sub.add_argument("--reuse-upstream", type=Path, metavar="DIR",
                              help="supply the original direct study for a saved-baseline comparison")
+        if action == "profile":
+            sub.add_argument("--side", choices=benchmark.SIDES, default="candidate")
+            sub.add_argument("--kernels", action="store_true", help="rank detailed kernel counters")
     args = parser.parse_args()
     try:
         if args.action == "source-id":
@@ -459,6 +462,9 @@ def command():
         elif args.action == "analyze":
             from openmx_study import analyze
             report = analyze(args.studies, args.reuse_upstream)
+        elif args.action == "profile":
+            from openmx_study import profile_study
+            report = profile_study(args.directory, args.side, args.kernels, args.reuse_upstream)
         elif args.action == "compare":
             report = compare(args.directory, args.other)
         else:

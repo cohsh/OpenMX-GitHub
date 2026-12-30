@@ -8,6 +8,19 @@ import openmx_study as study
 
 
 class StudyTests(unittest.TestCase):
+    def test_stage_fractions_preserve_pairs(self):
+        runs = [dict(wall_seconds=t, scf_samples=[7],
+                     stages={"DFT": dict(max_seconds=t), "Force": dict(max_seconds=x),
+                             "Poisson": dict(max_seconds=y), "Stress": dict(max_seconds=0)})
+                for t, x, y in ((10, 6, 2), (10, 7, 1), (100, 3, 80))]
+        profile = study.stage_profile(runs)
+        self.assertEqual(profile["bottleneck"], "Force")
+        self.assertEqual(profile["stages"]["Poisson"]["wall_fraction"]["median"], 0.2)
+        self.assertEqual(profile["omitted"], ["Stress"])
+        runs[1]["scf_samples"] = [8]
+        with self.assertRaisesRegex(ValueError, "SCF work"):
+            study.stage_profile(runs)
+
     def test_focus(self):
         standard = [dict(version="v1", set="standard", case=None)]
         self.assertEqual(study.focus([]), standard)
