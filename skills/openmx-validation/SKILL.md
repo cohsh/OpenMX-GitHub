@@ -22,6 +22,7 @@ values only for the specified cases.
 
 ## Review a fixed benchmark
 
+[Prepare the pinned toolkit](../../docs/benchmarks.md#prepare-the-python-tools).
 Replay with `python3 tools/openmx_suite.py report study`. Inspect both
 `invalid` and `regressions` even if the overall status is `incomplete`.
 

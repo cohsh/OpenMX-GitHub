@@ -1,5 +1,6 @@
 """Replay synthetic paired measurements through the public benchmark CLI."""
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,10 +11,29 @@ from unittest.mock import MagicMock, patch
 
 import openmx_catalog as catalog
 import openmx_suite as suite
-from openmx_benchmark import main
+from openmx_benchmark import cost_checks, main, resume_runs, schedule
 from openmx_cli import file_digest
 from test_openmx_input import SAMPLE
 from test_openmx_results import OUTPUT, STDOUT
+
+
+class ToolkitTests(unittest.TestCase):
+    def test_even_warmups_keep_directory_indices(self):
+        order = ("baseline", "candidate")
+        rounds = list(schedule(dict(warmup_pairs=2, pairs=1)))
+        self.assertEqual(rounds, [("warmup", 1, order), ("warmup", 2, order[::-1]), ("measured", 3, order)])
+
+    def test_budget_uses_medians_at_equality(self):
+        # Two individual pairs exceed the limit. The ratio of medians equals it.
+        samples = dict(baseline=[1, 10, 10], candidate=[11, 50, 1])
+        values = dict(wall_seconds=dict(samples=samples))
+        ceilings = dict(wall_seconds=1.1)
+        self.assertEqual(cost_checks(values, ceilings), dict(
+            wall_seconds=dict(candidate_over_baseline=1.1, maximum=1.1, passed=True)))
+        self.assertEqual(cost_checks(values, {}), {})
+        samples["candidate"].pop()
+        with self.assertRaises(ValueError):
+            cost_checks(values, ceilings)
 
 
 @unittest.skipUnless(hasattr(os, "wait4") and sys.platform in ("linux", "darwin"),
@@ -85,6 +105,10 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(result["performance"]["max_abs_delta"]["energy_hartree"], 0)
         self.assertEqual(len(result["sha256"]["database"]), 2)
         self.assertNotIn(self.root.name, (self.destination / "manifest.json").read_text())
+        plan = catalog.read_json(self.destination / "manifest.json")
+        self.assertEqual(plan["toolkit"], catalog.benchmark_toolkit().pin)
+        with self.assertRaisesRegex(ValueError, "different measurement settings"):
+            resume_runs(self.destination, dict(plan, runs={}, toolkit={}), None)
         self.source.unlink()
         self.assertEqual(self.replay(), (result, code))
         (self.destination / "002-baseline" / "metrics.json").write_text("{}")
@@ -177,6 +201,26 @@ class BenchmarkTests(unittest.TestCase):
         (self.destination / "inputs/test.dat").write_text(SAMPLE+"scf.maxIter 2\n")
         with self.assertRaises(ValueError):
             suite.load(self.destination)
+
+    def test_suite_toolkit_identity(self):
+        expected = self.suite_run()
+        study = self.destination / "manifest.json"
+        case = self.destination / "test-1x1/manifest.json"
+        lock, pair = map(catalog.read_json, (study, case))
+        pin = catalog.benchmark_toolkit().pin
+        self.assertEqual(lock["toolkit"], pin)
+        study.write_text(json.dumps(dict(lock, toolkit=dict(pin, revision="0"*40))))
+        with self.assertRaisesRegex(ValueError, "different benchmark toolkit"):
+            suite.load(self.destination)
+        del lock["toolkit"]
+        study.write_text(json.dumps(lock))
+        with self.assertRaisesRegex(ValueError, "inconsistent toolkit"):
+            suite.load(self.destination)
+        del pair["toolkit"]
+        case.write_text(json.dumps(pair))
+        lock["manifests"]["test-1x1"] = file_digest(case)
+        study.write_text(json.dumps(lock))
+        self.assertEqual(suite.load(self.destination)[0]["cases"], expected["cases"])
 
     def test_fixed_suite_repeated_state(self):
         report = self.suite_run(energy="-4")

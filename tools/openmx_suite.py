@@ -189,7 +189,7 @@ def run_study(args, *, select_upstream=None):
                                        single_cuda=gpu)
         contexts[layout_id(layout)] = context
     identities = {key: catalog.checksum(value) for key, value in contexts.items()}
-    lock = dict(schema=1, version=args.version, set=args.set, selected=chosen,
+    lock = dict(schema=1, toolkit=catalog.benchmark_toolkit().pin, version=args.version, set=args.set, selected=chosen,
                 method=METHOD, date=datetime.now(timezone.utc).date().isoformat(),
                 definition=plan["definition_sha256"], reference=args.reference, profile=args.profile,
                 environments=identities, manifests={},
@@ -214,7 +214,7 @@ def run_study(args, *, select_upstream=None):
             lock.update(date=previous["date"], manifests=previous["manifests"])
             if previous != lock:
                 changed = condition_changes(directory, previous, lock, contexts.__getitem__)
-                changed.extend(key for key in ("builds", "method", "reference", "reuse", "family")
+                changed.extend(key for key in ("builds", "method", "reference", "reuse", "family", "toolkit")
                                if previous.get(key) != lock.get(key))
                 raise ValueError("different study conditions in "+", ".join(changed or ["manifest"]))
         else:
@@ -288,6 +288,7 @@ def cross_check(left, right, records, limits, ceilings, scaling=False):
 
 def load(directory, reuse_upstream=None):
     lock = catalog.read_json(directory/"manifest.json")
+    benchmark.check_toolkit(lock)
     require(lock["schema"] == 1 and type(lock["profile"]) is bool, "unsupported suite record")
     require(("reuse" in lock) == (reuse_upstream is not None),
             "supply --reuse-upstream only for a saved-baseline comparison")
@@ -321,6 +322,8 @@ def load(directory, reuse_upstream=None):
             continue
         require(file_digest(folder/"manifest.json") == lock["manifests"][key], "changed case manifest")
         config = settings(plan, case, layout, builds, identity, lock["profile"])
+        if "toolkit" in lock:
+            config["toolkit"] = lock["toolkit"]
         rows = {}
         summary = benchmark.report(folder, expected=config, records=rows, environment_dir=store, saved=saved)
         if summary.get("performance"):

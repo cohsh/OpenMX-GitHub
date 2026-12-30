@@ -117,6 +117,7 @@ def matching_study(store, lock, previous):
 def workflow(args):
     from openmx_study import summarize
 
+    catalog.benchmark_toolkit()
     require(not args.export or args.direct, "export requires --direct")
     require(args.resume or not args.directory.exists(), "use a new study directory or --resume")
     # Reject missing or changed data before compiling either solver. The

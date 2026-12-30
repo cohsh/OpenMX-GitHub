@@ -1,7 +1,7 @@
 # Profiling and comparing OpenMX CPU runs
 
-The command-line tools in this unofficial fork use the Python standard
-library. Use the tools from the same checkout. Run commands below at the
+[Prepare the Python tools](benchmarks.md#prepare-the-python-tools) before
+running paired benchmarks. Use tools from the same checkout. Run commands at the
 repository root, using fresh directories and an execution environment
 that permits the indicated process layout.
 

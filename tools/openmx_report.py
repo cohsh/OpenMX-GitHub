@@ -63,7 +63,7 @@ def observations(record):
             continue
         wall = measure_series(case, "wall_seconds")
         rss = measure_series(case, "peak_rss_kib")
-        reversals = wall["paired_ratios"]["min"] < 1 < wall["paired_ratios"]["max"]
+        reversals = wall["order_reversal"]
         speed = wall["baseline_over_candidate"]
         status = "mixed order" if reversals else "faster" if speed > 1 else "slower" if speed < 1 else "equal"
         if case["regressions"]:
@@ -71,7 +71,7 @@ def observations(record):
         yield dict(name=name, layout=layout(case), status=status, case=case, ratio=speed,
                    baseline=wall["baseline"]["median"], candidate=wall["candidate"]["median"],
                    rss_base=rss["baseline"]["median"], rss_new=rss["candidate"]["median"],
-                   rss_percent=100*(rss["candidate"]["median"]/rss["baseline"]["median"]-1))
+                   rss_percent=100*(rss["candidate_over_baseline"]-1))
 
 
 def study_key(rec):

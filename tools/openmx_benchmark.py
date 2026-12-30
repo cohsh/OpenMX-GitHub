@@ -8,7 +8,7 @@ import tempfile
 
 import openmx_performance as performance
 import openmx_results as results
-from openmx_catalog import load_environment, normalized_input, read_json
+from openmx_catalog import benchmark_toolkit, checksum, load_environment, normalized_input, read_json
 from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_input import OpenMXInput, database_names, database_root
 
@@ -17,12 +17,20 @@ SIDES = ("baseline", "candidate")
 MISSING_MEASUREMENT = "missing measurement"
 
 
+def check_toolkit(manifest):
+    """Allow older records without a declaration, but never substitute a different pin."""
+    if "toolkit" in manifest:
+        require(checksum(manifest["toolkit"]) == checksum(benchmark_toolkit().pin),
+                "different benchmark toolkit, replay with the original release")
+
+
 def schedule(plan):
     """Derive directories from the pair index, never from paths in the manifest."""
     warmups = plan["warmup_pairs"]
-    for index in range(warmups + plan["pairs"]):
-        phase = "warmup" if index < warmups else "measured"
-        yield phase, index + 1, SIDES[::-1] if index % 2 else SIDES
+    # The first launch is always the baseline, including when warming up.
+    first_measured = SIDES[warmups % 2]
+    for index, order in benchmark_toolkit().api.schedule(plan["pairs"], warmups, first_measured):
+        yield "warmup" if index < 0 else "measured", index + warmups + 1, order
 
 
 def save(directory, plan):
@@ -71,6 +79,7 @@ def resume_runs(directory, plan, saved):
 
 def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None, saved=None, resume=False):
     """Run and replay use the same order, acceptance checks and summary."""
+    check_toolkit(plan)
     require(plan["version"] == 1 and type(plan["profile"]) is bool, "invalid benchmark manifest")
     require(plan.get("upstream_manifest_sha256") == (saved.origin["manifest_sha256"] if saved else None),
             "wrong or missing upstream study")
@@ -205,9 +214,10 @@ def evaluate(directory, plan, launch=None, *, records=None, environment_dir=None
 def cost_checks(measurements, ceilings):
     checks = {}
     for key, ceiling in ceilings.items():
-        measured = measurements[key]
-        ratio = finite(measured["candidate"]["median"]/measured["baseline"]["median"])
-        checks[key] = dict(candidate_over_baseline=ratio, maximum=ceiling, passed=ratio <= ceiling)
+        cost = benchmark_toolkit().api.compare_metric(
+            **measurements[key]["samples"], policy="median", limit=ceiling)
+        checks[key] = dict(candidate_over_baseline=cost["candidate_over_baseline"],
+                           maximum=cost["limit"], passed=cost["status"] == "within_budget")
     return checks
 
 
@@ -241,7 +251,7 @@ def run_pair(directory, source, binaries, data, threads, pairs, warmup_pairs, pr
             hashes["baseline"] = saved.build["sha256"]
         return dict(template=file_digest(source), database=[file_digest(p) for p in files], **hashes)
 
-    plan = dict(version=1, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
+    plan = dict(version=1, toolkit=benchmark_toolkit().pin, pairs=pairs, warmup_pairs=warmup_pairs, threads=threads, ranks=ranks,
                 top=top, profile=profile, tolerances=tolerances, state=state,
                 sha256=fingerprints(), runs={}, max_ratios=ceilings, environment_id=environment_id)
     if ranks > 1:
@@ -270,6 +280,7 @@ def report(directory, *, expected=None, records=None, environment_dir=None, save
     plan = read_json(directory / "manifest.json")
     try:
         if expected:
+            require(("toolkit" in plan) == ("toolkit" in expected), "inconsistent toolkit records")
             require(all(plan[k] == value for k, value in expected.items()), "case manifest mismatch")
         return evaluate(directory, plan, records=records, environment_dir=environment_dir, saved=saved)
     except (KeyError, TypeError, AttributeError) as exc:

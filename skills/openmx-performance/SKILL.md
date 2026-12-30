@@ -5,6 +5,15 @@ description: Run and resume OpenMX CPU or GPU benchmarks, compare time and memor
 
 # Measure OpenMX performance
 
+[Prepare the pinned toolkit](../../docs/benchmarks.md#prepare-the-python-tools)
+before running or replaying a benchmark. Keep active studies on their
+original version.
+
+Use the [shared feedback and update procedure](https://github.com/cohsh/speedup-toolkit/blob/main/docs/dependency.md#return-a-shared-improvement)
+at startup and between studies. Report reusable fixes with a public synthetic
+test. Verify the latest stable release before starting new work. Keep ongoing
+measurements on the exact version recorded when they started.
+
 ## Choose the comparison
 
 - **Code change.** Use the [CPU workflow](../../docs/benchmarks.md#run-the-cpu-workflow).

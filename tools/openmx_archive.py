@@ -20,9 +20,7 @@ def measure_series(row, name, *, second=None):
         left, right = row["baseline"], row["candidate"]
     else:
         left, right = row["candidate"], second["candidate"]
-    require(len(left[name]) == len(right[name]) and left[name], "missing or unmatched observations")
-    pairs = list(zip(left[name], right[name]))
-    return performance.metric(pairs, lambda value: value)
+    return catalog.benchmark_toolkit().api.describe_pairs(left[name], right[name])
 
 
 def scaling_pairs(record):
@@ -42,7 +40,7 @@ def scaling_series(record):
     for (first, row), test in zip(scaling_pairs(record), record.get("scaling_checks", [])):
         cost = None
         if test["valid"]:
-            cost = {key: measure_series(first, key, second=row)
+            cost = {key: performance.metric_fields(measure_series(first, key, second=row))
                     for key in ("elapsed_seconds", "wall_seconds")}
             sizes = [r["layout"]["ranks"]*r["layout"]["threads"] for r in (first, row)]
             cost.update(performance.scaling_costs(cost, *sizes))
@@ -116,7 +114,8 @@ def verified(record):
         for side in SIDES:
             require(all(case["state"]["spin_min"] <= value <= case["state"]["spin_max"]
                         for value in row[side]["spin_moment_muB"]), "unexpected spin branch")
-        metrics = {k: measure_series(row, k) for k in spec["ceilings"]}
+        metrics = {key: dict(samples={side: row[side][key] for side in SIDES})
+                   for key in spec["ceilings"]}
         checks = cost_checks(metrics, spec["ceilings"])
         require(sorted(k for k, v in checks.items() if not v["passed"]) == row["regressions"],
                 "inconsistent regression flags")

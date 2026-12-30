@@ -1,10 +1,12 @@
 """Resolve versioned OpenMX CPU workloads and portable build records."""
 
 from decimal import Decimal
+from functools import lru_cache
 from itertools import product
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import re
 
 from openmx_cli import digest, file_digest, require
@@ -30,6 +32,18 @@ def read_json(path):
     value = strict_json(path.read_text(encoding="utf-8"))
     require(isinstance(value, dict), "expected a JSON object")
     return value
+
+
+@lru_cache(maxsize=1)
+def benchmark_toolkit():
+    """Check the installed release once, before benchmark work or replay."""
+    try:
+        import speedup_toolkit
+        pin = read_json(Path(__file__).with_name("speedup-toolkit.json"))
+        speedup_toolkit.require_pin(pin)
+    except (ImportError, OSError, ValueError, AttributeError) as exc:
+        raise ValueError("prepare the pinned speedup-toolkit release as described in docs/benchmarks.md") from exc
+    return SimpleNamespace(api=speedup_toolkit, pin=pin)
 
 
 def save_json(path, value):

@@ -6,12 +6,11 @@ import os
 import re
 import shlex
 from pathlib import Path
-from statistics import median
 import subprocess
 import sys
 import time
 
-from openmx_catalog import build, build_path, load_environment, save_environment, save_json
+from openmx_catalog import benchmark_toolkit, build, build_path, load_environment, save_environment, save_json
 from openmx_cli import actions, file_digest, finite, json_main, require
 from openmx_environment import (Observation, linkage, linked_paths, local_layout, metadata,
                                 observed, toolchain)
@@ -218,21 +217,20 @@ def measure(directory, exe, source, threads=1, data=None, profile=False, *,
     return metrics
 
 
-def distribution(values):
-    """Keep missing observations visible instead of dropping pairs."""
-    if any(v is None for v in values):
-        return None
-    return dict(min=min(values), median=median(values), max=max(values))
+def bounds(summary):
+    """Keep the historical range fields in OpenMX reports."""
+    return None if summary is None else {key: summary[key] for key in ("min", "median", "max")}
+
+
+def metric_fields(summary):
+    return dict(baseline=bounds(summary["baseline"]), candidate=bounds(summary["candidate"]),
+                baseline_over_candidate=summary["baseline_over_candidate"],
+                paired_ratios=bounds(summary["paired_baseline_over_candidate"]))
 
 
 def metric(pairs, extract):
-    a, b = zip(*[(extract(left), extract(right)) for left, right in pairs])
-    result = dict(baseline=distribution(a), candidate=distribution(b),
-                  baseline_over_candidate=None, paired_ratios=None)
-    if all(v is not None and finite(v) > 0 for v in a+b):
-        result["baseline_over_candidate"] = finite(median(a)/median(b))
-        result["paired_ratios"] = distribution([finite(x/y) for x, y in zip(a, b)])
-    return result
+    left, right = zip(*((extract(a), extract(b)) for a, b in pairs))
+    return metric_fields(benchmark_toolkit().api.describe_pairs(left, right))
 
 
 def stage_summary(pairs, top):
@@ -251,7 +249,7 @@ def stage_summary(pairs, top):
             stage = timing(run)
             low, high = stage.get("min_seconds"), stage.get("max_seconds")
             spreads.append(None if low is None or high is None else finite(high-low))
-        result["candidate_rank_range_seconds"] = distribution(spreads)
+        result["candidate_rank_range_seconds"] = bounds(benchmark_toolkit().api.summarize(spreads, allow_missing=True))
         stages[name] = result
     if top is None:
         return stages
@@ -404,14 +402,17 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
         values = [row[field] for row in errors]
         maxima[field] = None if None in values else finite(max(values))
     require(maxima["energy_hartree"] is not None, "missing energy comparison")
-    costs = {key: metric(pairs, lambda row: row[key])
-             for key in ("wall_seconds", "elapsed_seconds", "peak_rss_kib")}
+    costs, reversals = {}, []
+    for key in ("wall_seconds", "elapsed_seconds", "peak_rss_kib"):
+        data = {side: [pair[i][key] for pair in pairs] for i, side in enumerate(("baseline", "candidate"))}
+        summary = benchmark_toolkit().api.describe_pairs(**data)
+        costs[key] = dict(metric_fields(summary), samples=data,
+                          mad={side: summary[side]["mad"] if summary[side] else None for side in data})
+        if key != "peak_rss_kib" and summary["order_reversal"]:
+            reversals.append(key)
     require(any(costs[key]["baseline_over_candidate"] is not None
                 for key in ("wall_seconds", "elapsed_seconds")), "no common positive timing series")
     stages = stage_summary(pairs, top)
-    reversals = [key for key in ("wall_seconds", "elapsed_seconds")
-                 if costs[key]["paired_ratios"] and
-                 costs[key]["paired_ratios"]["min"] < 1 < costs[key]["paired_ratios"]["max"]]
     samples = [[row.get("scf_samples") for row in pair] for pair in pairs]
     def per_sample(row):
         time = row["stages"].get("DFT", {}).get("max_seconds")
@@ -419,12 +420,6 @@ def compare(paths, top=None, *, reader=None, scaling=False, position_tol=0.0):
         return finite(time/count) if count and time is not None else None
 
     costs["dft_seconds_per_scf_sample"] = metric(pairs, per_sample)
-    for name in ("wall_seconds", "peak_rss_kib", "elapsed_seconds"):
-        series = list(zip(*[[run[name] for run in pair] for pair in pairs]))
-        costs[name]["samples"] = {side: list(values) for side, values in zip(("baseline", "candidate"), series)}
-        costs[name]["mad"] = {
-            side: (median(abs(x-costs[name][side]["median"]) for x in values) if costs[name][side] else None)
-            for side, values in costs[name]["samples"].items()}
     if scaling:
         require(reference.get("input_sha256"), "scaling requires input.dat in every run")
         require(builds["baseline"] == builds["candidate"], "different builds in scaling comparison")

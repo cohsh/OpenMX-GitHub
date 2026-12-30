@@ -50,6 +50,7 @@ class PerformanceTests(unittest.TestCase):
         tables = result["max_rank_stage_seconds"]
         self.assertEqual(list(tables), ["A"])
         self.assertEqual(tables["A"]["candidate_rank_range_seconds"]["median"], 1.5)
+        self.assertEqual(tables["A"]["paired_ratios"]["median"], 1)
 
     def test_internal_clock_only(self):
         runs = [observation(12, None), observation(6, None)]

@@ -15,7 +15,8 @@ external websites.
 
 Start with the most specific guide. Each guide links to the relevant
 source, examples or manual sections. Commands assume the checkout root.
-The Python tools use the standard library and work without an AI client.
+[Prepare the benchmark dependency](../docs/benchmarks.md#prepare-the-python-tools)
+before paired studies, archive replay or the full Python test suite.
 
 | Task | Guides | Command-line entry point |
 | --- | --- | --- |
@@ -75,8 +76,9 @@ instead of embedding copies.
 
 ## Verify the tools
 
-Keep the Python modules together. To check the readers, input generation
-and failure handling without an OpenMX installation, run the following.
+Keep the Python modules together and [prepare the pinned toolkit](../docs/benchmarks.md#prepare-the-python-tools).
+Use the following command to check readers, input generation and failure
+handling without an OpenMX installation.
 
 ```sh
 python3 -m unittest discover -s tools -p 'test_openmx_*.py'

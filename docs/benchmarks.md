@@ -5,6 +5,35 @@ root. The default reference is unmodified OpenMX 4.0.1.
 Only use detailed counters when both builds provide them. The
 [results index](../BENCHMARKS.md) links to the individual measurements.
 
+## Prepare the Python tools
+
+Paired benchmarks, performance comparisons, archive replay and reports use
+[speedup-toolkit](https://github.com/cohsh/speedup-toolkit) for alternating
+rounds, paired statistics and median cost checks. Building OpenMX and
+collecting individual runs remain independent of the toolkit. Use Python
+3.9 or newer and keep [the declaration](../tools/speedup-toolkit.json)
+with the Python tools.
+
+Obtain the source archive for the exact public commit in `revision` once.
+Verify its provenance and set `TOOLKIT` to the absolute path of its unpacked
+root. Keep that directory immutable. In the benchmark environment run
+
+```sh
+export PYTHONPATH="${TOOLKIT:?}${PYTHONPATH:+:$PYTHONPATH}"
+```
+
+The first comparison or benchmark checks the local version, contract
+and source digest. Execution and replay need no network access. Keep active studies
+on their original installation. Test updates in a separate environment
+with the [tool tests](../skills/README.md#verify-the-tools) and
+`python3 tools/openmx_report.py --check` before adopting a new pin.
+
+New suite and pair manifests record the same toolkit declaration.
+Use the original release for replay and resume. Studies predating the
+declaration remain readable and eligible for the usual evidence checks.
+Resume them with their original tools. Published observations retain
+their original identifiers.
+
 ## Choose a workload
 
 The [v1 catalog](../benchmarks/v1.json) pins the templates, changes to
