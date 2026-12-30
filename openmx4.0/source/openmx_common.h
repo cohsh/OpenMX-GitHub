@@ -4021,6 +4021,7 @@ void Write_Wannier_Cell(FILE *out, double length_unit, int detailed);
 void Merge_LogFile(char *file);
 void Make_InputFile_with_FinalCoord(char *file, int MD_iter);
 void Eigen_lapack(double **a, double *ko, int n, int EVmax);
+void Eigen_lapack_d(double **a, double *ko, int n, int EVmax);
 void Eigen_lapack2(double *a, int csize, double *ko, int n, int EVmax);
 void Eigen_lapack3(double *a, double *ko, int n, int EVmax);
 int Eigen_lapack3_checked(double *a, double *ko, int n, int EVmax);

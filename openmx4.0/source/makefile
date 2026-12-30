@@ -118,7 +118,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           Make_InputFile_with_FinalCoord.o Output_Energy_Decomposition.o \
           Divide_Conquer.o Divide_Conquer_LNO.o Krylov.o \
           Divide_Conquer_Dosout.o EGAC_DFT.o LNO.o Calc_LNAO.o Calc_LNBO.o \
-          Eigen_lapack.o Eigen_lapack2.o Eigen_lapack3.o EigenBand_lapack.o \
+          Eigen_lapack.o Eigen_lapack2.o EigenBand_lapack.o \
           Eigen_PReHH.o BroadCast_ReMatrix.o \
           Eigen_PHH.o BroadCast_ComplexMatrix.o \
           lapack_dstedc1.o lapack_dstedc2.o lapack_dstedc3.o\
@@ -232,7 +232,7 @@ grid_cuda.o: grid_cuda.cu grid_device.h
 grid_device.o $(GRID_CALLERS): grid_device.h
 grid_device.o: openmx_common.h
 grid_device.o Divide_Conquer_LNO.o test-lno: cuda_device.h
-Krylov.o: order_n_cluster.h band_solver.h lapack_prototypes.h
+Krylov.o: order_n_cluster.h band_solver.h lapack_prototypes.h force_density.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
 
@@ -294,7 +294,7 @@ truncation.o DFT.o: openmx_common.h tran_prototypes.h
 # FUKUDA LPQ
 out_openmx_lpq.o Allocate_DM_for_LPQ.o Cluster_DFT_Col_DMmu.o Cluster_DFT_NonCol_DMmu.o \
     Band_DFT_Col_DMmu.o Band_DFT_NonCol_DMmu.o: flpq_dm.h openmx_common.h
-Eigen_lapack.o Eigen_lapack2.o Eigen_lapack3.o EigenBand_lapack.o lapack_dstedc1.o \
+Eigen_lapack.o Eigen_lapack2.o EigenBand_lapack.o lapack_dstedc1.o \
     lapack_dstedc2.o lapack_dstedc3.o lapack_dstegr1.o lapack_dstegr2.o lapack_dstegr3.o \
     lapack_dstevx1.o lapack_dstevx2.o lapack_dstevx3.o lapack_dstevx4.o lapack_dstevx5.o \
     lapack_dsteqr1.o MD_pac.o: lapack_prototypes.h openmx_common.h
@@ -347,7 +347,7 @@ TRAN_CDen_Main.o TRAN_Poisson.o: tran_poisson_line.h
 TRAN_DFT.o TRAN_DFT_NC.o: openmx_common.h
 
 test-lno: ../tests/lno.c lno_solver.h lno_cuda.h openmx_common.h lapack_prototypes.h
-test-pulay: ../tests/pulay.c pulay.o Eigen_lapack3.o
+test-pulay: ../tests/pulay.c pulay.o Eigen_lapack.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
 RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o RF_BesselF.o

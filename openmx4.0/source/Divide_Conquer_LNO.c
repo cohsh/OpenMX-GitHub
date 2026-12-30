@@ -26,7 +26,6 @@
 #define  measure_time   0
 
 
-void Eigen_lapack_d(double **a, double *ko, int n, int EVmax);
 
 /* The projected overlap depends on the LNO basis at each iteration. */
 static const int LNO_recalc_flag = 1;
