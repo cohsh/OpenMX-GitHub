@@ -8,6 +8,16 @@
 enum BandMatrix { BAND_OVERLAP, BAND_HAMILTONIAN };
 enum BandSpin { BAND_COLLINEAR, BAND_NONCOLLINEAR };
 
+/* Band matrices use interleaved entries. Cluster matrices store the
+   components separately, with no imaginary part for the overlap. */
+typedef struct {
+  const dcomplex *entries;
+  const double *re, *im;
+} SpinorBlock;
+
+void band_spinor_matrix(enum BandMatrix kind, const SpinorBlock *blocks,
+                        dcomplex *result, MPI_Comm comm);
+
 typedef struct {
   MPI_Comm rows, cols;
   int row_comm, col_comm, world;

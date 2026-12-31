@@ -158,6 +158,101 @@ static int distribution_check(int rank, int ranks)
   return failed || at!=n*states;
 }
 
+/* Independent reference in global coordinates. The input and output
+   use separate process grids, with unequal blocks and an odd order. */
+static dcomplex entry(int part, int i, int j)
+{
+  return (dcomplex){100*(part+1)+10*i+j, 20*part+3*i-2*j+1};
+}
+
+static int owned(int index, int block, int processes, int coordinate)
+{
+  return (index/block) % processes==coordinate;
+}
+
+/* The shape lists the input rows and columns, then those of the output.
+   Process coordinates follow the row-major order of the solver grid. */
+static int spinor_check(int rank, const int shape[4])
+{
+  enum { n=5 };
+  int species[] = {0,0,1}, widths[] = {2,n-2};
+  atomnum = 2;
+  WhatSpecies = species;
+  Spe_Total_CNO = widths;
+  np_rows = shape[0];
+  np_cols = shape[1];
+  np_rows2 = shape[2];
+  np_cols2 = shape[3];
+  my_prow = rank/np_cols;
+  my_pcol = rank % np_cols;
+  my_prow2 = rank/np_cols2;
+  my_pcol2 = rank % np_cols2;
+  nblk = 2;
+  nblk2 = 3;
+  na_rows = na_cols = na_rows2 = na_cols2 = 0;
+  for (int i=0; i<n; ++i){
+    na_rows += owned(i,nblk,np_rows,my_prow);
+    na_cols += owned(i,nblk,np_cols,my_pcol);
+  }
+  for (int i=0; i<2*n; ++i){
+    na_rows2 += owned(i,nblk2,np_rows2,my_prow2);
+    na_cols2 += owned(i,nblk2,np_cols2,my_pcol2);
+  }
+
+  dcomplex src[3][n*n], out[4*n*n+1];
+  double re[3][n*n], im[3][n*n];
+  for (int p=0; p<3; ++p){
+    int k = 0;
+    for (int j=0; j<n; ++j){
+      if (!owned(j,nblk,np_cols,my_pcol)) continue;
+      for (int i=0; i<n; ++i){
+        if (!owned(i,nblk,np_rows,my_prow)) continue;
+        src[p][k] = entry(p,i,j);
+        re[p][k] = src[p][k].r;
+        im[p][k] = src[p][k].i;
+        ++k;
+      }
+    }
+  }
+
+  int failed = 0;
+  for (int test=0; test<4; ++test){
+    for (int k=0; k<=4*n*n; ++k) out[k] = (dcomplex){-999,-999};
+    switch (test){
+      case 0: Hamiltonian_Band_NC_Hs2(src[0],src[1],src[2],out,mpi_comm_level1); break;
+      case 1: Hamiltonian_Cluster_NC_Hs2(re[0],re[1],re[2],im[0],im[1],im[2],out); break;
+      case 2: Overlap_Band_NC_Ss2(src[0],out,mpi_comm_level1); break;
+      case 3: Overlap_Cluster_NC_Ss2(re[0],out); break;
+    }
+    int k = 0;
+    for (int j=0; j<2*n; ++j){
+      if (!owned(j,nblk2,np_cols2,my_pcol2)) continue;
+      for (int i=0; i<2*n; ++i){
+        if (!owned(i,nblk2,np_rows2,my_prow2)) continue;
+        dcomplex z = {0,0};
+        if (test>=2){
+          if (i/n==j/n) z = entry(0,i % n,j % n);
+          if (test==3) z.i = 0;
+        }
+        else if (i/n==j/n) z = entry(i/n,i % n,j % n);
+        else if (i<n) z = entry(2,i,j-n);
+        else {
+          z = entry(2,j,i-n);
+          z.i = -z.i;
+        }
+        failed |= out[k].r!=z.r || out[k].i!=z.i;
+        ++k;
+      }
+    }
+    failed |= k!=na_rows2*na_cols2 || out[k].r!=-999 || out[k].i!=-999;
+  }
+  atomnum = 0;
+  na_rows = na_cols = na_rows2 = na_cols2 = 0;
+  WhatSpecies = Spe_Total_CNO = NULL;
+  Overlap_Band_NC_Ss2(NULL, NULL, mpi_comm_level1);
+  return failed;
+}
+
 /* Local state 2 is deliberately empty. State 3 at the chemical
    potential has occupation 1/2 and must survive on the same rank. */
 static int occupation_check(void)
@@ -202,6 +297,11 @@ int main(int argc, char **argv)
   failed |= distribution_check(rank, ranks);
   failed |= projection_check();
   failed |= occupation_check();
+  /* Rows to columns and back for any rank count. Four ranks also use
+     square grids, an empty input column and a change of grid shape. */
+  const int shapes[][4] = {{ranks,1,1,ranks}, {1,ranks,ranks,1},
+                           {2,2,2,2}, {2,2,4,1}, {1,4,2,2}};
+  for (int s=0; s<(ranks==4 ? 5 : 2); s++) failed |= spinor_check(rank, shapes[s]);
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (rank==0) printf("Band checks on %d ranks %s\n", ranks, failed ? "failed" : "passed");
   MPI_Finalize();

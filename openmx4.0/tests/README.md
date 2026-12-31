@@ -318,7 +318,11 @@ Build `test-band` with the same settings as `test-api`. Run the executable
 with one rank and then four, for example
 `mpirun -np 4 ./openmx4.0/source/test-band`. The checks include a rank
 with no assigned states, an asymmetric memory requirement, a vector
-packing round trip, and the expected mesh weights. The density test
+packing round trip, and the expected mesh weights. The spinor assembly
+check compares the four noncollinear matrix builders with a reference
+in global coordinates. It uses row, column and square process grids
+with unequal block sizes, including a rank without input columns. The
+density test
 compares an explicit complex sum over seven periodic images against
 four ordered atom-pair contractions. It includes unequal orbital counts,
 interleaved images, a padded stride and an empty state range. Repeat

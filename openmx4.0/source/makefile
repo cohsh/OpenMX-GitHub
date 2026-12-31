@@ -236,6 +236,7 @@ Krylov.o Divide_Conquer.o: order_n_cluster.h band_solver.h lapack_prototypes.h f
 Divide_Conquer.o: dc_solver.h openmx_profile.h
 Divide_Conquer_LNO.o: band_solver.h lno_solver.h lno_cuda.h lapack_prototypes.h
 band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Cluster_DFT_Col.o DFT.o: band_solver.h openmx_common.h
+Hamiltonian_Band_NC_Hs2.o Hamiltonian_Cluster_NC_Hs2.o Overlap_Band_NC_Ss2.o Overlap_Cluster_NC_Ss2.o: band_solver.h
 
 openmx.o openmx_api.o openmx_run.o neb_run.o Runtest.o Maketest.o init.o Force_test.o Stress_test.o: openmx_run.h
 openmx.o openmx_api.o openmx_run.o: openmx_common.h

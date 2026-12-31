@@ -208,6 +208,86 @@ static int band_global_index(int local, int block, int coordinate, int ranks)
   return ((local/block)*ranks + coordinate)*block + local%block + 1;
 }
 
+static void distribution_error(MPI_Comm comm)
+{
+  fprintf(stderr, "Cannot redistribute matrix entries. Check dimensions and workspace.\n");
+  MPI_Abort(comm, EXIT_FAILURE);
+  exit(EXIT_FAILURE);
+}
+
+static int *entry_counts(int size, MPI_Comm comm)
+{
+  if (size<1) distribution_error(comm);
+  return Force_Zeros(size, 2*sizeof(int));
+}
+
+/* Each complex entry travels with a row and column index. The two
+   buffers hold the outgoing entries and a single peer's reply. */
+typedef struct {
+  int *indices, *incoming;
+  double *values, *received;
+} BandEntries;
+
+static BandEntries entry_buffers(size_t ns, size_t nr, MPI_Comm comm, int report)
+{
+  if (!ns && !nr) return (BandEntries){0};
+  /* Keep disjoint buffer addresses on ranks that only send or receive. */
+  if (!ns) ns = 1;
+  if (!nr) nr = 1;
+  if (ns>SIZE_MAX-nr || ns+nr>SIZE_MAX/2) distribution_error(comm);
+  size_t length = 2*(ns+nr);
+  int *indices = Force_Buffer(length, sizeof(*indices), 0);
+  double *values = Force_Buffer(length, sizeof(*values), 0);
+  if (report){
+    PrintMemory("Band vector indices", length*sizeof(*indices), NULL);
+    PrintMemory("Band vector entries", length*sizeof(*values), NULL);
+  }
+  return (BandEntries){indices, indices+2*ns, values, values+2*ns};
+}
+
+static inline void pack_entry(BandEntries *data, size_t pos, int row, int col, dcomplex z)
+{
+  size_t i = 2*pos;
+  data->indices[i] = row;
+  data->indices[i+1] = col;
+  data->values[i] = z.r;
+  data->values[i+1] = z.i;
+}
+
+/* Received coordinates may describe a one-based state interval or a
+   zero-based local matrix. Check them before forming a column offset. */
+static void unpack_entries(const BandEntries *data, int count, dcomplex *matrix,
+                           int row0, int col0, int rows, int cols, MPI_Comm comm)
+{
+  for (int i=0; i<2*count; i+=2){
+    int row = data->incoming[i], col = data->incoming[i+1];
+    if (row<row0 || col<col0 || row-row0>=rows || col-col0>=cols)
+      distribution_error(comm);
+    size_t at = (size_t)(col-col0)*rows + (row-row0);
+    matrix[at] = (dcomplex){data->received[i], data->received[i+1]};
+  }
+}
+
+static int ring_peer(int rank, int step, int size)
+{
+  return (int)(((int64_t)rank+step+size)%size);
+}
+
+static void exchange_entries(int to, int from, int ns, int nr, const BandEntries *data,
+                             size_t offset, MPI_Comm comm)
+{
+  if (!ns && !nr) return;
+  if (!ns){
+    to = MPI_PROC_NULL;
+    offset = 0;
+  }
+  if (!nr) from = MPI_PROC_NULL;
+  MPI_Sendrecv(data->indices+2*offset, 2*ns, MPI_INT, to, 999, data->incoming, 2*nr, MPI_INT,
+               from, 999, comm, MPI_STATUS_IGNORE);
+  MPI_Sendrecv(data->values+2*offset, 2*ns, MPI_DOUBLE, to, 999, data->received, 2*nr, MPI_DOUBLE,
+               from, 999, comm, MPI_STATUS_IGNORE);
+}
+
 void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int states,
                                  const int *lo, const int *hi, const dcomplex *src,
                                  dcomplex *dst, int firsttime)
@@ -227,12 +307,8 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
 
   /* A row belongs to at most one destination. The intervals are ordered
      and may be empty at the end when fewer states than ranks are needed. */
-  int *counts = calloc((size_t)size*2, sizeof(*counts));
-  if (!counts){
-    fprintf(stderr, "Cannot allocate band vector counts.\n");
-    MPI_Abort(comm, EXIT_FAILURE);
-    exit(EXIT_FAILURE);
-  }
+  if (grid->local_rows<0 || grid->local_cols<0) distribution_error(comm);
+  int *counts = entry_counts(size, comm);
   int *send = counts, *recv = counts+size;
   int owner = 0;
   for (int i=0; i<grid->local_rows; i++){
@@ -250,56 +326,36 @@ void band_collect_vectors(const BandGrid *grid, MPI_Comm comm, int order, int st
   MPI_Alltoall(send, 1, MPI_INT, recv, 1, MPI_INT, comm);
   OpenMX_StopTimer(PROFILE_EXCHANGE, exchange, 0);
 
-  int ns = 1, nr = 1;
+  int ns = 0, nr = 0;
   for (int p=0; p<size; p++){
     if (ns<send[p]) ns = send[p];
     if (nr<recv[p]) nr = recv[p];
   }
-  size_t length = 2*((size_t)ns+nr);
-  int *indices = malloc(length*sizeof(*indices));
-  double *values = malloc(length*sizeof(*values));
-  if (!indices || !values){
-    fprintf(stderr, "Cannot allocate band vector buffers.\n");
-    MPI_Abort(comm, EXIT_FAILURE);
-    exit(EXIT_FAILURE);
-  }
-  int *incoming = indices+2*ns;
-  double *received = values+2*ns;
-  if (firsttime && memoryusage_fileout){
-    PrintMemory("Band vector counts", 2*(size_t)size*sizeof(*counts), NULL);
-    PrintMemory("Band vector indices", length*sizeof(*indices), NULL);
-    PrintMemory("Band vector entries", length*sizeof(*values), NULL);
-  }
+  int report = firsttime && memoryusage_fileout;
+  if (report) PrintMemory("Band vector counts", 2*(size_t)size*sizeof(*counts), NULL);
+  BandEntries data = entry_buffers(ns, nr, comm, report);
 
   for (int step=0; step<size; step++){
-    int to = (rank+step)%size;
-    int from = (rank-step+size)%size;
+    int to = ring_peer(rank, step, size);
+    int from = ring_peer(rank, -step, size);
+    if (!send[to] && !recv[from]) continue;
     int k = 0;
     for (int i=0; i<grid->local_rows; i++){
       int ig = band_global_index(i, grid->block, row, rows);
       if (ig<lo[to] || ig>hi[to]) continue;
       for (int j=0; j<grid->local_cols; j++){
         const dcomplex value = src[(size_t)j*grid->local_rows+i];
-        indices[k] = ig;
-        values[k++] = value.r;
-        indices[k] = band_global_index(j, grid->block, col, cols);
-        values[k++] = value.i;
+        pack_entry(&data, k++, ig, band_global_index(j, grid->block, col, cols), value);
       }
     }
     exchange = OpenMX_StartTimer(0);
-    MPI_Sendrecv(indices, k, MPI_INT, to, 999, incoming, 2*recv[from], MPI_INT,
-                 from, 999, comm, MPI_STATUS_IGNORE);
-    MPI_Sendrecv(values, k, MPI_DOUBLE, to, 999, received, 2*recv[from], MPI_DOUBLE,
-                 from, 999, comm, MPI_STATUS_IGNORE);
+    exchange_entries(to, from, k, recv[from], &data, 0, comm);
     OpenMX_StopTimer(PROFILE_EXCHANGE, exchange, 0);
-    for (k=0; k<2*recv[from]; k+=2){
-      size_t index = (size_t)(incoming[k+1]-1)*(hi[rank]-lo[rank]+1) + (incoming[k]-lo[rank]);
-      dst[index] = (dcomplex){received[k], received[k+1]};
-    }
+    unpack_entries(&data, recv[from], dst, lo[rank], 1, hi[rank]-lo[rank]+1, order, comm);
   }
 
-  free(indices);
-  free(values);
+  free(data.indices);
+  free(data.values);
   free(counts);
   OpenMX_StopTimer(PROFILE_DISTRIBUTE, start, 0);
 }
@@ -373,15 +429,131 @@ void band_back_transform(int n, int states, dcomplex *vectors, dcomplex *x,
   OpenMX_StopTimer(PROFILE_BACK_TRANSFORM, start, 0);
 }
 
-/* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col.
-   A negative local index denotes a block owned by another process. */
-static inline int local_orbital(int index, int processes, int coordinate)
+typedef struct {
+  int owner, index;
+} BandIndex;
+
+/* Zero-based inverse of the block-cyclic mapping in band_global_index. */
+static inline BandIndex band_index(int index, int width, int processes)
 {
-  int block = index/nblk;
-  if (block%processes!=coordinate) return -1;
-  return (block/processes)*nblk + index%nblk;
+  int block = index/width;
+  return (BandIndex){block%processes, (block/processes)*width + index%width};
 }
 
+static inline dcomplex spinor_entry(const SpinorBlock *source, size_t p, int conjugate)
+{
+  dcomplex z = source->entries ? source->entries[p]
+                              : (dcomplex){source->re[p], source->im ? source->im[p] : 0.0};
+  if (conjugate) z.i = -z.i;
+  return z;
+}
+
+/* Map H11, H22, H12 and H12^H, or two copies of the overlap transform.
+   Write locally owned entries while counting remote destinations. Only
+   the packing pass uses the cursors and the communication buffers. */
+static void map_spinor(enum BandMatrix kind, const SpinorBlock *blocks, int n,
+                       dcomplex *result, int rank, int *counts, size_t *cursor,
+                       BandEntries *data, MPI_Comm comm)
+{
+  int parts = kind==BAND_OVERLAP ? 2 : 4;
+  for (int part=0; part<parts; part++){
+    const int conjugate = part==3;
+    const SpinorBlock *src = blocks + (kind==BAND_OVERLAP ? 0 : conjugate ? 2 : part);
+    for (int j=0; j<na_cols; j++){
+      int col = counts ? band_global_index(j, nblk, my_pcol, np_cols)-1 : j;
+      for (int i=0; i<na_rows; i++){
+        int row = counts ? band_global_index(i, nblk, my_prow, np_rows)-1 : i;
+        int r = conjugate ? col+n : (part==1 ? row+n : row);
+        int c = conjugate ? row : (part==0 ? col : col+n);
+        size_t p = (size_t)j*na_rows+i;
+        int owner = rank;
+        if (counts){
+          BandIndex a = band_index(r, nblk2, np_rows2);
+          BandIndex b = band_index(c, nblk2, np_cols2);
+          owner = a.owner*np_cols2 + b.owner;
+          r = a.index;
+          c = b.index;
+        }
+        if (owner==rank){
+          if ((unsigned)r>=(unsigned)na_rows2 || (unsigned)c>=(unsigned)na_cols2)
+            distribution_error(comm);
+          if (!cursor) result[(size_t)c*na_rows2+r] = spinor_entry(src, p, conjugate);
+          continue;
+        }
+        if (!cursor){
+          if (counts[owner]==INT_MAX/2) distribution_error(comm);
+          counts[owner]++;
+          continue;
+        }
+        dcomplex z = spinor_entry(src, p, conjugate);
+        pack_entry(data, cursor[owner]++, r, c, z);
+      }
+    }
+  }
+}
+
+void band_spinor_matrix(enum BandMatrix kind, const SpinorBlock *blocks,
+                        dcomplex *result, MPI_Comm comm)
+{
+  int rank, size, n = 0;
+  MPI_Comm_rank(comm, &rank);
+  MPI_Comm_size(comm, &size);
+  for (int a=1; a<=atomnum; a++){
+    int width = band_orbitals(a);
+    if (width<0 || width>INT_MAX/2-n) distribution_error(comm);
+    n += width;
+  }
+  if (!n) return;
+  const size_t limit = SIZE_MAX / sizeof(*result);
+  if (na_rows<0 || na_cols<0 || na_rows2<0 || na_cols2<0 ||
+      (na_rows2 && na_cols2 && !result) ||
+      (na_cols2 && (size_t)na_rows2>limit/na_cols2) ||
+      (na_cols && (size_t)na_rows>limit/na_cols)) distribution_error(comm);
+  if (size==1 && (na_rows!=n || na_cols!=n || na_rows2!=2*n || na_cols2!=2*n))
+    distribution_error(comm);
+  if (kind==BAND_OVERLAP && na_rows2 && na_cols2)
+    memset(result, 0, (size_t)na_rows2*na_cols2*sizeof(*result));
+  if (size==1){
+    map_spinor(kind, blocks, n, result, rank, NULL, NULL, NULL, comm);
+    return;
+  }
+
+  if (nblk<=0 || nblk2<=0 || np_rows<=0 || np_cols<=0 || np_rows2<=0 || np_cols2<=0 ||
+      (int64_t)np_rows*np_cols!=size || (int64_t)np_rows2*np_cols2!=size)
+    distribution_error(comm);
+  int *send = entry_counts(size, comm);
+  int *recv = send+size;
+  map_spinor(kind, blocks, n, result, rank, send, NULL, NULL, comm);
+  MPI_Alltoall(send, 1, MPI_INT, recv, 1, MPI_INT, comm);
+  size_t *cursor = Force_Buffer(size, sizeof(*cursor), 0);
+  size_t total = 0, largest = 0;
+  for (int p=0; p<size; p++){
+    cursor[p] = total;
+    if ((size_t)send[p]>SIZE_MAX-total) distribution_error(comm);
+    total += send[p];
+    if (largest<(size_t)recv[p]) largest = recv[p];
+  }
+  BandEntries data = entry_buffers(total, largest, comm, 0);
+  if (total) map_spinor(kind, blocks, n, result, rank, send, cursor, &data, comm);
+  for (int step=1; step<size; step++){
+    int to = ring_peer(rank, step, size), from = ring_peer(rank, -step, size);
+    exchange_entries(to, from, send[to], recv[from], &data, cursor[to]-send[to], comm);
+    unpack_entries(&data, recv[from], result, 0, 0, na_rows2, na_cols2, comm);
+  }
+  free(data.values);
+  free(data.indices);
+  free(cursor);
+  free(send);
+}
+
+/* A negative local index denotes a block owned by another process. */
+static inline int local_orbital(int index, int processes, int coordinate)
+{
+  BandIndex position = band_index(index, nblk, processes);
+  return position.owner==coordinate ? position.index : -1;
+}
+
+/* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col. */
 void band_build(const int *offset, const int *atoms, double k1, double k2, double k3,
                 const BandBlock *blocks, int count)
 {
