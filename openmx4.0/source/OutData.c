@@ -22,7 +22,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "openmx_common.h"
-#include "potential_output.h"
+#include "grid_d_to_b.h"
 #include "openmx_profile.h"
 #include "mpi.h"
 #include <omp.h>
@@ -68,9 +68,42 @@ static void Print_VectorData_bin(FILE *fp, char fext[],
                                  double *data0, double *data1,
                                  double *data2, double *data3);
 
-static void potential_title(FILE *fp)
+typedef enum { CubeHartree, CubeNeutral, CubeEffective, CubeXC } CubePotential;
+
+/* Write the cube files of one potential on the B grid. */
+static void output_potential(CubePotential field)
 {
-  Print_CubeTitle(fp,0,0.0,0.0);
+  int numprocs,myid;
+
+  MPI_Comm_size(mpi_comm_level1,&numprocs);
+  MPI_Comm_rank(mpi_comm_level1,&myid);
+  if (field==CubeXC) final_xc_on_b(myid, 1);
+
+  const struct {
+    const char *name[2];
+    double **values;
+  } cubes[] = {
+    [CubeHartree]   = {{".vhart", NULL}, &dVHart_Grid_B},
+    [CubeNeutral]   = {{".vna", NULL}, &VNA_Grid_B},
+    [CubeEffective] = {{".v0", ".v1"}, Vpot_Grid_B},
+    [CubeXC]        = {{".vxc0", ".vxc1"}, Vxc_Grid_B}
+  };
+  const int channels = cubes[field].name[1]!=NULL && SpinP_switch>=1 ? 2 : 1;
+  const int digits = (int)log10(numprocs) + 1;
+
+  for (int spin=0; spin<channels; spin++){
+    char path[YOUSO10], suffix[YOUSO10];
+    snprintf(suffix, sizeof(suffix), "%s%s", cubes[field].name[spin], CUBE_EXTENSION);
+    int n = snprintf(path, sizeof(path), "%s%s%s_%0*i", filepath, filename,
+                     suffix, digits, myid);
+    FILE *fp = n>=0 && (size_t)n<sizeof(path) ? fopen(path, write_mode) : NULL;
+    if (!fp){
+      printf("Failure of saving the electron density\n");
+      continue;
+    }
+    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
+    Print_CubeData(fp, suffix, cubes[field].values[spin], NULL, NULL);
+  }
 }
 
 double OutData(char *inputfile)
@@ -108,10 +141,6 @@ double OutData(char *inputfile)
     sprintf(append_mode,"ab");
   }
 
-  const PotentialOutput potentials = {
-    myid, numprocs, CUBE_EXTENSION, write_mode, write_mode, NULL,
-    potential_title, Print_CubeData
-  };
   out_atomxyz();
 
   if (1<=level_fileout){
@@ -119,16 +148,17 @@ double OutData(char *inputfile)
     out_density();
     OpenMX_StopTimer(PROFILE_DENSITY, start, 0);
     start = OpenMX_StartTimer(0);
-    output_potential(&potentials, CubeEffective);
+    output_potential(CubeEffective);
     OpenMX_StopTimer(PROFILE_VEFF, start, 0);
     start = OpenMX_StartTimer(0);
-    output_potential(&potentials, CubeHartree);
+    output_potential(CubeHartree);
     OpenMX_StopTimer(PROFILE_VHART, start, 0);
   }
 
   if (2<=level_fileout){
     out_grid();
-    output_additional_potentials(&potentials);
+    if (ProExpn_VNA==0) output_potential(CubeNeutral);
+    output_potential(CubeXC);
   }
 
   if (specified_system!=0) out_coordinates_bulk();
