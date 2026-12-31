@@ -2,10 +2,43 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "openmx_common.h"
-#include "mpi.h"
 #include "lapack_prototypes.h"
+#include "force_density.h"
 #include "cpu_dispatch.h"
+#include "atom_grid.h"
 #include "grid_orbitals.h"
+
+/* Both members of a pair reach the same decision about its visit. */
+GridPair *grid_pairs(int rank, int *count)
+{
+  size_t neighbors = 1;
+  for (int atom=1; atom<=Matomnum; atom++) neighbors += FNAN[M2G[atom]]+1;
+  GridPair *pairs = Force_Buffer(neighbors, sizeof(*pairs), 0), *next = pairs;
+  for (int atom=1; atom<=Matomnum; atom++){
+    const int global = M2G[atom];
+    for (int h=0; h<=FNAN[global]; h++){
+      const int neighbor = natn[global][h];
+      GridPair pair = {atom, h, 0, 0};
+      if (NumOLG[atom][h]==0) continue;
+      /* The transport density drops images along the first lattice vector,
+         so both blocks of a pair that crosses it need their own points. */
+      if (h && G2ID[neighbor]==rank && density_image(ncn[global][h])){
+        const int other = F_G2M[neighbor], reverse = RMI1[atom][h][0];
+        if (reverse>0 && (other!=atom || reverse!=h) && RMI1[other][reverse][0]==h &&
+            NumOLG[other][reverse]==NumOLG[atom][h]){
+          /* Alternate between the atoms to share the visits evenly. */
+          int visited = other==atom ? h<reverse : (atom+other)%2 ? atom<other : atom>other;
+          if (!visited) continue;
+          pair.other = other;
+          pair.reverse = reverse;
+        }
+      }
+      *next++ = pair;
+    }
+  }
+  *count = next-pairs;
+  return pairs;
+}
 
 double *grid_workspace(size_t values)
 {
@@ -15,7 +48,7 @@ double *grid_workspace(size_t values)
   /* The alignment of the operands can change the rounding of a library product. */
   if (posix_memalign(&work, 64, sizeof(double)*line*lines)){
     fprintf(stderr, "Cannot allocate the orbital workspace.\n");
-    MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+    abort();
   }
   return work;
 }

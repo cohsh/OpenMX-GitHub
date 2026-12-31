@@ -28,6 +28,16 @@ static inline GridOrbitals grid_neighbor(int rank, int atom, int h, int contract
                         GListTAtoms2[atom][h], contracted, count};
 }
 
+/* A visit of one atom pair. The reverse pair has the same overlap points
+   with its orbitals exchanged, so the visit also serves that block if the
+   other atom is given. */
+typedef struct {
+  int atom, h, other, reverse;
+} GridPair;
+
+/* List the visits of the local atoms in the order of their neighbors. */
+GridPair *grid_pairs(int rank, int *count);
+
 /* The packed orbitals of one block of points stay in the first cache levels. */
 enum { GridBlockValues = 8192 };
 

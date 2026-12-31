@@ -60,34 +60,33 @@ static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix
 #endif
   const int spins = SpinP_switch+1;
   const size_t size = List_YOUSO[7];
-  /* Keep the cyclic assignment of atom pairs without building two lists
-     of indices on every SCF step. Each block belongs to one thread. */
+  int visits;
+  GridPair *pairs = grid_pairs(rank, &visits);
 #pragma omp parallel
   {
-    const int threads = omp_get_num_threads();
-    int h = omp_get_thread_num();
     double *work = grid_workspace((spins+1)*size), *sum = grid_workspace(spins*size*size);
-    for (int atom=1; atom<=Matomnum; atom++){
-      const int global = M2G[atom];
-      const int pairs = FNAN[global]+1;
-      for (; h<pairs; h+=threads){
-        int points = NumOLG[atom][h];
-        if (points==0) continue;
-        GridOrbitals left = grid_center(atom, h, 0, orbitals[WhatSpecies[global]]);
-        GridOrbitals right = grid_neighbor(rank, atom, h, 0, orbitals[WhatSpecies[natn[global][h]]]);
-        integrate_pair(atom, left, right, points, work, sum);
+    /* One thread integrates a whole pair, so the matrix does not depend
+       on the number of threads or on the schedule. */
+#pragma omp for schedule(dynamic)
+    for (int v=0; v<visits; v++){
+      const GridPair pair = pairs[v];
+      const int atom = pair.atom, h = pair.h, global = M2G[atom];
+      GridOrbitals left = grid_center(atom, h, 0, orbitals[WhatSpecies[global]]);
+      GridOrbitals right = grid_neighbor(rank, atom, h, 0, orbitals[WhatSpecies[natn[global][h]]]);
+      integrate_pair(atom, left, right, NumOLG[atom][h], work, sum);
 
-        const double *value = sum;
-        for (int spin=0; spin<spins; spin++)
-          for (int i=0; i<left.count; i++, value+=right.count)
-            for (int j=0; j<right.count; j++) matrix[spin][atom][h][i][j] += value[j];
-      }
-      /* Offset of this thread's next pair relative to the next atom. */
-      h -= pairs;
+      const double *value = sum;
+      for (int spin=0; spin<spins; spin++)
+        for (int i=0; i<left.count; i++, value+=right.count)
+          for (int j=0; j<right.count; j++){
+            matrix[spin][atom][h][i][j] += value[j];
+            if (pair.other) matrix[spin][pair.other][pair.reverse][j][i] += value[j];
+          }
     }
     free(sum);
     free(work);
   }
+  free(pairs);
 }
 
 /* The kinetic and neutral-atom terms are spin diagonal. The fourth

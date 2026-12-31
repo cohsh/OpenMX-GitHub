@@ -21,6 +21,7 @@
 #include "openmx_common.h"
 #include "mpi.h"
 #include <omp.h>
+#include "force_density.h"
 #include "cpu_dispatch.h"
 #include "grid_orbitals.h"
 #include "grid_device.h"
@@ -217,64 +218,75 @@ static void contract_grid(int rank, int contracted, double *****cdm, AtomGrid *g
   if (grid_device_density(cdm,grid->data)) return;
 #endif
   const int channels = grid->fields;
-  const size_t size = List_YOUSO[7];
-  int neighbors = 0;
-  for (int atom=1; atom<=Matomnum; atom++)
-    if (neighbors<FNAN[M2G[atom]]+1) neighbors = FNAN[M2G[atom]]+1;
-  double *matrix = grid_workspace(neighbors*channels*size*size);
+  const size_t size = List_YOUSO[7], stride = channels*size*size;
+  int visits, largest = 0, *start = Force_Buffer((size_t)Matomnum+2, sizeof(*start), 1);
+  GridPair *pairs = grid_pairs(rank, &visits);
+  for (int v=0; v<visits; v++) start[pairs[v].atom+1]++;
+  for (int atom=1; atom<=Matomnum; atom++){
+    if (largest<start[atom+1]) largest = start[atom+1];
+    start[atom+1] += start[atom];
+  }
+  double *matrix = grid_workspace(largest*stride);
 
 #pragma omp parallel
   {
-    double *work = grid_workspace((2*size+channels*size));
+    double *work = grid_workspace(2*size+channels*size);
     for (int atom=1; atom<=Matomnum; atom++){
-      const int global = M2G[atom], points = GridN_Atom[global];
+      const int global = M2G[atom], points = GridN_Atom[global], own = start[atom+1]-start[atom];
       const int rows = Spe_Total_CNO[WhatSpecies[global]], width = channels*rows;
-      double start, end;
+      const GridPair *pair = pairs+start[atom];
+      double before, after;
 #pragma omp master
-      dtime(&start);
+      dtime(&before);
 
-      /* The central orbitals of all channels follow each neighbor orbital. */
+      /* The central orbitals of all channels follow each neighbor orbital.
+         A visit for both blocks contracts the sum with the reverse block. */
 #pragma omp for
-      for (int h=0; h<=FNAN[global]; h++){
+      for (int v=0; v<own; v++){
+        const int h = pair[v].h, other = pair[v].other;
         const int cols = Spe_Total_CNO[WhatSpecies[natn[global][h]]];
-        double *block = matrix+h*channels*size*size;
-        for (int s=0; s<channels; s++)
+        for (int s=0; s<channels; s++){
+          double **reverse = other ? cdm[s][other][pair[v].reverse] : NULL;
           for (int i=0; i<rows; i++)
-            for (int j=0; j<cols; j++) block[j*width+s*rows+i] = cdm[s][atom][h][i][j];
+            for (int j=0; j<cols; j++)
+              matrix[v*stride+j*width+s*rows+i] = cdm[s][atom][h][i][j] + (reverse ? reverse[j][i] : 0.0);
+        }
       }
 
 #pragma omp for schedule(dynamic)
       for (int tile=0; tile<(points+DensityTile-1)/DensityTile; tile++){
         const int begin = tile_boundary(atom, tile, points);
-        const int finish = tile_boundary(atom, tile+1, points);
+        const int end = tile_boundary(atom, tile+1, points);
         double *density[4];
         for (int s=0; s<channels; s++){
           density[s] = grid->atom[s][atom];
-          for (int p=begin; p<finish; p++) density[s][p] = 0.0;
+          for (int p=begin; p<end; p++) density[s][p] = 0.0;
         }
-        for (int h=0; h<=FNAN[global]; h++){
-          const int cols = Spe_Total_CNO[WhatSpecies[natn[global][h]]];
+        for (int v=0; v<own; v++){
+          const int h = pair[v].h, cols = Spe_Total_CNO[WhatSpecies[natn[global][h]]];
           const int block = grid_block_points(rows+width+cols), overlaps = NumOLG[atom][h];
           GridOrbitals left = grid_center(atom, h, contracted, rows);
           GridOrbitals right = grid_neighbor(rank, atom, h, contracted, cols);
           int first = first_overlap(left.indices, 0, overlaps, begin);
           int last = first_overlap(left.indices, first,
-                                   first+grid_block_size(first, overlaps, finish-begin), finish);
+                                   first+grid_block_size(first, overlaps, end-begin), end);
           for (; first<last; first+=block)
             add_density(left, right, channels, first, grid_block_size(first, last, block),
-                        matrix+h*channels*size*size, work, density);
+                        matrix+v*stride, work, density);
         }
       }
 
 #pragma omp master
       {
-        dtime(&end);
-        time_per_atom[global] += end-start;
+        dtime(&after);
+        time_per_atom[global] += after-before;
       }
     }
     free(work);
   }
   free(matrix);
+  free(pairs);
+  free(start);
 }
 
 double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, double **Density_Grid_B0)
