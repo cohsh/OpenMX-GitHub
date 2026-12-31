@@ -42,15 +42,7 @@ GridPair *grid_pairs(int rank, int *count)
 
 double *grid_workspace(size_t values)
 {
-  const size_t line = 64/sizeof(double);
-  size_t lines = ((values<GridBlockValues ? GridBlockValues : values)+line-1)/line;
-  void *work = NULL;
-  /* The alignment of the operands can change the rounding of a library product. */
-  if (posix_memalign(&work, 64, sizeof(double)*line*lines)){
-    fprintf(stderr, "Cannot allocate the orbital workspace.\n");
-    abort();
-  }
-  return work;
+  return Aligned_Buffer(values<GridBlockValues ? GridBlockValues : values);
 }
 
 OPENMX_AVX2

@@ -24,45 +24,39 @@
 #include <unistd.h>
 #include "openmx_common.h"
 #include "neighbor_pairs.h"
-#include "force_projector.h"
+#include "neutral_projector.h"
+#include "openmx_profile.h"
 #include "mpi.h"
 #include <omp.h>
 
-static double Set_ProExpn(ProjectorMatrix matrix);
-typedef enum { VNA_LOCAL_ORBITALS, VNA_NEIGHBOR_ORBITALS } VNAOrientation;
-static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matrix,
-                                double *****integrals);
+static double Set_ProExpn(double ****HVNA, int count, const int *atoms, const int *neighbors);
+static double Set_TwoCenter_VNA(double ****HVNA, double *****HVNA2,
+                                int count, const int *atoms, const int *neighbors);
 
-double Set_ProExpn_VNA(double ****HVNA, double *****HVNA2, Type_DS_VNA *****DS_VNA)
+double Set_ProExpn_VNA(double ****HVNA, double *****HVNA2)
 {
-  double time1,time2,time3;
-  ProjectorMatrix matrix = {.source={NEUTRAL_PROJECTOR,DS_VNA,NULL,1}, .real=&HVNA};
-  matrix.count = Neighbor_Pairs(&matrix.atoms,&matrix.neighbors);
+  double time1,time2;
+  int *atoms, *neighbors, count = Neighbor_Pairs(&atoms,&neighbors);
 
   /* separable form */
 
-  time1 = Set_ProExpn(matrix);
+  time1 = Set_ProExpn(HVNA, count, atoms, neighbors);
 
   /* one-center (orbitals) but two-center integrals, <Phi_{LM,L'M'}|VNA> */
 
-  time2 = Set_TwoCenter_VNA(VNA_LOCAL_ORBITALS, matrix, HVNA2);
-
-  /* one-center (orbitals) but two-center integrals, <VNA|Phi_{LM,L'M'}> */
-
-  time3 = Set_TwoCenter_VNA(VNA_NEIGHBOR_ORBITALS, matrix, HVNA3);
+  time2 = Set_TwoCenter_VNA(HVNA, HVNA2, count, atoms, neighbors);
 
   if (measure_time){
-    printf("Time Set_ProExpn=%7.3f Set_VNA2=%7.3f Set_VNA3=%7.3f\n",time1,time2,time3);
+    printf("Time Set_ProExpn=%7.3f Set_VNA2=%7.3f\n",time1,time2);
   }
 
-  free(matrix.atoms);
-  free(matrix.neighbors);
-  return time1+time2+time3;
+  free(atoms);
+  free(neighbors);
+  return time1+time2;
 }
 
-static double Set_ProExpn(ProjectorMatrix matrix)
+static double Set_ProExpn(double ****HVNA, int count, const int *atoms, const int *neighbors)
 {
-  Type_DS_VNA *****DS_VNA = matrix.source.neutral;
   /****************************************************
    evaluate matrix elements of neutral atom potential
    in the KB or Blochl separable form in momentum space.
@@ -70,15 +64,12 @@ static double Set_ProExpn(ProjectorMatrix matrix)
   static int firsttime=1;
   int L,i,j;
   PairBasis basis = Pair_Basis();
-  int numprocs,myid,Num_RVNA;
+  int myid,Num_RVNA;
   int *VNA_List;
   double TStime,TEtime;
-  double time0,time1,time2,time3,time4,time5;
-  int OneD_Nloop = matrix.count;
-  int *OneD2Mc_AN = matrix.atoms, *OneD2h_AN = matrix.neighbors;
+  double time0,time1,time2,time3,time4;
 
   /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
 
   dtime(&TStime);
@@ -101,9 +92,9 @@ static double Set_ProExpn(ProjectorMatrix matrix)
     time2 = 0.0;
     time3 = 0.0;
     time4 = 0.0;
-    time5 = 0.0;
   }
 
+  Allocate_Neutral_Overlaps();
   PairOrbitals orbitals = Tabulate_Orbitals(basis,PAIR_NEUTRAL);
   const double **rows = Force_Buffer((size_t)SpeciesNum*Num_RVNA,sizeof(*rows),0);
   L = 0;
@@ -123,9 +114,12 @@ static double Set_ProExpn(ProjectorMatrix matrix)
     double stime,etime;
     PairComponents components = Projector_Components(&orbitals,Num_RVNA,List_YOUSO[35]);
     TwoCenterPair pair;
-    ForceRange range = Force_Range(OneD_Nloop);
-    while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,0,&pair)){
-      const int Cwan = pair.left, Hwan = pair.right;
+    ForceRange range = Force_Range(count);
+    /* The projectors belong to the local atom of each pair. */
+    while (Next_Two_Center(&range,atoms,neighbors,1,&pair)){
+      const int Cwan = pair.left, Hwan = pair.right, width = Neutral_Projectors();
+      Type_DS_VNA *overlaps[4];
+      for (int d=0; d<4; d++) overlaps[d] = Neutral_Overlap(d,pair.atom,pair.h);
       Clear_Projectors(&pair,&components,VNA_List,0,Num_RVNA);
       int limit = Pair_Bessel(&bessel,&pair,List_YOUSO[35],&orbitals);
       for (int l=0; l<=limit; l++){
@@ -165,7 +159,7 @@ static double Set_ProExpn(ProjectorMatrix matrix)
                 double value[4];
                 Pair_Integral(&pair,components.transforms,L0+M0,L1,M1,value);
                 for (int d=0; d<4; d++)
-                  DS_VNA[d][pair.atom][pair.h][num0+L0+M0][num1+L1+M1] =
+                  overlaps[d][(size_t)(num0+L0+M0)*width+num1+L1+M1] =
                     (d==0 ? 8.0 : -8.0)*(Type_DS_VNA)value[d];
 
 	      }
@@ -194,16 +188,18 @@ static double Set_ProExpn(ProjectorMatrix matrix)
 
     Free_Pair_Components(&components);
 
-#pragma omp flush(DS_VNA)
-
   } /* #pragma omp parallel */
 
-  Assemble_Projector_Matrix(matrix,myid,numprocs,
-                            measure_time ? &time4 : NULL,measure_time ? &time5 : NULL);
+  if (measure_time) dtime(&time4);
+  double start = OpenMX_StartTimer(0);
+  Neutral_Matrix(HVNA);
+  OpenMX_StopTimer(PROFILE_NEUTRAL_MATRIX,start,0);
 
   if (measure_time){
-    printf("Set_ProExpn_VNA myid=%2d time1=%7.3f time2=%7.3f time3=%7.3f time4=%7.3f time5=%7.3f\n",
-            myid,time1,time2,time3,time4,time5);fflush(stdout);
+    dtime(&time0);
+    time4 = time0-time4;
+    printf("Set_ProExpn_VNA myid=%2d time1=%7.3f time2=%7.3f time3=%7.3f time4=%7.3f\n",
+            myid,time1,time2,time3,time4);fflush(stdout);
   }
 
   /****************************************************
@@ -221,18 +217,14 @@ static double Set_ProExpn(ProjectorMatrix matrix)
   return time0;
 }
 
-/* Both orbitals lie on the same atom. The potential may be on either
-   end of the directed pair, so the orbital species determines the block size. */
-static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matrix,
-                                double *****integrals)
+/* Both orbitals lie on the local atom and the potential on its neighbor. */
+static double Set_TwoCenter_VNA(double ****HVNA, double *****HVNA2,
+                                int count, const int *atoms, const int *neighbors)
 {
   static int firsttime=1;
   int Mc_AN,Gc_AN,h_AN;
   PairBasis basis = Pair_Basis();
   double TStime,TEtime;
-  /* for OpenMP */
-  int OneD_Nloop = matrix.count;
-  int *OneD2Mc_AN = matrix.atoms, *OneD2h_AN = matrix.neighbors;
 
   dtime(&TStime);
 
@@ -250,7 +242,7 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
     firsttime=0;
   }
 
-#pragma omp parallel shared(List_YOUSO,time_per_atom,orientation,integrals,Comp2Real,GL_Weight,Spe_ProductRF_Bessel,Spe_CrudeVNA_Bessel,GL_NormK,Spe_Num_Basis,Spe_MaxL_Basis,PAO_Nkmax,atv,Gxyz,WhatSpecies,ncn,natn,M2G,OneD2h_AN,OneD2Mc_AN,OneD_Nloop)
+#pragma omp parallel
   {
     int L0,Mul0,L1,Mul1,M0,M1,LL;
     int Lmax_Four_Int,i,m,num0,num1;
@@ -266,8 +258,8 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
     SpinOrbitalBlock transforms = Pair_Transforms(1,basis.width,basis.width);
 
     TwoCenterPair pair;
-    ForceRange range = Force_Range(OneD_Nloop);
-    while (Next_Two_Center(&range,OneD2Mc_AN,OneD2h_AN,orientation==VNA_NEIGHBOR_ORBITALS,&pair)){
+    ForceRange range = Force_Range(count);
+    while (Next_Two_Center(&range,atoms,neighbors,0,&pair)){
       const int basis_species = pair.left, potential_species = pair.right;
 
       /****************************************************
@@ -401,7 +393,7 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
 	  FOR_BASIS_SHELL(basis_species,L1,Mul1){
 
               Write_Pair_Shell(&pair,transforms,&components,L0,Mul0,L1,Mul1,
-                               num0,num1,integrals);
+                               num0,num1,HVNA2);
               num1 = num1 + 2*L1 + 1;
 	  }
 
@@ -419,24 +411,19 @@ static double Set_TwoCenter_VNA(VNAOrientation orientation, ProjectorMatrix matr
     Free_Bessel_Table(&bessel);
     Free_Spin_Orbitals(transforms);
 
-#pragma omp flush(integrals)
-
   } /* #pragma omp parallel */
 
-  /* The local-orbital pass supplies the on-site Hamiltonian. */
-  if (orientation==VNA_LOCAL_ORBITALS){
-    double ****HVNA = matrix.real[0];
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      Gc_AN = M2G[Mc_AN];
-      int count = Spe_Total_NO[WhatSpecies[Gc_AN]];
-      for (int i=0; i<count; i++){
-        for (int j=0; j<count; j++) HVNA[Mc_AN][0][i][j] = 0.0;
-      }
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-        for (int i=0; i<count; i++){
-          for (int j=0; j<count; j++){
-            HVNA[Mc_AN][0][i][j] += integrals[0][Mc_AN][h_AN][i][j];
-          }
+  /* The sum over the potentials gives the on-site Hamiltonian. */
+  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
+    Gc_AN = M2G[Mc_AN];
+    int size = Spe_Total_NO[WhatSpecies[Gc_AN]];
+    for (int i=0; i<size; i++){
+      for (int j=0; j<size; j++) HVNA[Mc_AN][0][i][j] = 0.0;
+    }
+    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
+      for (int i=0; i<size; i++){
+        for (int j=0; j<size; j++){
+          HVNA[Mc_AN][0][i][j] += HVNA2[0][Mc_AN][h_AN][i][j];
         }
       }
     }

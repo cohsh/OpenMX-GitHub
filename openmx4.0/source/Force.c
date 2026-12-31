@@ -18,6 +18,7 @@
 #include "openmx_common.h"
 #include "force_density.h"
 #include "force_projector.h"
+#include "neutral_projector.h"
 #include "mpi.h"
 #include <omp.h>
 
@@ -330,7 +331,7 @@ double Force_With_VNA(double *****H0, double ******DS_NL, double *****OLP,
     Force4();
   }
   else if (ProExpn_VNA==1 && F_VNA_flag==1){
-    Neutral_Force(density, vna);
+    Neutral_Derivatives(density, 1, vna);
   }
 
   OpenMX_StopTimer(PROFILE_FORCE_VNA, stime, 0);

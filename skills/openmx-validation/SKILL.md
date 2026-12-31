@@ -92,9 +92,9 @@ occupations and spin-orbit coupling consistent across runs.
 For force or stress changes, run the [matrix and derivative checks](../../openmx4.0/tests/README.md#force-and-stress-checks).
 Include a displaced atom or a skew cell with nonzero components.
 For neutral projectors and [atomic Hartree terms](../../openmx4.0/tests/README.md#atomic-hartree-checks),
-compare forces with stress enabled and disabled.
-Exercise unequal thread groups (two local atoms and three threads),
-then distribute the atoms across ranks. Check spinor cases separately.
+compare forces with stress enabled and disabled. Run
+`test-neutral-projector` after a change to the neutral projectors.
+Distribute the atoms across ranks and check spinor cases separately.
 Report the difference between builds separately from the error against
 an energy derivative. When SCF trajectories differ, tighten the
 electronic criterion in both builds before comparing forces. Include

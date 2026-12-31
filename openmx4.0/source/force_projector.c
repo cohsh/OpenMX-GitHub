@@ -8,9 +8,7 @@
 #include "openmx_common.h"
 #include "force_projector.h"
 #include "neighbor_pairs.h"
-#include "force_vna.h"
 #include "force_spin.h"
-#include "openmx_profile.h"
 
 typedef struct {
   ProjectorKind kind;
@@ -18,14 +16,10 @@ typedef struct {
   StressPart *stress;
   int spinor;
   double *serial_stress;
-  int forces;
-  double (*partial)[3];
   int full;
-  double (*centers)[3];
 } ProjectorTask;
 
 typedef struct {
-  VNAGradient neutral;
   SpinOrbitalBlock axis[3];
   dcomplex *****stress;
 } ProjectorWork;
@@ -39,19 +33,8 @@ static int orbitals(int g)
   return Spe_Total_CNO[WhatSpecies[g]];
 }
 
-static size_t element_size(ProjectorKind kind)
+static double *overlap_row(ProjectorSource blocks, Block b, int spin, int d, int i)
 {
-  return kind==NEUTRAL_PROJECTOR ? sizeof(Type_DS_VNA) : sizeof(double);
-}
-
-static MPI_Datatype element_type(ProjectorKind kind)
-{
-  return kind==NEUTRAL_PROJECTOR ? MPI_Type_DS_VNA : MPI_DOUBLE;
-}
-
-static void *overlap_row(ProjectorSource blocks, Block b, int spin, int d, int i)
-{
-  if (blocks.kind==NEUTRAL_PROJECTOR) return blocks.neutral[d][b.atom][b.neighbor][i];
   if (blocks.kind==CORE_PROJECTOR) return OLP_CH[d][b.atom][b.neighbor][i];
   return blocks.nonlocal[spin][d][b.atom][b.neighbor][i];
 }
@@ -60,13 +43,12 @@ static void *overlap_row(ProjectorSource blocks, Block b, int spin, int d, int i
    all three derivatives. A missing source or destination selects the
    contiguous buffer. Omitting both counts elements without copying. */
 static int transfer(ProjectorSource blocks, int source, int target, int center,
-                    const Block *src, const Block *dst, unsigned char *data, int pos)
+                    const Block *src, const Block *dst, double *data, int pos)
 {
   ProjectorKind kind = blocks.kind;
   int species = WhatSpecies[target];
   int rows = center || (kind==CORE_PROJECTOR && !blocks.primitive) ? orbitals(source) : Spe_Total_NO[WhatSpecies[source]];
-  int width = kind==NEUTRAL_PROJECTOR ? VNA_Projectors()
-            : kind==CORE_PROJECTOR ? (blocks.primitive ? Spe_Total_NO[species] : orbitals(target))
+  int width = kind==CORE_PROJECTOR ? (blocks.primitive ? Spe_Total_NO[species] : orbitals(target))
             : Spe_Total_VPS_Pro[species];
   int channels = kind==NONLOCAL_PROJECTOR ? VPS_j_dependency[species]+1 : 1;
   int derivatives = center ? 4 : 1;
@@ -74,13 +56,12 @@ static int transfer(ProjectorSource blocks, int source, int target, int center,
   if (width<0 || rows<=0 || channels<1 || channels>2 ||
       rows>(INT_MAX-pos)/width/channels/derivatives) abort();
   if (!src && !dst) return pos+rows*width*channels*derivatives;
-  size_t bytes = element_size(kind);
   for (int s=0; s<channels; s++){
     for (int d=0; d<derivatives; d++){
       for (int i=0; i<rows; i++){
-        const void *in = src ? overlap_row(blocks, *src, s, d, i) : data+pos*bytes;
-        void *out = dst ? overlap_row(blocks, *dst, s, d, i) : data+pos*bytes;
-        memcpy(out, in, width*bytes);
+        const double *in = src ? overlap_row(blocks, *src, s, d, i) : data+pos;
+        double *out = dst ? overlap_row(blocks, *dst, s, d, i) : data+pos;
+        memcpy(out, in, width*sizeof(double));
         pos += width;
       }
     }
@@ -88,7 +69,7 @@ static int transfer(ProjectorSource blocks, int source, int target, int center,
   return pos;
 }
 
-static int endpoint_blocks(ProjectorSource blocks, int global, int atom, unsigned char *data, int packing)
+static int endpoint_blocks(ProjectorSource blocks, int global, int atom, double *data, int packing)
 {
   int pos = 0;
   for (int h=0; h<=FNAN[global]; h++){
@@ -103,7 +84,7 @@ static int endpoint_blocks(ProjectorSource blocks, int global, int atom, unsigne
    periodic image. No floating-point conversion of indices is needed. */
 static void exchange_center(ProjectorKind kind, int g, int rank, int size, int *first)
 {
-  ProjectorSource blocks = {kind,DS_VNA,DS_NL,0};
+  ProjectorSource blocks = {kind,DS_NL,0};
   for (int step=0; step<size; step++){
     int to = (rank+step)%size, from = (rank-step+size)%size;
     int head = first[to], target = Pro_Snd_GAtom[to][head];
@@ -134,8 +115,7 @@ static void exchange_center(ProjectorKind kind, int g, int rank, int size, int *
     int ns = send ? outgoing[1] : 0, nr = receive ? incoming[1] : 0;
     int ls = send ? outgoing[2] : 0, lr = receive ? incoming[2] : 0;
     int *indices = Force_Buffer((size_t)ns+nr, sizeof(*indices), 0);
-    const size_t bytes = element_size(kind);
-    unsigned char *data = Force_Buffer((size_t)ls+lr+1, bytes, 0);
+    double *data = Force_Buffer((size_t)ls+lr+1, sizeof(*data), 0);
     int pos = 0;
     for (int q=head; q<head+ns; q++){
       Block src = {Pro_Snd_MAtom[to][q], Pro_Snd_LAtom[to][q]};
@@ -146,16 +126,14 @@ static void exchange_center(ProjectorKind kind, int g, int rank, int size, int *
     int dest = send ? to : MPI_PROC_NULL, src = receive ? from : MPI_PROC_NULL;
     MPI_Sendrecv(indices, ns, MPI_INT, dest, 999, indices+ns, nr, MPI_INT, src, 999,
                  mpi_comm_level1, MPI_STATUS_IGNORE);
-    MPI_Datatype type = element_type(kind);
-    MPI_Sendrecv(data, ls, type, dest, 999, data+ls*bytes, lr, type, src, 999,
-                 mpi_comm_level1, MPI_STATUS_IGNORE);
+    Exchange_Buffer(data, ls, to, lr, from);
     pos = 0;
     for (int q=0; q<nr; q++){
       int h = indices[ns+q];
       if (h<0 || h>FNAN[g]) abort();
       Block dst = {Matomnum+1, h};
       if (transfer(blocks, natn[g][h], g, 1, NULL, NULL, NULL, pos)>lr) abort();
-      pos = transfer(blocks, natn[g][h], g, 1, NULL, &dst, data+ls*bytes, pos);
+      pos = transfer(blocks, natn[g][h], g, 1, NULL, &dst, data+ls, pos);
     }
     if (pos!=lr) abort();
     free(data);
@@ -184,18 +162,14 @@ static void free_stress_block(dcomplex *****spin)
 static ProjectorWork workspace(ProjectorTask task)
 {
   ProjectorWork w = {0};
-  if (task.kind==NEUTRAL_PROJECTOR) w.neutral = VNA_Workspace(task.stress!=NULL);
-  else {
-    Allocate_Gradient(w.axis, w.axis+1, w.axis+2);
-    if (task.stress) w.stress = stress_block();
-  }
+  Allocate_Gradient(w.axis, w.axis+1, w.axis+2);
+  if (task.stress) w.stress = stress_block();
   return w;
 }
 
 static void release(ProjectorWork w)
 {
-  if (w.axis[0]) Free_Spin_Orbitals(w.axis[0]);
-  else VNA_Release(w.neutral);
+  Free_Spin_Orbitals(w.axis[0]);
   if (w.stress) free_stress_block(w.stress);
 }
 
@@ -412,28 +386,13 @@ static void accumulate(ProjectorTask task, ProjectorWork *w, int center,
   int g = M2G[atom], left = natn[g][h], right = natn[g][q];
   int a = F_G2M[left], pair = RMI1[atom][h][q];
   int rows = orbitals(left), cols = orbitals(right);
-  if (task.kind==NEUTRAL_PROJECTOR)
-    VNA_Gradient(w->neutral, center, atom, h, q, tensor ? w->neutral.stress : NULL);
-  else if (task.kind==CORE_PROJECTOR)
+  if (task.kind==CORE_PROJECTOR)
     Core_Gradient(center, atom, h, q, OLP_CH, w->axis[0], w->axis[1], w->axis[2]);
   else nonlocal_gradient(w, center, atom, h, q, rows, cols);
 
-  double *****dm = task.density.real;
-  double factor = Pair_Multiplicity(h, q, full);
+  double *****dm = task.density.real, factor = Pair_Multiplicity(h, q, full);
   for (int i=0; i<rows; i++){
     for (int j=0; j<cols; j++){
-      ProjectorPopulation pop = Projector_Population(dm,a,pair,i,j,factor);
-      if (task.kind==NEUTRAL_PROJECTOR){
-        double weight = pop.weight;
-        for (int d=0; d<3; d++) force[d] += weight*w->neutral.axis[d][i][j];
-        if (tensor){
-          for (int k=0; k<9; k++){
-            double value = w->neutral.stress[k][i][j];
-            tensor[k] += SpinP_switch ? factor*(pop.up*value+pop.down*value) : weight*value;
-          }
-        }
-        continue;
-      }
       for (int d=0; d<3; d++){
         SpinOrbitalBlock axis = w->axis[d];
         force[d] += Spin_Trace(task.density, a, pair, i, j, task.spinor, factor,
@@ -442,7 +401,8 @@ static void accumulate(ProjectorTask task, ProjectorWork *w, int center,
           for (int t=1; t<=3; t++){
             double u = w->stress[0][d+1][t][i][j].r;
             double v = w->stress[1][d+1][t][i][j].r;
-            tensor[3*d+t-1] += SpinP_switch ? factor*(pop.up*u+pop.down*v) : factor*pop.up*u;
+            double up = dm[0][a][pair][i][j];
+            tensor[3*d+t-1] += SpinP_switch ? factor*(up*u+dm[1][a][pair][i][j]*v) : factor*up*u;
           }
         }
       }
@@ -455,56 +415,27 @@ static void accumulate(ProjectorTask task, ProjectorWork *w, int center,
 static void endpoints(void *context, int remote)
 {
   ProjectorTask task = *(ProjectorTask *)context;
-  int serial = remote && task.kind!=NEUTRAL_PROJECTOR;
-  int workers = 0;
-#pragma omp parallel if(!serial)
+#pragma omp parallel if(!remote)
   {
     ForceRange range = Force_Range(Matomnum);
-    int first = (int)range.begin+1, last = (int)range.end;
-    int team = omp_get_num_threads();
-    int split = task.kind==NEUTRAL_PROJECTOR && Matomnum>0 && team>Matomnum;
-    if (split){
-      /* Assign a team to each atom, including irregular team sizes. */
-      first = last = 1+range.id%Matomnum;
-      if (range.id==0) workers = team;
-    }
-    double *tensor = task.stress ? (serial ? task.serial_stress : task.stress[range.id]) : NULL;
-    if (first<=last){
+    double *tensor = task.stress ? (remote ? task.serial_stress : task.stress[range.id]) : NULL;
+    if (range.begin<range.end){
       ProjectorWork w = workspace(task);
-      if (task.centers && !remote){
-        w.neutral.density = task.density.real;
-        w.neutral.centers = task.centers+range.id*((size_t)Matomnum+1);
-      }
-      for (int a=first; a<=last; a++){
+      for (int a=(int)range.begin+1; a<=(int)range.end; a++){
         double begin, force[3] = {0.0};
         dtime(&begin);
         int g = M2G[a];
-        int lower = 0, upper = FNAN[g]+1;
-        if (split){
-          size_t lane = range.id/Matomnum, lanes = 1+(team-a)/Matomnum;
-          lower = lane*upper/lanes;
-          upper = (lane+1)*upper/lanes;
-        }
-        for (int q=lower; q<upper; q++){
+        for (int q=0; q<=FNAN[g]; q++){
           int b = F_G2M[natn[g][q]];
           if (remote ? b!=remote : b>Matomnum) continue;
           accumulate(task, &w, 0, a, 0, q, 0, force, tensor);
           if (task.spinor && q) accumulate(task, &w, 0, a, q, 0, 0, force, tensor);
         }
-        if (task.forces){
-          if (split) memcpy(task.partial[range.id],force,sizeof(force));
-          else for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
-        }
+        if (!tensor)
+          for (int d=0; d<3; d++) Gxyz[g][41+d] += force[d];
         Finish_Pair_Time(g,begin);
       }
       release(w);
-    }
-  }
-  /* Reduce contiguous neighbor intervals in increasing order. */
-  if (task.forces){
-    for (int id=0; id<workers; id++){
-      int g = M2G[1+id%Matomnum];
-      for (int d=0; d<3; d++) Gxyz[g][41+d] += task.partial[id][d];
     }
   }
 }
@@ -512,9 +443,6 @@ static void endpoints(void *context, int remote)
 static void exchange_endpoints(ProjectorSource blocks, int rank, int size,
                         void (*consume)(void *, int), void *context)
 {
-  ProjectorKind kind = blocks.kind;
-  const size_t bytes = element_size(kind);
-  MPI_Datatype type = element_type(kind);
   for (int n=0; ; n++){
     int active = 0;
     for (int step=1; step<size; step++){
@@ -526,17 +454,11 @@ static void exchange_endpoints(ProjectorSource blocks, int rank, int size,
       int target = recv ? Rcv_GAN[from][n] : 0;
       int ns = send ? endpoint_blocks(blocks, source, 0, NULL, 1) : 0;
       int nr = recv ? endpoint_blocks(blocks, target, 0, NULL, 0) : 0;
-      unsigned char *data = Force_Buffer((size_t)ns+nr+1, bytes, 0);
+      double *data = Force_Buffer((size_t)ns+nr+1, sizeof(*data), 0);
       if (send) endpoint_blocks(blocks, source, Snd_MAN[to][n], data, 1);
-      MPI_Status status;
-      MPI_Sendrecv(data, ns, type, send ? to : MPI_PROC_NULL, 999,
-                   data+ns*bytes, nr, type, recv ? from : MPI_PROC_NULL, 999,
-                   mpi_comm_level1, &status);
+      Exchange_Buffer(data, ns, to, nr, from);
       if (recv){
-        int count;
-        MPI_Get_count(&status, type, &count);
-        if (count!=nr) abort();
-        endpoint_blocks(blocks, target, Matomnum+1, data+ns*bytes, 0);
+        endpoint_blocks(blocks, target, Matomnum+1, data+ns, 0);
         consume(context, F_TopMAN[from]+n);
       }
       free(data);
@@ -545,22 +467,17 @@ static void exchange_endpoints(ProjectorSource blocks, int rank, int size,
   }
 }
 
-/* Each directed pair owns one block, including distinct periodic images.
-   Only the separable neutral term has an independent on-site integral. */
+/* Each directed pair owns one block, including distinct periodic images. */
 static void matrix_blocks(void *context, int remote)
 {
   const ProjectorMatrix *matrix = context;
-  ProjectorSource source = matrix->source;
-  int neutral = source.kind==NEUTRAL_PROJECTOR;
-  int core = source.kind==CORE_PROJECTOR;
+  int core = matrix->source.kind==CORE_PROJECTOR;
 #pragma omp parallel
   {
     ForceRange range = Force_Range(matrix->count);
-    VNAPanel *panel = NULL;
     SpinOrbitalBlock sum = NULL;
     int a, j;
     while (Next_Neighbor_Pair(&range,matrix->atoms,matrix->neighbors,&a,&j,NULL)){
-      if (neutral && !j) continue;
       int g = M2G[a], other = natn[g][j], b = F_G2M[other];
       if (remote ? b!=remote : b>Matomnum) continue;
       if (remote) b = Matomnum+1;
@@ -568,47 +485,29 @@ static void matrix_blocks(void *context, int remote)
       dtime(&begin);
       int left = WhatSpecies[g], right = WhatSpecies[other];
       int rows = Spe_Total_NO[left], cols = Spe_Total_NO[right];
-      double **block = matrix->real[0][a][j];
-      if (neutral){
-        if (!panel) panel = Force_Zeros(VNA_Projectors(),sizeof(*panel));
-        for (int i=0; i<rows; i++) memset(block[i],0,cols*sizeof(double));
-      }
-      else{
-        if (!sum) sum = Spin_Orbitals(3);
-        for (int s=0; s<3; s++)
-          for (int i=0; i<rows; i++) memset(sum[s][i],0,cols*sizeof(dcomplex));
-      }
+      if (!sum) sum = Spin_Orbitals(3);
+      for (int s=0; s<3; s++)
+        for (int i=0; i<rows; i++) memset(sum[s][i],0,cols*sizeof(dcomplex));
       for (int k=0; k<=FNAN[g]; k++){
         int overlap = RMI1[a][j][k];
-        if (overlap<0) continue;
-        int species = WhatSpecies[natn[g][k]];
-        if (neutral)
-          VNA_Add(block,rows,cols,species,source.neutral[0][a][k],
-                  source.neutral[0][b][overlap],panel);
-        else
-          matrix->multiply(a,b,k,overlap,left,right,species,sum);
+        if (overlap>=0)
+          matrix->multiply(a,b,k,overlap,left,right,WhatSpecies[natn[g][k]],sum);
       }
       double weight = dampingF(Spe_Atom_Cut1[left]+Spe_Atom_Cut1[right],Dis[g][j]);
-      if (neutral){
-        for (int i=0; i<rows; i++)
-          for (int n=0; n<cols; n++) block[i][n] *= weight;
-      }
-      else{
-        double flag = core ? F_CH_flag : F_NL_flag;
-        for (int s=0; s<List_YOUSO[5]; s++){
-          for (int i=0; i<rows; i++){
-            for (int n=0; n<cols; n++){
-              matrix->real[s][a][j][i][n] = weight*sum[s][i][n].r*flag;
-              if (SO_switch==1){
-                double value = weight*sum[s][i][n].i*flag;
-                if (core){
-                  iHCH[s][a][j][i][n] = value;
-                  iHNL[s][a][j][i][n] += value;
-                }
-                else{
-                  iHNL[s][a][j][i][n] = value;
-                  iHNL0[s][a][j][i][n] = value;
-                }
+      double flag = core ? F_CH_flag : F_NL_flag;
+      for (int s=0; s<List_YOUSO[5]; s++){
+        for (int i=0; i<rows; i++){
+          for (int n=0; n<cols; n++){
+            matrix->real[s][a][j][i][n] = weight*sum[s][i][n].r*flag;
+            if (SO_switch==1){
+              double value = weight*sum[s][i][n].i*flag;
+              if (core){
+                iHCH[s][a][j][i][n] = value;
+                iHNL[s][a][j][i][n] += value;
+              }
+              else{
+                iHNL[s][a][j][i][n] = value;
+                iHNL0[s][a][j][i][n] = value;
               }
             }
           }
@@ -616,35 +515,28 @@ static void matrix_blocks(void *context, int remote)
       }
       Finish_Pair_Time(g,begin);
     }
-    free(panel);
     if (sum) Free_Spin_Orbitals(sum);
-  }
-}
-
-void Assemble_Projector_Matrix(ProjectorMatrix matrix, int rank, int size,
-                               double *remote, double *local)
-{
-  double begin,end;
-  MPI_Barrier(mpi_comm_level1);
-  if (remote) dtime(&begin);
-  exchange_endpoints(matrix.source,rank,size,matrix_blocks,&matrix);
-  if (remote){
-    dtime(&end);
-    *remote = end-begin;
-  }
-  if (matrix.source.kind!=NEUTRAL_PROJECTOR) MPI_Barrier(mpi_comm_level1);
-  if (local) dtime(&begin);
-  matrix_blocks(&matrix,0);
-  if (local){
-    dtime(&end);
-    *local = end-begin;
   }
 }
 
 void Finish_Spin_Projector(ProjectorMatrix matrix, int rank, int size,
                            int timed, double *remote, double *local)
 {
-  Assemble_Projector_Matrix(matrix,rank,size,timed ? remote : NULL,timed ? local : NULL);
+  double begin,end;
+  MPI_Barrier(mpi_comm_level1);
+  if (timed) dtime(&begin);
+  exchange_endpoints(matrix.source,rank,size,matrix_blocks,&matrix);
+  if (timed){
+    dtime(&end);
+    *remote = end-begin;
+  }
+  MPI_Barrier(mpi_comm_level1);
+  if (timed) dtime(&begin);
+  matrix_blocks(&matrix,0);
+  if (timed){
+    dtime(&end);
+    *local = end-begin;
+  }
   free(matrix.atoms);
   free(matrix.neighbors);
 }
@@ -662,7 +554,6 @@ static void center_terms(ProjectorTask task, int a, double (*sums)[3])
   for (int h=0; h<=FNAN[g]; h++){
     for (int q=full ? 0 : h; q<=FNAN[g]; q++){
       if (RMI1[a][h][q]>=0){
-        if (task.centers && VNA_Reusable(a,h,q)) continue;
         pairs[count][0] = h;
         pairs[count++][1] = q;
       }
@@ -691,9 +582,9 @@ static void center_terms(ProjectorTask task, int a, double (*sums)[3])
   free(pairs);
 }
 
-static void derivatives(ProjectorKind kind, ForceDensity density, int forces, double *tensor)
+void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor)
 {
-  if (forces){
+  if (!tensor){
     for (int a=1; a<=Matomnum; a++)
       for (int d=0; d<3; d++) Gxyz[F_M2G[a]][41+d] = 0.0;
   }
@@ -707,81 +598,46 @@ static void derivatives(ProjectorKind kind, ForceDensity density, int forces, do
   int rank, size, capacity = omp_get_max_threads();
   MPI_Comm_rank(mpi_comm_level1, &rank);
   MPI_Comm_size(mpi_comm_level1, &size);
-  int spinor = kind!=NEUTRAL_PROJECTOR && SpinP_switch==3 && density.imag!=NULL;
+  int spinor = SpinP_switch==3 && density.imag!=NULL;
   if (kind==CORE_PROJECTOR && !VPS_j_dependency[WhatSpecies[Core_Hole_Atom]]) spinor = 0;
   double local[9] = {0.0};
-  double (*sums)[3] = forces ? Force_Buffer(capacity, sizeof(*sums), 0) : NULL;
   int full = spinor || Solver==5 || Solver==8 || Solver==11;
-  int neutral_force = kind==NEUTRAL_PROJECTOR && forces;
-  /* Only triangular sums can use the same density for both derivatives. */
-  size_t stride = (size_t)Matomnum+1;
-  double (*centers)[3] = neutral_force && !full ? Force_Zeros(capacity*stride, sizeof(*centers)) : NULL;
-  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL,
-                        spinor, local, forces, sums, full, centers};
-  double start = OpenMX_StartTimer(0);
-  /* Only the force calculation weights the neutral-atom overlaps. */
-  if (neutral_force) VNA_Prepare();
+  ProjectorTask task = {kind, density, tensor ? Thread_Stress(capacity) : NULL, spinor, local, full};
   if (kind==NONLOCAL_PROJECTOR && Cnt_switch){
     for (int s=0; s<=SO_switch; s++)
       for (int d=0; d<4; d++) Cont_Matrix1(DS_NL[s][d], CntDS_NL[s][d]);
   }
-  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_PREPARE, start, 0);
 
   MPI_Barrier(mpi_comm_level1);
-  start = OpenMX_StartTimer(0);
-  exchange_endpoints((ProjectorSource){kind,DS_VNA,DS_NL,0}, rank, size, endpoints, &task);
-  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_REMOTE, start, 0);
-  start = OpenMX_StartTimer(0);
+  exchange_endpoints((ProjectorSource){kind,DS_NL,0}, rank, size, endpoints, &task);
   endpoints(&task, 0);
-  if (centers){
-    for (int t=0; t<capacity; t++)
-      for (int a=1; a<=Matomnum; a++)
-        for (int d=0; d<3; d++) Gxyz[M2G[a]][41+d] += centers[t*stride+a][d];
-  }
-  if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_LOCAL, start, 0);
 
   if (tensor){
     Sum_Thread_Stress(task.stress, capacity, 1.0, local);
     free(task.stress);
     MPI_Allreduce(local, tensor, 9, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    if (!forces) return;
-    task.stress = NULL;
+    return;
   }
 
   MPI_Barrier(mpi_comm_level1);
+  double (*sums)[3] = Force_Buffer(capacity, sizeof(*sums), 0);
   int *first = Force_Zeros(size, sizeof(*first));
   for (int a=1; a<=Max_Matomnum; a++){
     double begin, end;
     dtime(&begin);
     int g = a<=Matomnum ? M2G[a] : 0;
-    start = OpenMX_StartTimer(0);
     exchange_center(kind, g, rank, size, first);
-    if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_EXCHANGE, start, 0);
     if (!g) continue;
-    start = OpenMX_StartTimer(0);
     center_terms(task, a, sums);
-    if (neutral_force) OpenMX_StopTimer(PROFILE_FORCE_VNA_CENTER, start, 0);
     dtime(&end);
     time_per_atom[g] += end-begin;
   }
   free(sums);
-  free(centers);
   free(first);
 
   for (int a=1; a<=Matomnum; a++){
     int g = M2G[a];
-    const char *label = kind==NEUTRAL_PROJECTOR ? "4B" : kind==CORE_PROJECTOR ? "HCH" : "HNL";
-    Report_Force_Term(label, rank, a, Gxyz[g][41], Gxyz[g][42], Gxyz[g][43]);
+    Report_Force_Term(kind==CORE_PROJECTOR ? "HCH" : "HNL", rank, a, Gxyz[g][41], Gxyz[g][42], Gxyz[g][43]);
     for (int d=0; d<3; d++) Gxyz[g][17+d] += Gxyz[g][41+d];
   }
-}
-
-void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor)
-{
-  derivatives(kind,density,tensor==NULL,tensor);
-}
-
-void Neutral_Force(ForceDensity density, double *tensor)
-{
-  derivatives(NEUTRAL_PROJECTOR,density,1,tensor);
 }

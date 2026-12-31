@@ -170,6 +170,13 @@ The spinor case invalidates one entry per received channel before
 exchanging the same atoms through the second-shell map. Contributions
 to received rows must return to their owner exactly once.
 
+Build `test-neutral-projector` and run it with one rank. The model has
+three atoms with one, four and five orbitals in a skewed periodic cell.
+Its random overlaps vary linearly with the interatomic vectors. Central
+differences of the energy then check the matrix elements, the forces and
+the strain derivative without an electronic calculation. The cases cover
+scalar, collinear and noncollinear densities and contracted orbitals.
+
 For an end-to-end check, run this from the repository root in a
 single-rank environment. Use a new output directory. Omit `--baseline`
 to check just the current executable. The example uses the supplied

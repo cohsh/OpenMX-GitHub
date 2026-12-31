@@ -21,6 +21,7 @@
 #include "omp.h"
 #include "tran_prototypes.h"
 #include "fft_lines.h"
+#include "neutral_projector.h"
 
 #define  measure_time   0
 
@@ -78,9 +79,7 @@ double truncation(int MD_iter,int UCell_flag)
   int size_DS_NL=0,size_CntDS_NL=0;
   int size_NumOLG=0,size_OLP=0,size_OLP_CH=0,size_CntOLP=0;
   int size_OLP_L=0,size_OLP_p=0;
-  int size_HVNA=0,size_DS_VNA=0,size_CntDS_VNA=0;
-  int size_HVNA2=0,size_CntHVNA2=0;
-  int size_HVNA3=0,size_CntHVNA3=0;
+  int size_HVNA=0,size_HVNA2=0;
   int size_H_Hub=0,size_DM_onsite=0,size_DM0=0;
   int size_v_eff=0,size_NC_OcpN=0,size_NC_v_eff=0;
   int size_iDM=0;
@@ -518,10 +517,7 @@ double truncation(int MD_iter,int UCell_flag)
      PDM
      double CntCoes[Matomnum+MatomnumF+1][YOUSO7][YOUSO24];
      HVNA
-     DS_VNA
-     CntDS_VNA
      HVNA2
-     CntHVNA2
      H_Hub
      DM_onsite
      v_eff
@@ -2405,102 +2401,6 @@ double truncation(int MD_iter,int UCell_flag)
       }
     }
 
-    /* DS_VNA */
-
-    size_DS_VNA = 0;
-    DS_VNA = (Type_DS_VNA*****)malloc(sizeof(Type_DS_VNA****)*4); 
-    for (k=0; k<4; k++){
-
-      DS_VNA[k] = (Type_DS_VNA****)malloc(sizeof(Type_DS_VNA***)*(Matomnum+2)); 
-
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-          
-	if (Mc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-          fan = FNAN[Gc_AN];
-	}
-	else if ( (Matomnum+1)<=Mc_AN ){
-          fan = List_YOUSO[8];
-          tno0 = List_YOUSO[7];
-        }
-	else{
-	  Gc_AN = F_M2G[Mc_AN];
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_NO[Cwan];  
-          fan = FNAN[Gc_AN];
-	}
-          
-	DS_VNA[k][Mc_AN] = (Type_DS_VNA***)malloc(sizeof(Type_DS_VNA**)*(fan+1)); 
-
-	for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	  if (Mc_AN==0){
-	    tno1 = 1;  
-	  }
-	  else{
-	    tno1 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-	  } 
-
-	  DS_VNA[k][Mc_AN][h_AN] = (Type_DS_VNA**)malloc(sizeof(Type_DS_VNA*)*tno0); 
-	  for (i=0; i<tno0; i++){
-	    DS_VNA[k][Mc_AN][h_AN][i] = (Type_DS_VNA*)malloc(sizeof(Type_DS_VNA)*tno1);
-	    size_DS_VNA += tno1;
-	  }
-	}
-      }
-    }
-
-    /* CntDS_VNA */  
-
-    if (Cnt_switch==1){
-
-      size_CntDS_VNA = 0;
-      CntDS_VNA = (Type_DS_VNA*****)malloc(sizeof(Type_DS_VNA****)*4); 
-      for (k=0; k<4; k++){
-
-	CntDS_VNA[k] = (Type_DS_VNA****)malloc(sizeof(Type_DS_VNA***)*(Matomnum+2));
-
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<(Matomnum+2); Mc_AN++){
-          
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-            fan = FNAN[Gc_AN];
-	  }
-	  else if ( Mc_AN==(Matomnum+1) ){
-            fan = List_YOUSO[8];
-            tno0 = List_YOUSO[7];
-          }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-            fan = FNAN[Gc_AN];
-	  }
-          
-	  CntDS_VNA[k][Mc_AN] = (Type_DS_VNA***)malloc(sizeof(Type_DS_VNA**)*(fan+1)); 
-	  for (h_AN=0; h_AN<(fan+1); h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;  
-	    }
-	    else{
-	      tno1 = (List_YOUSO[35]+1)*(List_YOUSO[35]+1)*List_YOUSO[34];
-	    } 
-
-	    CntDS_VNA[k][Mc_AN][h_AN] = (Type_DS_VNA**)malloc(sizeof(Type_DS_VNA*)*tno0); 
-	    for (i=0; i<tno0; i++){
-	      CntDS_VNA[k][Mc_AN][h_AN][i] = (Type_DS_VNA*)malloc(sizeof(Type_DS_VNA)*tno1); 
-	      size_CntDS_VNA += tno1;
-	    }
-	  }
-	}
-      }
-    }
-
     /* HVNA2 */  
 
     size_HVNA2 = 0;
@@ -2527,109 +2427,6 @@ double truncation(int MD_iter,int UCell_flag)
 	  for (i=0; i<tno0; i++){
 	    HVNA2[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno0); 
 	    size_HVNA2 += tno0;
-	  }
-	}
-      }
-    }
-
-    /* HVNA3 */  
-
-    size_HVNA3 = 0;
-    HVNA3 = (double*****)malloc(sizeof(double****)*4);
-    for (k=0; k<4; k++){
-      HVNA3[k] = (double****)malloc(sizeof(double***)*(Matomnum+1)); 
-      FNAN[0] = 0;
-      for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	if (Mc_AN==0)  Gc_AN = 0;
-	else           Gc_AN = F_M2G[Mc_AN];
-
-	HVNA3[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  if (Mc_AN==0){
-	    tno0 = 1;
-	  }
-	  else{
-            Gh_AN = natn[Gc_AN][h_AN];        
-            Hwan = WhatSpecies[Gh_AN];
-	    tno0 = Spe_Total_NO[Hwan];  
-	  }    
-
-	  HVNA3[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-	  for (i=0; i<tno0; i++){
-	    HVNA3[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno0); 
-	    size_HVNA3 += tno0;
-	  }
-	}
-      }
-    }
-
-    /* CntHVNA2 */  
-
-    if (Cnt_switch==1){
-
-      size_CntHVNA2 = 0;
-      CntHVNA2 = (double*****)malloc(sizeof(double****)*4);
-      for (k=0; k<4; k++){
-	CntHVNA2[k] = (double****)malloc(sizeof(double***)*(Matomnum+1)); 
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = F_M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];  
-	  }    
-
-	  CntHVNA2[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    CntHVNA2[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-	    for (i=0; i<tno0; i++){
-	      CntHVNA2[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno0); 
-	      size_CntHVNA2 += tno0;
-	    }
-	  }
-	}
-      }
-    }
-
-    /* CntHVNA3 */  
-
-    if (Cnt_switch==1){
-
-      size_CntHVNA3 = 0;
-      CntHVNA3 = (double*****)malloc(sizeof(double****)*4);
-      for (k=0; k<4; k++){
-	CntHVNA3[k] = (double****)malloc(sizeof(double***)*(Matomnum+1)); 
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0) Gc_AN = 0;
-	  else          Gc_AN = F_M2G[Mc_AN];
-
-	  CntHVNA3[k][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1)); 
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno0 = 1;
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];        
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno0 = Spe_Total_CNO[Hwan];  
-	    }    
-
-	    CntHVNA3[k][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0); 
-	    for (i=0; i<tno0; i++){
-	      CntHVNA3[k][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno0); 
-	      size_CntHVNA3 += tno0;
-	    }
 	  }
 	}
       }
@@ -2930,15 +2727,8 @@ double truncation(int MD_iter,int UCell_flag)
   PrintMemory("truncation: iCntHNL", sizeof(double)*size_iCntHNL,     NULL);
   }
   if (ProExpn_VNA==1){
-  PrintMemory("truncation: DS_VNA",  sizeof(Type_DS_VNA)*size_DS_VNA,      NULL);
   PrintMemory("truncation: HVNA",    sizeof(double)*size_HVNA,        NULL);
   PrintMemory("truncation: HVNA2",   sizeof(double)*size_HVNA2,       NULL);
-  PrintMemory("truncation: HVNA3",   sizeof(double)*size_HVNA3,       NULL);
-  }
-  if (Cnt_switch==1){
-  PrintMemory("truncation: CntDS_VNA",sizeof(Type_DS_VNA)*size_CntDS_VNA,  NULL);
-  PrintMemory("truncation: CntHVNA2", sizeof(double)*size_CntHVNA2,   NULL);
-  PrintMemory("truncation: CntHVNA3", sizeof(double)*size_CntHVNA3,   NULL);
   }
   if (Hub_U_switch==1 || 1<=Constraint_NCS_switch || Zeeman_NCS_switch==1 || Zeeman_NCO_switch==1){
   PrintMemory("truncation: H_Hub",     sizeof(double)*size_H_Hub,     NULL);
@@ -5149,27 +4939,22 @@ void Free_Periodic_Images(int copies, int cells)
 
 /* Ordinary blocks start with a dummy atom. Projector derivatives
    can also have a final block sized to the largest orbital shell. */
-enum OrbitalRows { CentralRows, NeighborRows, PaddedRows };
-#define NEIGHBOR_RELEASE(name,type) \
-static void name(type ****matrix, int last, const int *map, const int *orbitals, enum OrbitalRows layout) \
-{ \
-  for (int a=0; a<=last+(layout==PaddedRows); a++){ \
-    int atom = a && a<=last ? map[a] : 0; \
-    int rows = a>last ? List_YOUSO[7] : (a ? orbitals[WhatSpecies[atom]] : 1); \
-    int neighbors = a>last ? List_YOUSO[8] : (a ? FNAN[atom] : 0); \
-    for (int h=0; h<=neighbors; h++){ \
-      if (a && layout==NeighborRows) rows = orbitals[WhatSpecies[natn[atom][h]]]; \
-      for (int i=0; i<rows; i++) free(matrix[a][h][i]); \
-      free(matrix[a][h]); \
-    } \
-    free(matrix[a]); \
-  } \
-  free(matrix); \
+enum OrbitalRows { CentralRows, PaddedRows };
+static void release_neighbor_matrix(double ****matrix, int last, const int *map,
+                                    const int *orbitals, enum OrbitalRows layout)
+{
+  for (int a=0; a<=last+(layout==PaddedRows); a++){
+    int atom = a && a<=last ? map[a] : 0;
+    int rows = a>last ? List_YOUSO[7] : (a ? orbitals[WhatSpecies[atom]] : 1);
+    int neighbors = a>last ? List_YOUSO[8] : (a ? FNAN[atom] : 0);
+    for (int h=0; h<=neighbors; h++){
+      for (int i=0; i<rows; i++) free(matrix[a][h][i]);
+      free(matrix[a][h]);
+    }
+    free(matrix[a]);
+  }
+  free(matrix);
 }
-
-NEIGHBOR_RELEASE(release_neighbor_matrix,double)
-NEIGHBOR_RELEASE(release_projectors,Type_DS_VNA)
-#undef NEIGHBOR_RELEASE
 
 static void release_channels(double *****matrix, int channels, int last, const int *map,
                              const int *orbitals, enum OrbitalRows layout)
@@ -5560,46 +5345,12 @@ void Free_Local_Matrices(void)
 
       release_neighbor_matrix(HVNA,Matomnum,M2G,Spe_Total_NO,CentralRows);
 
-      /* DS_VNA */
-
-      for (k=0; k<4; k++){
-
-	release_projectors(DS_VNA[k],Matomnum,F_M2G,Spe_Total_NO,PaddedRows);
-      }
-      free(DS_VNA);
-
-      /* CntDS_VNA */
-
-      if (Cnt_switch==1){
-
-	for (k=0; k<4; k++){
-
-	  release_projectors(CntDS_VNA[k],Matomnum,F_M2G,Spe_Total_CNO,PaddedRows);
-	}
-        free(CntDS_VNA);
-      }
+      Free_Neutral_Overlaps();
 
       /* HVNA2 */
 
       release_channels(HVNA2,4,Matomnum,F_M2G,Spe_Total_NO,CentralRows);
 
-      /* HVNA3 */
-
-      release_channels(HVNA3,4,Matomnum,F_M2G,Spe_Total_NO,NeighborRows);
-
-      /* CntHVNA2 */
-
-      if (Cnt_switch==1){
-
-	release_channels(CntHVNA2,4,Matomnum,F_M2G,Spe_Total_CNO,CentralRows);
-      }
-
-      /* CntHVNA3 */
-
-      if (Cnt_switch==1){
-
-	release_channels(CntHVNA3,4,Matomnum,F_M2G,Spe_Total_CNO,NeighborRows);
-      }
     }  
 
     if (Solver==8) { /* Krylov subspace method */
@@ -6417,7 +6168,7 @@ void Set_Inf_SndRcv()
 
   /************************************************
       analysis of data structures  
-      for MPI communication of DS_VNA
+      for MPI communication of DS_NL
   *************************************************/
 
   Num_Pro_Snd = (int*)malloc(sizeof(int)*numprocs);

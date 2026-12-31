@@ -270,7 +270,7 @@ double DFT(int MD_iter, int Cnt_Now)
     if (MYID_MPI_COMM_WORLD==Host_ID && 0<level_stdout){
       printf("<MD=%2d>  Calculation of the VNA projector matrix\n",MD_iter);fflush(stdout);
     }
-    time12 = Set_ProExpn_VNA(HVNA, HVNA2, DS_VNA);  
+    time12 = Set_ProExpn_VNA(HVNA, HVNA2);
   }
 
   /* SCF loop */

@@ -2397,36 +2397,6 @@ double *******Spe_ProductRF_Bessel;
 double ****HVNA;
 
 /*******************************************************
- Type_DS_VNA *****DS_VNA;
-  overlap matrix elements between projectors of VNA
-  potentials, and basis orbitals 
-  size: DS_VNA[4]
-              [Matomnum+4]
-              [FNAN[Gc_AN]+1]
-              [Spe_Total_NO[Cwan]]
-              [(YOUSO35+1)*(YOUSO35+1)*YOUSO34]
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
-*******************************************************/
-Type_DS_VNA *****DS_VNA;
-
-/*******************************************************
- Type_DS_VNA *****CntDS_VNA;
-  overlap matrix elements between projectors of VNA
-  potentials, and contracted basis orbitals 
-  size: CntDS_VNA[4]
-                 [Matomnum+MatomnumF+1]
-                 [FNAN[Gc_AN]+1]
-                 [Spe_Total_CNO[Cwan]]
-                 [(YOUSO35+1)*(YOUSO35+1)*YOUSO34]
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
-*******************************************************/
-Type_DS_VNA *****CntDS_VNA;
-
-/*******************************************************
  double ****HVNA2;
   real matrix elements of basis orbitals for VNA projectors
   <Phi_{LM,L'M'}|VNA>
@@ -2440,51 +2410,6 @@ Type_DS_VNA *****CntDS_VNA;
               and call as Free_Arrays(0) in openmx.c
 *******************************************************/
 double *****HVNA2;
-
-/*******************************************************
- double ****HVNA3;
-  real matrix elements of basis orbitals for VNA projectors
-  <VNA|Phi_{LM,L'M'}>
-  size: HVNA3[4]
-             [Matomnum+1]
-             [FNAN[Gc_AN]+1]
-             [Spe_Total_NO[Cwan]]
-             [Spe_Total_NO[Cwan]] 
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
-*******************************************************/
-double *****HVNA3;
-
-/*******************************************************
- double ****CntHVNA2;
-  real matrix elements of basis orbitals for VNA projectors
-  <Phi_{LM,L'M'}|VNA>
-  size: CntHVNA2[4]
-                [Matomnum+1]
-                [FNAN[Gc_AN]+1]
-                [Spe_Total_CNO[Cwan]]
-                [Spe_Total_CNO[Cwan]] 
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
-*******************************************************/
-double *****CntHVNA2;
-
-/*******************************************************
- double ****CntHVNA3;
-  real matrix elements of basis orbitals for VNA projectors
-  <VNA|Phi_{LM,L'M'}>
-  size: CntHVNA3[4]
-                [Matomnum+1]
-                [FNAN[Gc_AN]+1]
-                [Spe_Total_CNO[Cwan]]
-                [Spe_Total_CNO[Cwan]] 
-  allocation: allocate in truncation.c
-  free:       in truncation.c
-              and call as Free_Arrays(0) in openmx.c
-*******************************************************/
-double *****CntHVNA3;
 
 /*******************************************************
  double ***Krylov_U (for BLAS3 version) 
@@ -3182,9 +3107,6 @@ void Contract_Hamiltonian(double *****H,   double *****CntH,
 void Contract_iHNL(double *****iHNL, double *****iCntHNL);
 void Cont_Matrix0(double ****Mat, double ****CMat);
 void Cont_Matrix1(double ****Mat, double ****CMat);
-void Cont_Matrix2(Type_DS_VNA ****Mat, Type_DS_VNA ****CMat);
-void Cont_Matrix3(double ****Mat, double ****CMat);
-void Cont_Matrix4(double ****Mat, double ****CMat);
 
 double Calc_polarization();
 
@@ -3323,7 +3245,7 @@ double Set_CoreHoleMatrix(double *****HCH);
 double Set_XMCD_penalty(int mode,double *pre_spin_moment,int SCF_iter);  // S. An 
 double Set_OLP_p(double *****OLP_p);
 
-double Set_ProExpn_VNA(double ****HVNA, double *****HVNA2, Type_DS_VNA *****DS_VNA);
+double Set_ProExpn_VNA(double ****HVNA, double *****HVNA2);
 void Set_Vpot(int MD_iter,
               int SCF_iter, 
               int SCF_iter0,
@@ -4425,7 +4347,7 @@ int **Rcv_GAN;
  int **Pro_Snd_GAtom;
 
   Pro_Snd_GAtom gives the global atomic number used 
-  for MPI communication of DS_VNA and DS_NL
+  for MPI communication of DS_NL
   size: Pro_Snd_GAtom[numprocs][Num_Pro_Snd[ID]]
   allocation: Set_Inf_SndRcv() of truncation.c
   free:       Set_Inf_SndRcv() of truncation.c
@@ -4437,7 +4359,7 @@ int **Pro_Snd_GAtom;
  int **Pro_Snd_MAtom;
 
   Pro_Snd_MAtom gives the intermedium atomic number used 
-  for MPI communication of DS_VNA and DS_NL
+  for MPI communication of DS_NL
   size: Pro_Snd_MAtom[numprocs][Num_Pro_Snd[ID]]
   allocation: Set_Inf_SndRcv() of truncation.c
   free:       Set_Inf_SndRcv() of truncation.c
@@ -4449,7 +4371,7 @@ int **Pro_Snd_MAtom;
  int **Pro_Snd_LAtom;
 
   Pro_Snd_MAtom gives the local atomic number used 
-  for MPI communication of DS_VNA and DS_NL
+  for MPI communication of DS_NL
   size: Pro_Snd_LAtom[numprocs][Num_Pro_Snd[ID]]
   allocation: Set_Inf_SndRcv() of truncation.c
   free:       Set_Inf_SndRcv() of truncation.c
@@ -4461,7 +4383,7 @@ int **Pro_Snd_LAtom;
  int **Pro_Snd_LAtom2;
 
   Pro_Snd_MAtom2 gives the local atomic number used 
-  for MPI communication of DS_VNA and DS_NL, and 
+  for MPI communication of DS_NL, and 
   tells us the position of array which should be stored.
   size: Pro_Snd_LAtom2[numprocs][Num_Pro_Snd[ID]]
   allocation: Set_Inf_SndRcv() of truncation.c

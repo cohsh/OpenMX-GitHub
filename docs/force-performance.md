@@ -158,8 +158,8 @@ These checks isolate derivative and thread-layout effects. The
 On 28 December 2026, [33870e4](https://github.com/cohsh/OpenMX-GitHub/commit/33870e42220b5c3b6dbcbbb919d8fe30ce69193a)
 was checked with the same [fixed-density procedure](#fixed-density-replay)
 against `f7f259b`, which evaluates the center terms independently.
-The [local reuse path](profiling.md#diagnose-force-calculations)
-changes the order of the force sum. The table gives the largest absolute
+The local reuse path of this revision changes the order of the force sum.
+It has since been replaced by [products around each projector center](profiling.md#diagnose-force-calculations). The table gives the largest absolute
 component difference before output rounding.
 
 | Input | MPI ranks × threads | Maximum difference (Ha/Bohr) |

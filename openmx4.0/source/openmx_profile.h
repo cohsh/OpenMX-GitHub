@@ -16,14 +16,10 @@ enum ProfilePoint {
   X(OVERLAP, "Overlap") \
   X(NONLOCAL, "Nonlocal") \
   X(COREHOLE, "CoreHole") \
-  X(VNA_PREPARE, "VNA_Prepare") \
-  X(VNA_REMOTE, "VNA_Remote") \
-  X(VNA_LOCAL, "VNA_Local") \
-  X(VNA_EXCHANGE, "VNA_Exchange") \
-  X(VNA_CENTER, "VNA_Center") \
   X(BARRIER, "Barrier")
 
 #define OPENMX_SCF_KERNELS(X) \
+  X(NEUTRAL_MATRIX, "Neutral_Matrix") \
   X(HAMILTONIAN_ENTRY, "Hamiltonian_Entry") \
   X(HAMILTONIAN_SETUP, "Hamiltonian_Setup") \
   X(HAMILTONIAN_POTENTIAL, "Hamiltonian_Potential") \

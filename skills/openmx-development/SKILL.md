@@ -34,7 +34,7 @@ and last valid step. Check a second caller before changing shared state.
   depends on the mixed quantity. Check the final evaluation after SCF too.
 - **Forces and stress.** Trace both observables through the relevant
   [grid](../../openmx4.0/source/force_grid.c), [projector](../../openmx4.0/source/force_projector.c)
-  or [neutral-atom](../../openmx4.0/source/force_vna.c) derivative.
+  or [neutral-atom](../../openmx4.0/source/neutral_projector.c) derivative.
   Inspect [energy assembly](../../openmx4.0/source/Total_Energy.c)
   for the reported stress normalization, then follow
   [the ionic update](../../openmx4.0/source/MD_pac.c) and the output writer.

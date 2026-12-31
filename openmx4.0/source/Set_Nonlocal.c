@@ -170,7 +170,7 @@ void Nonlocal0(double *****HNL, double ******DS_NL)
     time1 = etime - stime;
   }
 
-  ProjectorMatrix matrix = {{NONLOCAL_PROJECTOR,NULL,DS_NL,1},OneD_Nloop,
+  ProjectorMatrix matrix = {{NONLOCAL_PROJECTOR,DS_NL,1},OneD_Nloop,
                             OneD2Mc_AN,OneD2h_AN,HNL,Multiply_DS_NL};
   Finish_Spin_Projector(matrix,myid,numprocs,measure_time,&time2,&time3);
 

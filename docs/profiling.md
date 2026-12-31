@@ -269,41 +269,30 @@ Additional work such as the dual Hubbard correction falls outside
 the named regions. Comparing the individual rank times can reveal
 which ranks did the work and which arrived early at a barrier.
 
-For `scf.ProExpn.VNA on`, [the projector driver](../openmx4.0/source/force_projector.c)
-reports five counters **inside** `Force_VNA`. `Force_VNA_Prepare` includes
-projector weights, `Force_VNA_Remote` includes communication and work
-on received endpoints, and `Force_VNA_Local` covers local endpoints.
-`Force_VNA_Exchange` gathers the blocks for each projector center and
-`Force_VNA_Center` accumulates the remaining neighbor pairs.
+For `scf.ProExpn.VNA on`, [the neutral projectors](../openmx4.0/source/neutral_projector.c)
+are contracted around their centers. Each rank stores the overlaps
+between the projectors on its own atoms and all neighboring orbitals.
+One matrix product per block of up to 128 orbitals combines the density
+matrix with these overlaps, and a second contraction adds the derivatives.
+Ranks exchange density matrices and partial forces but no overlaps.
 
-For a triangular pair sum, the local endpoint loop can also accumulate
-the force on the projector center. Both endpoints and the center must
-belong to the same rank, with reciprocal neighbor entries for all three
-periodic images. Each endpoint contributes one derivative using the
-density block in the center's neighbor order. The reverse visit transposes
-the orbital indices. Each thread stores three sums per local atom.
-On-site terms, pairs spanning ranks and solvers that require both pair
-orders retain the separate center calculation.
-
-Changing the MPI partition can therefore shift work between
-`Force_VNA_Local` and `Force_VNA_Center`. Compare the enclosing
-`Force_VNA` interval and check the [forces at fixed density](force-performance.md#local-projector-reuse).
+`Neutral_Matrix` covers the matrix elements formed from the same overlaps
+inside `Set_ProExpn_VNA`. Each pair of sites is evaluated once. The
+products keep the single precision of the stored overlaps, as in the
+original program. Contributions to rows of received atoms return to
+the rank that owns them.
 
 When [DFT](../openmx4.0/source/DFT.c) requests both forces and stress
 with neutral projectors enabled, the nonmagnetic and collinear paths
-with uncontracted orbitals accumulate the neutral stress contribution
-inside the local and remote force counters. A shorter `Stress` interval
-alone can therefore reflect a shift in accounting. Compare total wall
-time and the sum of `Force` and `Stress` on each rank. Exclude nested
-counters from this sum. Standalone stress calls still compute the term
-independently.
+with uncontracted orbitals evaluate the neutral stress contribution
+inside `Force_VNA`. A shorter `Stress` interval alone can therefore
+reflect a shift in accounting. Compare total wall time and the sum of
+`Force` and `Stress` on each rank. Standalone stress calls still compute
+the term independently.
 
-With more threads than local atoms, the neutral endpoint loop splits
-each atom's neighbors into contiguous ranges. Partial forces are added
-in range order. Changing the team size can change rounding. The
-[orbital kernels](../openmx4.0/source/force_vna.c) use runtime AVX2
-selection on x86-64 with glibc and compiler support for `target_clones`.
-Other builds use the portable implementation.
+The force products call the BLAS library inside an OpenMP region. Keep
+one library thread per OpenMP thread. Contributions are stored by center and
+neighbor and added in a fixed order after the parallel region.
 
 For a change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
 before interpreting a timing difference. If independent SCF histories

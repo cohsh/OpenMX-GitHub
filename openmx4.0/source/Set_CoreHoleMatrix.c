@@ -131,7 +131,7 @@ double Set_CoreHoleMatrix(double *****HCH)
 
   OneD_Nloop = Neighbor_Pairs(&OneD2Mc_AN, &OneD2h_AN);
 
-  ProjectorMatrix matrix = {{CORE_PROJECTOR,NULL,NULL,1},OneD_Nloop,
+  ProjectorMatrix matrix = {{CORE_PROJECTOR,NULL,1},OneD_Nloop,
                             OneD2Mc_AN,OneD2h_AN,HCH,Multiply_OLP};
   Finish_Spin_Projector(matrix,myid,numprocs,measure_time,&time2,&time3);
 

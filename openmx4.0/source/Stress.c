@@ -17,6 +17,7 @@
 #include "grid_d_to_b.h"
 #include "force_density.h"
 #include "force_projector.h"
+#include "neutral_projector.h"
 #include "eh0.h"
 #include "fft_grid.h"
 #include "mpi.h"
@@ -60,14 +61,6 @@ static void reduce_thread_stress(int rank, const char *label, StressPart *parts,
   double local[9] = {0};
   Sum_Thread_Stress(parts, capacity, scale, local);
   reduce_stress(rank, label, local, enabled);
-}
-
-static void projector_stress(ProjectorKind kind, ForceDensity density, int rank, const double *saved)
-{
-  double tensor[9];
-  if (!saved) Projector_Derivatives(kind, density, tensor);
-  add_stress(rank, kind==NEUTRAL_PROJECTOR ? "  Stress: projector expansion of VNA "
-                                          : " Components of stress HNL: ", saved ? saved : tensor);
 }
 
 OPENMX_STANDALONE_DERIVATIVE(Stress)
@@ -755,7 +748,9 @@ double Stress_With_EH0(double *****H0, double ******DS_NL, double *****OLP,
     Stress4();
   }
   else if (ProExpn_VNA==1 && F_VNA_flag==1){
-    projector_stress(NEUTRAL_PROJECTOR, density, myid, vna);
+    double tensor[9];
+    if (!vna) Neutral_Derivatives(density, 0, tensor);
+    add_stress(myid, "  Stress: projector expansion of VNA ", vna ? vna : tensor);
   }
 
   dtime(&etime);
@@ -795,7 +790,9 @@ double Stress_With_EH0(double *****H0, double ******DS_NL, double *****OLP,
             Stress from non-local potentials 
   ****************************************************/
 
-  projector_stress(NONLOCAL_PROJECTOR, density, myid, NULL);
+  double nonlocal[9];
+  Projector_Derivatives(NONLOCAL_PROJECTOR, density, nonlocal);
+  add_stress(myid, " Components of stress HNL: ", nonlocal);
 
   /* begin(yshiihara) */
   /****************************************************

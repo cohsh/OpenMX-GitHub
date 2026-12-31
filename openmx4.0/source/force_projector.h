@@ -3,13 +3,10 @@
 
 #include "force_density.h"
 
-typedef enum {
-  NEUTRAL_PROJECTOR, NONLOCAL_PROJECTOR, CORE_PROJECTOR
-} ProjectorKind;
+typedef enum { NONLOCAL_PROJECTOR, CORE_PROJECTOR } ProjectorKind;
 
 typedef struct {
   ProjectorKind kind;
-  Type_DS_VNA *****neutral;
   double ******nonlocal;
   int primitive;
 } ProjectorSource;
@@ -20,9 +17,6 @@ typedef struct {
   double *****real;
   void (*multiply)(int, int, int, int, int, int, int, SpinOrbitalBlock);
 } ProjectorMatrix;
-
-void Assemble_Projector_Matrix(ProjectorMatrix matrix, int rank, int size,
-                               double *remote, double *local);
 
 /* The spin-dependent operators need no further two-center integrals. */
 void Finish_Spin_Projector(ProjectorMatrix matrix, int rank, int size,
@@ -43,8 +37,8 @@ double Stress_With_VNA(double *****h0, double ******nl, double *****olp,
     return name ## _With_VNA(h0,nl,olp,dm,edm,NULL); \
   }
 
+/* A null tensor selects the forces. */
 void Projector_Derivatives(ProjectorKind kind, ForceDensity density, double *tensor);
-void Neutral_Force(ForceDensity density, double *tensor);
 void Core_Gradient(int center, int atom, int h, int q, double *****overlap,
                    SpinOrbitalBlock x, SpinOrbitalBlock y, SpinOrbitalBlock z);
 
