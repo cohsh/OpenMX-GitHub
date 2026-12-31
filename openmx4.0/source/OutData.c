@@ -28,15 +28,11 @@
 #include "mpi.h"
 #include <omp.h>
 
-#define system_call_flag   0
-
 double complex ******CWF_Coef_NC;
 
 char CUBE_EXTENSION[20];
 char NCCUBE_EXTENSION[20];
 char write_mode[20];
-char read_mode[20];
-char append_mode[20];
 
 static void out_density();
 static void out_grid();
@@ -57,7 +53,6 @@ static void Set_Partial_Density_Grid(double *****CDM);
 static void Print_CubeTitle(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2);
 static void Print_CubeTitle2(FILE *fp,int N1,int N2,int N3,double *sc_org,int atomnum_sc,int *a_sc);
 static void Print_CubeTitle_CWF(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2);
-static void Print_CubeData(FILE *fp, char fext[], double *data, double *data1,char *op);
 static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op);
 static void Print_CubeData_MO2(FILE *fp,double *data,double *data1,char *op,int N1,int N2,int N3);
 static void Print_CubeData_CWF(FILE *fp, double *data);
@@ -78,14 +73,118 @@ static int cube_operation(const char *op)
   return -1;
 }
 
+/* Fill a piece with count lines of a field on the B grid, starting at line
+   first, as text or as binary values.  Return its size in bytes. */
+static size_t cube_piece(char *piece, const double *a, const double *b,
+                         CubeOperation operation, int first, int count)
+{
+  const size_t values = (size_t)count*Ngrid3;
+
+  a += (size_t)first*Ngrid3;
+  if (b) b += (size_t)first*Ngrid3;
+
+  if (OutData_bin_flag==0){
+    char *end = piece;
+    for (size_t i=0; i<values; i+=Ngrid3){
+      end = cube_line(end, a+i, b ? b+i : NULL, operation, Ngrid3, 1);
+    }
+    return end - piece;
+  }
+
+  double *out = (double*)piece;
+  for (size_t i=0; i<values; i++){
+    out[i] = operation==CubeSum ? a[i] + b[i]
+           : operation==CubeDifference ? a[i] - b[i] : a[i];
+  }
+  return values*sizeof(double);
+}
+
+/* Write one field of the distributed B grid as a cube file.  The host rank
+   writes the title and its own lines and then asks every other rank in turn
+   for its lines, so the file is written once and each rank holds one piece. */
+static void write_cube(const char *suffix, const double *data0, const double *data1,
+                       CubeOperation operation)
+{
+  enum { Tag = 631, PieceBytes = 1<<20 };
+  int numprocs,myid;
+  MPI_Status status;
+
+  MPI_Comm_size(mpi_comm_level1,&numprocs);
+  MPI_Comm_rank(mpi_comm_level1,&myid);
+
+  const size_t width = OutData_bin_flag==0 ? cube_line_bytes(Ngrid3) : sizeof(double)*Ngrid3;
+  int lines = My_NumGridB_AB/Ngrid3;
+  const int step = width<PieceBytes ? (int)(PieceBytes/width) : 1;
+  char *piece = malloc(width*step);
+
+  if (myid!=Host_ID){
+    int go;
+    MPI_Recv(&go, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1, &status);
+    if (go){
+      MPI_Send(&lines, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1);
+      for (int first=0; first<lines; first+=step){
+        const int count = lines-first<step ? lines-first : step;
+        const size_t bytes = cube_piece(piece, data0, data1, operation, first, count);
+        MPI_Send(piece, (int)bytes, MPI_CHAR, Host_ID, Tag, mpi_comm_level1);
+      }
+    }
+    free(piece);
+    return;
+  }
+
+  char path[YOUSO10];
+  const int length = snprintf(path, sizeof(path), "%s%s%s", filepath, filename, suffix);
+  FILE *fp = length>=0 && (size_t)length<sizeof(path) ? fopen(path, write_mode) : NULL;
+  int complete = fp!=NULL;
+
+  if (fp) Print_CubeTitle(fp,0,0.0,0.0);
+  for (int ID=0; ID<numprocs; ID++){
+    int theirs = lines;
+    if (ID!=myid){
+      const int go = fp!=NULL;
+      MPI_Send(&go, 1, MPI_INT, ID, Tag, mpi_comm_level1);
+      if (go) MPI_Recv(&theirs, 1, MPI_INT, ID, Tag, mpi_comm_level1, &status);
+    }
+    if (!fp) continue;
+    for (int first=0; first<theirs; first+=step){
+      const int count = theirs-first<step ? theirs-first : step;
+      size_t bytes = width*count;
+      if (ID==myid) bytes = cube_piece(piece, data0, data1, operation, first, count);
+      else MPI_Recv(piece, (int)bytes, MPI_CHAR, ID, Tag, mpi_comm_level1, &status);
+      if (fwrite(piece, 1, bytes, fp)!=bytes) complete = 0;
+    }
+  }
+  if (fp && fclose(fp)!=0) complete = 0;
+  if (!complete) printf("Failure of saving %s%s%s\n", filepath, filename, suffix);
+  free(piece);
+}
+
+/* Write the total density on the B grid and, when spins is set, the density
+   of each spin.  The arguments name the suffixes of the three files. */
+static void write_densities(const char *total, const char *up, const char *down, int spins)
+{
+  if (SpinP_switch==0){
+    for (int MN=0; MN<My_NumGridB_AB; MN++){
+      Density_Grid_B[0][MN] = 2.0*Density_Grid_B[0][MN];
+    }
+    write_cube(total, Density_Grid_B[0], NULL, CubeCopy);
+  }
+  else {
+    write_cube(total, Density_Grid_B[0], Density_Grid_B[1], CubeSum);
+  }
+  if (spins){
+    write_cube(up, Density_Grid_B[0], NULL, CubeCopy);
+    write_cube(down, Density_Grid_B[1], NULL, CubeCopy);
+  }
+}
+
 typedef enum { CubeHartree, CubeNeutral, CubeEffective, CubeXC } CubePotential;
 
 /* Write the cube files of one potential on the B grid. */
 static void output_potential(CubePotential field)
 {
-  int numprocs,myid;
+  int myid;
 
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
   if (field==CubeXC) final_xc_on_b(myid, 1);
 
@@ -99,20 +198,11 @@ static void output_potential(CubePotential field)
     [CubeXC]        = {{".vxc0", ".vxc1"}, Vxc_Grid_B}
   };
   const int channels = cubes[field].name[1]!=NULL && SpinP_switch>=1 ? 2 : 1;
-  const int digits = (int)log10(numprocs) + 1;
 
   for (int spin=0; spin<channels; spin++){
-    char path[YOUSO10], suffix[YOUSO10];
+    char suffix[YOUSO10];
     snprintf(suffix, sizeof(suffix), "%s%s", cubes[field].name[spin], CUBE_EXTENSION);
-    int n = snprintf(path, sizeof(path), "%s%s%s_%0*i", filepath, filename,
-                     suffix, digits, myid);
-    FILE *fp = n>=0 && (size_t)n<sizeof(path) ? fopen(path, write_mode) : NULL;
-    if (!fp){
-      printf("Failure of saving the electron density\n");
-      continue;
-    }
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-    Print_CubeData(fp, suffix, cubes[field].values[spin], NULL, NULL);
+    write_cube(suffix, cubes[field].values[spin], NULL, CubeCopy);
   }
 }
 
@@ -140,15 +230,11 @@ double OutData(char *inputfile)
     sprintf(CUBE_EXTENSION,".cube");
     sprintf(NCCUBE_EXTENSION,".nccube");
     sprintf(write_mode,"w");
-    sprintf(read_mode,"r");
-    sprintf(append_mode,"a");
   }
   else if (OutData_bin_flag==1){
     sprintf(CUBE_EXTENSION,".cube.bin");
     sprintf(NCCUBE_EXTENSION,".nccube.bin");
     sprintf(write_mode,"wb");
-    sprintf(read_mode,"rb");
-    sprintf(append_mode,"ab");
   }
 
   out_atomxyz();
@@ -290,12 +376,10 @@ void out_density()
   char file13[YOUSO10] = ".ref.dden";
   char buf[fp_bsize];          /* setvbuf */
   FILE *fp;
-  int numprocs,myid,ID,digit;
+  int myid;
 
   /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
 
   strcat(file1,CUBE_EXTENSION);
   strcat(file2,CUBE_EXTENSION);
@@ -308,106 +392,26 @@ void out_density()
        electron density - atomic charge density  
   ****************************************************/
 
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file11,digit,myid);
-
-  if ((fp = fopen(fname,write_mode)) != NULL){
-
-    setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-
-    for (MN=0; MN<My_NumGridB_AB; MN++){
-      ADensity_Grid_B[MN] = Density_Grid_B[0][MN] 
-                           +Density_Grid_B[1][MN] 
- 	                 -2.0*ADensity_Grid_B[MN];
-    }
-
-    Print_CubeData(fp,file11,ADensity_Grid_B,(void*)NULL,(void*)NULL);
+  for (MN=0; MN<My_NumGridB_AB; MN++){
+    ADensity_Grid_B[MN] = Density_Grid_B[0][MN]
+                         +Density_Grid_B[1][MN]
+                     -2.0*ADensity_Grid_B[MN];
   }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
+  write_cube(file11, ADensity_Grid_B, NULL, CubeCopy);
 
   /****************************************************
              .tden
              total electron density
+             .den0 and .den1
+             up-spin and down-spin electron densities
+             .sden 
+             spin electron density
   ****************************************************/
 
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file1,digit,myid);
+  const int spins = SpinP_switch==1 || SpinP_switch==3;
 
-  if ((fp = fopen(fname,write_mode)) != NULL){
-
-    setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-
-    if (SpinP_switch==0) {
-      for (MN=0; MN<My_NumGridB_AB; MN++){
-        Density_Grid_B[0][MN] = 2.0*Density_Grid_B[0][MN];
-      }
-      Print_CubeData(fp,file1,Density_Grid_B[0],(void*)NULL,(void*)NULL);
-    }
-    else {
-      Print_CubeData(fp,file1,Density_Grid_B[0],Density_Grid_B[1],"add");
-    }
-
-  }
-  else{
-    printf("Failure of saving the electron density\n");
-  }
-
-  /* spin polization */
-
-  if (SpinP_switch==1 || SpinP_switch==3){
-
-    /****************************************************
-                  .den0
-                  up-spin electron density
-    ****************************************************/
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file2,digit,myid);
-
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-      Print_CubeData(fp,file2,Density_Grid_B[0],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-
-    /****************************************************
-                  .den1
-                  down-spin electron density
-    ****************************************************/
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file3,digit,myid);
-
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-      Print_CubeData(fp,file3,Density_Grid_B[1],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-
-    /****************************************************
-                  .sden 
-                  spin electron density
-    ****************************************************/
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file4,digit,myid);
-
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-      Print_CubeData(fp,file4,Density_Grid_B[0],Density_Grid_B[1],"diff");
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-  }
+  write_densities(file1, file2, file3, spins);
+  if (spins) write_cube(file4, Density_Grid_B[0], Density_Grid_B[1], CubeDifference);
 
   /****************************************************
         .ncsden.xsf  
@@ -2778,173 +2782,6 @@ static void Print_CubeTitle_CWF(FILE *fp, int EigenValue_flag, double EigenValue
 
 
 
-static void Print_CubeData(FILE *fp, char fext[], double *data0, double *data1, char *op)
-{
-  int fd,myid,numprocs,ID,BN_AB,n3,cmd,c,po,num,digit,i,ret;
-  char operate[500],operate1[500],operate2[500];
-  FILE *fp1,*fp2;
-  char buf[fp_bsize];          /* setvbuf */
-
-  setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
-
-  cmd = cube_operation(op);
-  if (cmd<0) return;
-
-  /****************************************************
-                    output data 
-  ****************************************************/
-
-  if (OutData_bin_flag==0){
-
-    cube_print(fp, data0, data1, cmd, My_NumGridB_AB/Ngrid3, Ngrid3, 1);
-  }
-
-  else if (OutData_bin_flag==1){
-
-    if (op==NULL){
-      fwrite(data0, sizeof(double), My_NumGridB_AB, fp);
-    }
-    else if (strcmp(op,"add")==0){
-
-      for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-	data0[BN_AB] += data1[BN_AB]; 
-      }
-
-      fwrite(data0, sizeof(double), My_NumGridB_AB, fp);
-
-      for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-	data0[BN_AB] -= data1[BN_AB]; 
-      }
-    }
-
-    else if (strcmp(op,"diff")==0){
-
-      for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-	data0[BN_AB] -= data1[BN_AB]; 
-      }
-
-      fwrite(data0, sizeof(double), My_NumGridB_AB, fp);
-
-      for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-	data0[BN_AB] += data1[BN_AB]; 
-      }
-
-    }
-    else {
-      printf("Print_CubeData: op=%s not supported\n",op);
-      return;
-    }
-  }
-
-  /****************************************************
-  fclose(fp);
-  ****************************************************/
-
-  fd = fileno(fp); 
-  fsync(fd);
-  fclose(fp);
-
-  /****************************************************
-                       merge files
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-
-  if (myid==Host_ID){
-
-    /* check whether all the files exists. */
-
-    po = 0;
-    num = 0;
-    do {
-      for (ID=0; ID<numprocs; ID++){
-	sprintf(operate2,"%s%s%s_%0*i",filepath,filename,fext,digit,ID);
-	fp2 = fopen(operate2,"r");
-	if   (fp2==NULL) po = 1;
-        else fclose(fp2);
-      }
-
-      num++;
-
-    } while (po==1 && num<100000);
-
-    /* system call */
-
-    ret = 1;
-
-    if (system_call_flag){
-
-      sprintf(operate,"echo %s%s%s_* | xargs cat > %s%s%s",
-	      filepath,filename,fext,
-	      filepath,filename,fext);
-
-      ret = system(operate); 
-
-    }
-
-    /* if system call failed, merge files by C */
-
-    if (ret!=0) {
-
-      /* check whether the file exists, and if it exists, remove it. */
-
-      sprintf(operate1,"%s%s%s",filepath,filename,fext);
-      fp1 = fopen(operate1, read_mode);   
-
-      if (fp1!=NULL){
-	fclose(fp1); 
-	remove(operate1);
-      }
-
-      /* merge all the fraction files */
-
-      for (ID=0; ID<numprocs; ID++){
-
-	sprintf(operate1,"%s%s%s",filepath,filename,fext);
-	fp1 = fopen(operate1, append_mode);   
-	fseek(fp1,0,SEEK_END);
-
-	sprintf(operate2,"%s%s%s_%0*i",filepath,filename,fext,digit,ID);
-	fp2 = fopen(operate2,read_mode);
-
-	if (fp2!=NULL){
-	  for (c=getc(fp2); c!=EOF; c=getc(fp2))  putc(c,fp1); 
-	  fclose(fp2); 
-	}
-
-	fclose(fp1); 
-      }
-    }
-
-    /* remove all the fraction files */
-
-    /* system call */
-
-    ret = 1;
-
-    if (system_call_flag){
-
-      sprintf(operate,"echo %s%s%s_* | xargs rm -f",filepath,filename,fext);
-      ret = system(operate); 
-    }
-
-    /* remove all the fraction files if the system call failed. */
-
-    if (ret!=0) {
-
-      for (ID=0; ID<numprocs; ID++){
-        sprintf(operate,"%s%s%s_%0*i",filepath,filename,fext,digit,ID);
-        remove(operate);
-      }
-    }
-  }
-}
-
-
 static void Print_VectorData(FILE *fp, char fext[],
                              double *data0, double *data1,
                              double *data2, double *data3)
@@ -3927,13 +3764,6 @@ void out_Partial_Charge_Density()
   char file1[YOUSO10] = ".pden";
   char file2[YOUSO10] = ".pden0";
   char file3[YOUSO10] = ".pden1";
-  FILE *fp;
-  int numprocs,myid,ID,digit;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
 
   strcat(file1,CUBE_EXTENSION);
   strcat(file2,CUBE_EXTENSION);
@@ -3947,65 +3777,11 @@ void out_Partial_Charge_Density()
 
   /****************************************************
        partial electron density including both up 
-       and down spin contributions
+       and down spin contributions, and the up-spin
+       and down-spin partial electron densities
   ****************************************************/
 
-  sprintf(fname,"%s%s%s_%0*i",filepath,filename,file1,digit,myid);
-
-  if ((fp = fopen(fname,write_mode)) != NULL){
-
-    if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-
-    if (SpinP_switch==0) {
-      for (MN=0; MN<My_NumGridB_AB; MN++){
-        Density_Grid_B[0][MN] = 2.0*Density_Grid_B[0][MN];
-      }
-      Print_CubeData(fp,file1,Density_Grid_B[0],(void*)NULL,(void*)NULL);
-    }
-    else {
-      Print_CubeData(fp,file1,Density_Grid_B[0],Density_Grid_B[1],"add");
-    }
-
-  }
-  else{
-    printf("Failure of saving total partial electron density\n");
-  }
-
-  /* spin polization */
-
-  if (SpinP_switch==1){
-
-    /****************************************************
-                  up-spin electron density
-    ****************************************************/
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file2,digit,myid);
-
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-      Print_CubeData(fp,file2,Density_Grid_B[0],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-
-    /****************************************************
-                  down-spin electron density
-    ****************************************************/
-
-    sprintf(fname,"%s%s%s_%0*i",filepath,filename,file3,digit,myid);
-
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (myid==Host_ID) Print_CubeTitle(fp,0,0.0,0.0);
-      Print_CubeData(fp,file3,Density_Grid_B[1],NULL,NULL);
-    }
-    else{
-      printf("Failure of saving the electron density\n");
-    }
-  }
-
+  write_densities(file1, file2, file3, SpinP_switch==1);
 }
 
 
