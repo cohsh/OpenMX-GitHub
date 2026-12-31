@@ -2798,10 +2798,7 @@ static void Print_VectorData(FILE *fp, char fext[],
 
   MPI_Status stat;
   MPI_Request request;
-  char buf[fp_bsize];          /* setvbuf */
   FILE *fp1,*fp2;
-
-  setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
@@ -3663,9 +3660,6 @@ static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op)
   int i,i1,i2,i3;
   int GN;
   int cmd;
-  char buf[fp_bsize];          /* setvbuf */
-
-  setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
   cmd = cube_operation(op);
   if (cmd<0) return;
@@ -3719,9 +3713,6 @@ static void Print_CubeData_MO2(FILE *fp, double *data, double *data1, char *op,
 static void Print_CubeData_CWF(FILE *fp, double *data)
 {
   int i,i1,i2,i3,l1,l2,l3,m,GN,cmd;
-  char buf[fp_bsize]; /* setvbuf */
-
-  setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
   const int n1 = (2*CWF_Plot_SuperCells[0]+1)*Ngrid1;
   const int n2 = (2*CWF_Plot_SuperCells[1]+1)*Ngrid2;
