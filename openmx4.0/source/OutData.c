@@ -14,6 +14,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <math.h>
 #include <string.h>
 #include <time.h>
@@ -52,7 +53,7 @@ static void out_Partial_Charge_Density();
 static void Set_Partial_Density_Grid(double *****CDM);
 static void Print_CubeTitle(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2);
 static void Print_CubeTitle2(FILE *fp,int N1,int N2,int N3,double *sc_org,int atomnum_sc,int *a_sc);
-static void Print_CubeTitle_CWF(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2);
+static void Print_CubeTitle_CWF(FILE *fp);
 static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op);
 static void Print_CubeData_MO2(FILE *fp,double *data,double *data1,char *op,int N1,int N2,int N3);
 static void Print_CubeData_CWF(FILE *fp, double *data);
@@ -1096,7 +1097,7 @@ void out_CWF_Col()
 
 	  if ((fp = fopen(file1,write_mode)) != NULL){
 
-	    Print_CubeTitle_CWF( fp, 0, 0.0, 0.0 );
+	    Print_CubeTitle_CWF(fp);
 
 	    if      (OutData_bin_flag==0) Print_CubeData_CWF(fp,WF_Grid);
             else if (OutData_bin_flag==1) fwrite(WF_Grid, sizeof(double), Ngrid1*Ngrid2*Ngrid3*CWF_TNumGrid, fp);
@@ -1203,7 +1204,7 @@ void out_CWF_NonCol()
 
       if ( fp_okay==1 ){
 
-        if (myid==Host_ID) Print_CubeTitle_CWF( fp, 0, 0.0, 0.0 );
+        if (myid==Host_ID) Print_CubeTitle_CWF(fp);
 
 	for (spin=0; spin<=1; spin++){
 
@@ -2430,108 +2431,25 @@ void out_LNBO()
 
 	  sprintf(file1,"%s%s.LNBO_%i_%i_%i%s",filepath,filename,p+1,m,spin,CUBE_EXTENSION);
 
-          if (OutData_bin_flag==0){ 
+          if ((fp = fopen(file1,write_mode)) != NULL){
 
-	    if ((fp = fopen(file1,write_mode)) != NULL){
+            setvbuf(fp,buf,_IOFBF,fp_bsize); 
 
-	      setvbuf(fp,buf,_IOFBF,fp_bsize); 
+            Print_GridTitle(fp," Population=%*.7f   <LNBO|H|LNBO>=%*.7f\n",
+                            10,LNBO_pops[p][spin][m],10,LNBO_H[p][spin][m]);
+            Print_GridTitle(fp,"\n");
+            Print_CubeCell(fp,abs(l1)+1,abs(l2)+1,abs(l3)+1);
 
-	      fprintf(fp," Population=%10.7f   <LNBO|H|LNBO>=%10.7f\n",LNBO_pops[p][spin][m],LNBO_H[p][spin][m]);
-	      fprintf(fp,"\n");
-
-	      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-		      atomnum*(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1),Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-	      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-		      Ngrid1*(abs(l1)+1),gtv[1][1],gtv[1][2],gtv[1][3]);
-	      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-		      Ngrid2*(abs(l2)+1),gtv[2][1],gtv[2][2],gtv[2][3]);
-	      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-		      Ngrid3*(abs(l3)+1),gtv[3][1],gtv[3][2],gtv[3][3]);
-
-	      for (i=0; i<(abs(l1)+1); i++){
-		for (j=0; j<(abs(l2)+1); j++){
-		  for (k=0; k<(abs(l3)+1); k++){
-
-		    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-		      spe = WhatSpecies[ct_AN];
-		      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-			      Spe_WhatAtom[spe],
-			      Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN],
-			      Gxyz[ct_AN][1]+(double)i*tv[1][1]+(double)j*tv[2][1]+(double)k*tv[3][1],
-			      Gxyz[ct_AN][2]+(double)i*tv[1][2]+(double)j*tv[2][2]+(double)k*tv[3][2],
-			      Gxyz[ct_AN][3]+(double)i*tv[1][3]+(double)j*tv[2][3]+(double)k*tv[3][3]);
-		    }
-		  }
-		}
-	      }
-
-	      cube_print(fp, RMO_Grid, NULL, CubeCopy,
-			 (long)(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1)*Ngrid1*Ngrid2, Ngrid3, 1);
-	      fclose(fp);
-	    }
-	    else{
-	      printf("Failure of saving LNAOs\n");
-	    }
-          }
-
-          else if (OutData_bin_flag==1){ 
-
-            int itmp,n;
-            char clist[300];
-            double *dlist;
-
-	    if ((fp = fopen(file1,write_mode)) != NULL){
-
-	      setvbuf(fp,buf,_IOFBF,fp_bsize); 
-
-              sprintf(clist, " Population=%10.7f   <LNBO|H|LNBO>=%10.7f\n",LNBO_pops[p][spin][m],LNBO_H[p][spin][m]);
-              fwrite(clist, sizeof(char), 200, fp);
-
-              sprintf(clist, "\n");
-              fwrite(clist, sizeof(char), 200, fp);
-
-              itmp = atomnum*(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1); 
-	      fwrite(&itmp, sizeof(int), 1, fp);
-	      fwrite(&Grid_Origin[1], sizeof(double), 3, fp);
-              itmp = Ngrid1*(abs(l1)+1); 
-	      fwrite(&itmp, sizeof(int), 1, fp);
-	      fwrite(&gtv[1][1], sizeof(double), 3, fp);
-              itmp = Ngrid2*(abs(l2)+1); 
-	      fwrite(&itmp, sizeof(int), 1, fp);
-	      fwrite(&gtv[2][1], sizeof(double), 3, fp);
-              itmp = Ngrid3*(abs(l3)+1); 
-	      fwrite(&itmp, sizeof(int), 1, fp);
-	      fwrite(&gtv[3][1], sizeof(double), 3, fp);
-
-              dlist = (double*)malloc(sizeof(double)*atomnum*5*(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1));
-
-              n = 0;
-	      for (i=0; i<(abs(l1)+1); i++){
-		for (j=0; j<(abs(l2)+1); j++){
-		  for (k=0; k<(abs(l3)+1); k++){
-
-		    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-
-		      spe = WhatSpecies[ct_AN];
-                      dlist[n] = (double)Spe_WhatAtom[spe];                                               n++;
-		      dlist[n] = Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN];              n++;
-		      dlist[n] = Gxyz[ct_AN][1]+(double)i*tv[1][1]+(double)j*tv[2][1]+(double)k*tv[3][1]; n++;
-		      dlist[n] = Gxyz[ct_AN][2]+(double)i*tv[1][2]+(double)j*tv[2][2]+(double)k*tv[3][2]; n++;
-		      dlist[n] = Gxyz[ct_AN][3]+(double)i*tv[1][3]+(double)j*tv[2][3]+(double)k*tv[3][3]; n++;
-		    }
-		  }
-		}
-	      }
-
-              fwrite(dlist, sizeof(double), atomnum*5*(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1), fp);
-              free(dlist);
-
+            if (OutData_bin_flag==0){
+              cube_print(fp, RMO_Grid, NULL, CubeCopy, (long)(ETNumGrid/Ngrid3), Ngrid3, 1);
+            }
+            else {
               fwrite(RMO_Grid, sizeof(double), ETNumGrid, fp);
-	      fclose(fp);
-	    }
-	    else{
-	      printf("Failure of saving LNAOs\n");
-	    }
+            }
+            fclose(fp);
+          }
+          else{
+            printf("Failure of saving LNAOs\n");
           }
 
 	} /* if (myid==Host_ID) */
@@ -2549,93 +2467,95 @@ void out_LNBO()
 
 
 
+/* Write one title line of a grid file.  In a binary file it is a record of
+   200 bytes with zeros after the text. */
+void Print_GridTitle(FILE *fp, const char *format, ...)
+{
+  va_list values;
+
+  va_start(values, format);
+  if (OutData_bin_flag==0){
+    vfprintf(fp, format, values);
+  }
+  else {
+    char record[200] = {0};
+    vsnprintf(record, sizeof(record), format, values);
+    fwrite(record, sizeof(char), sizeof(record), fp);
+  }
+  va_end(values);
+}
+
+/* Write one text row of a cube header: an integer and n real numbers. */
+static void print_cube_row(FILE *fp, int head, const double *values, int n)
+{
+  fprintf(fp,"%5d",head);
+  for (int i=0; i<n; i++) fprintf(fp,"%*.6f",12,values[i]);
+  fputc('\n',fp);
+}
+
+/* The header row of an atom: its atomic number, its core charge less the
+   initial electrons and its position. */
+static void cube_atom(int Gc_AN, double row[5])
+{
+  const int spe = WhatSpecies[Gc_AN];
+
+  row[0] = Spe_WhatAtom[spe];
+  row[1] = Spe_Core_Charge[spe]-InitN_USpin[Gc_AN]-InitN_DSpin[Gc_AN];
+  for (int axis=1; axis<=3; axis++) row[axis+1] = Gxyz[Gc_AN][axis];
+}
+
+/* Write the cube header that follows the titles for n1 x n2 x n3 unit cells:
+   the origin, the grid vectors and the atoms. */
+void Print_CubeCell(FILE *fp, int n1, int n2, int n3)
+{
+  const int counts[4] = {atomnum*n1*n2*n3, Ngrid1*n1, Ngrid2*n2, Ngrid3*n3};
+
+  for (int r=0; r<4; r++){
+    const double *v = (r==0 ? Grid_Origin : gtv[r]) + 1;
+    if (OutData_bin_flag==0){
+      print_cube_row(fp, counts[r], v, 3);
+    }
+    else {
+      fwrite(&counts[r], sizeof(int), 1, fp);
+      fwrite(v, sizeof(double), 3, fp);
+    }
+  }
+
+  for (int i=0; i<n1; i++){
+    for (int j=0; j<n2; j++){
+      for (int k=0; k<n3; k++){
+        for (int ct_AN=1; ct_AN<=atomnum; ct_AN++){
+          double row[5];
+          cube_atom(ct_AN, row);
+          for (int axis=1; axis<=3; axis++){
+            if (i) row[axis+1] += i*tv[1][axis];
+            if (j) row[axis+1] += j*tv[2][axis];
+            if (k) row[axis+1] += k*tv[3][axis];
+          }
+          if (OutData_bin_flag==0) print_cube_row(fp, (int)row[0], row+1, 4);
+          else                     fwrite(row, sizeof(double), 5, fp);
+        }
+      }
+    }
+  }
+}
+
 static void Print_CubeTitle(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2)
 {
-  int ct_AN,n,spe; 
-  char clist[300];
-  double *dlist;
-
-  if (OutData_bin_flag==0){
-
-    if (EigenValue_flag==0){
-      fprintf(fp," SYS1\n SYS1\n");
-    }
-    else if (EigenValue_flag==1) {
-      fprintf(fp," Absolute eigenvalue=%10.7f (Hartree)  Relative eigenvalue=%10.7f (Hartree)\n",
-	      EigenValue,EigenValue-ChemP);
-      fprintf(fp," Chemical Potential=%10.7f (Hartree)\n",ChemP);
-    }
-    else if (EigenValue_flag==2) {
-      fprintf(fp," Population=%10.7f   <LNAO|H|LNAO>=%10.7f\n",EigenValue,EigenValue2);
-      fprintf(fp,"\n");
-    }
-
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    atomnum,Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid1,gtv[1][1],gtv[1][2],gtv[1][3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid2,gtv[2][1],gtv[2][2],gtv[2][3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid3,gtv[3][1],gtv[3][2],gtv[3][3]);
-
-    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-      spe = WhatSpecies[ct_AN];
-      fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-	      Spe_WhatAtom[spe],
-	      Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN],
-	      Gxyz[ct_AN][1],Gxyz[ct_AN][2],Gxyz[ct_AN][3]);
-    }
+  if (EigenValue_flag==0){
+    Print_GridTitle(fp," SYS1\n");
+    Print_GridTitle(fp," SYS1\n");
   }
-
-  else if (OutData_bin_flag==1){
-
-    if (EigenValue_flag==0){
-      sprintf(clist," SYS1\n"); 
-      fwrite(clist, sizeof(char), 200, fp);
-      sprintf(clist," SYS1\n"); 
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-    else if (EigenValue_flag==1) {
-      sprintf(clist," Absolute eigenvalue=%10.7f (Hartree)  Relative eigenvalue=%10.7f (Hartree)\n",
-	      EigenValue,EigenValue-ChemP);
-      fwrite(clist, sizeof(char), 200, fp);
-
-      sprintf(clist, " Chemical Potential=%10.7f (Hartree)\n",ChemP);
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-    else if (EigenValue_flag==2) {
-      sprintf(clist," Population=%10.7f   <LNAO|H|LNAO>=%10.7f\n",EigenValue,EigenValue2);
-      fwrite(clist, sizeof(char), 200, fp);
-      sprintf(clist, "\n");
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-
-    fwrite(&atomnum, sizeof(int), 1, fp);
-    fwrite(&Grid_Origin[1], sizeof(double), 3, fp);
-    fwrite(&Ngrid1, sizeof(int), 1, fp);
-    fwrite(&gtv[1][1], sizeof(double), 3, fp);
-    fwrite(&Ngrid2, sizeof(int), 1, fp);
-    fwrite(&gtv[2][1], sizeof(double), 3, fp);
-    fwrite(&Ngrid3, sizeof(int), 1, fp);
-    fwrite(&gtv[3][1], sizeof(double), 3, fp);
-
-    dlist = (double*)malloc(sizeof(double)*atomnum*5);
-
-    n = 0;
-    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-      spe = WhatSpecies[ct_AN];
-      dlist[n] = (double)Spe_WhatAtom[spe];                                  n++;
-      dlist[n] = Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN]; n++;
-      dlist[n] = Gxyz[ct_AN][1];                                             n++;
-      dlist[n] = Gxyz[ct_AN][2];                                             n++;
-      dlist[n] = Gxyz[ct_AN][3];                                             n++;
-    }
-
-    fwrite(dlist, sizeof(double), atomnum*5, fp);
-    free(dlist);
+  else if (EigenValue_flag==1) {
+    Print_GridTitle(fp," Absolute eigenvalue=%*.7f (Hartree)  Relative eigenvalue=%*.7f (Hartree)\n",
+                    10,EigenValue,10,EigenValue-ChemP);
+    Print_GridTitle(fp," Chemical Potential=%*.7f (Hartree)\n",10,ChemP);
   }
-
+  else if (EigenValue_flag==2) {
+    Print_GridTitle(fp," Population=%*.7f   <LNAO|H|LNAO>=%*.7f\n",10,EigenValue,10,EigenValue2);
+    Print_GridTitle(fp,"\n");
+  }
+  Print_CubeCell(fp,1,1,1);
 }
 
 
@@ -2643,141 +2563,27 @@ static void Print_CubeTitle(FILE *fp, int EigenValue_flag, double EigenValue, do
 static void Print_CubeTitle2(FILE *fp, int N1, int N2, int N3,
                              double *sc_org, int atomnum_sc, int *a_sc)
 {
-
-  int ct_AN,Gc_AN;
-  int spe;
+  double row[5];
 
   fprintf(fp," SYS1\n SYS1\n");
-  fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-          atomnum_sc,sc_org[1],sc_org[2],sc_org[3]);
-  fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-          N1,gtv[1][1],gtv[1][2],gtv[1][3]);
-  fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-          N2,gtv[2][1],gtv[2][2],gtv[2][3]);
-  fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-          N3,gtv[3][1],gtv[3][2],gtv[3][3]);
+  print_cube_row(fp, atomnum_sc, sc_org+1, 3);
+  print_cube_row(fp, N1, gtv[1]+1, 3);
+  print_cube_row(fp, N2, gtv[2]+1, 3);
+  print_cube_row(fp, N3, gtv[3]+1, 3);
 
-  for (ct_AN=1; ct_AN<=atomnum_sc; ct_AN++){
-    Gc_AN = a_sc[ct_AN];
-    spe = WhatSpecies[Gc_AN];
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-            Spe_WhatAtom[spe],
-            Spe_Core_Charge[spe]-InitN_USpin[Gc_AN]-InitN_DSpin[Gc_AN],
-            Gxyz[Gc_AN][1],Gxyz[Gc_AN][2],Gxyz[Gc_AN][3]);
+  for (int ct_AN=1; ct_AN<=atomnum_sc; ct_AN++){
+    cube_atom(a_sc[ct_AN], row);
+    print_cube_row(fp, (int)row[0], row+1, 4);
   }
-
 }
 
 
 
-static void Print_CubeTitle_CWF(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2)
+static void Print_CubeTitle_CWF(FILE *fp)
 {
-  int ct_AN,n,spe,Ncell,itmp,l1,l2,l3; 
-  char clist[300];
-  double *dlist,dtmp;
-
-  Ncell = (2*CWF_Plot_SuperCells[0]+1)*(2*CWF_Plot_SuperCells[1]+1)*(2*CWF_Plot_SuperCells[2]+1);
-
-  if (OutData_bin_flag==0){
-
-    if (EigenValue_flag==0){
-      fprintf(fp," SYS1\n SYS1\n");
-    }
-    else if (EigenValue_flag==1) {
-      fprintf(fp," Absolute eigenvalue=%10.7f (Hartree)  Relative eigenvalue=%10.7f (Hartree)\n",
-	      EigenValue,EigenValue-ChemP);
-      fprintf(fp," Chemical Potential=%10.7f (Hartree)\n",ChemP);
-    }
-    else if (EigenValue_flag==2) {
-      fprintf(fp," Population=%10.7f   <LNAO|H|LNAO>=%10.7f\n",EigenValue,EigenValue2);
-      fprintf(fp,"\n");
-    }
-
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    atomnum*Ncell,Grid_Origin[1],Grid_Origin[2],Grid_Origin[3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid1*(2*CWF_Plot_SuperCells[0]+1),gtv[1][1],gtv[1][2],gtv[1][3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid2*(2*CWF_Plot_SuperCells[1]+1),gtv[2][1],gtv[2][2],gtv[2][3]);
-    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf\n",
-	    Ngrid3*(2*CWF_Plot_SuperCells[2]+1),gtv[3][1],gtv[3][2],gtv[3][3]);
-
-    for (l1=0; l1<(2*CWF_Plot_SuperCells[0]+1); l1++){
-      for (l2=0; l2<(2*CWF_Plot_SuperCells[1]+1); l2++){
-	for (l3=0; l3<(2*CWF_Plot_SuperCells[2]+1); l3++){
-
-	  for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-	    spe = WhatSpecies[ct_AN];
-	    fprintf(fp,"%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-		    Spe_WhatAtom[spe],
-		    Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN],
-		    Gxyz[ct_AN][1] + (double)l1*tv[1][1] + (double)l2*tv[2][1] + (double)l3*tv[3][1],
-                    Gxyz[ct_AN][2] + (double)l1*tv[1][2] + (double)l2*tv[2][2] + (double)l3*tv[3][2],
-                    Gxyz[ct_AN][3] + (double)l1*tv[1][3] + (double)l2*tv[2][3] + (double)l3*tv[3][3] );
-	  }
-	}
-      }
-    }
-  }
-
-  else if (OutData_bin_flag==1){
-
-    if (EigenValue_flag==0){
-      sprintf(clist," SYS1\n"); 
-      fwrite(clist, sizeof(char), 200, fp);
-      sprintf(clist," SYS1\n"); 
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-    else if (EigenValue_flag==1) {
-      sprintf(clist," Absolute eigenvalue=%10.7f (Hartree)  Relative eigenvalue=%10.7f (Hartree)\n",
-	      EigenValue,EigenValue-ChemP);
-      fwrite(clist, sizeof(char), 200, fp);
-
-      sprintf(clist, " Chemical Potential=%10.7f (Hartree)\n",ChemP);
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-    else if (EigenValue_flag==2) {
-      sprintf(clist," Population=%10.7f   <LNAO|H|LNAO>=%10.7f\n",EigenValue,EigenValue2);
-      fwrite(clist, sizeof(char), 200, fp);
-      sprintf(clist, "\n");
-      fwrite(clist, sizeof(char), 200, fp);
-    }
-
-    itmp = atomnum*Ncell; 
-    fwrite(&itmp, sizeof(int), 1, fp);
-    fwrite(&Grid_Origin[1], sizeof(double), 3, fp);
-    itmp = Ngrid1*(2*CWF_Plot_SuperCells[0]+1);
-    fwrite(&itmp, sizeof(int), 1, fp);
-    fwrite(&gtv[1][1], sizeof(double), 3, fp);
-    itmp = Ngrid2*(2*CWF_Plot_SuperCells[1]+1);
-    fwrite(&itmp, sizeof(int), 1, fp);
-    fwrite(&gtv[2][1], sizeof(double), 3, fp);
-    itmp = Ngrid3*(2*CWF_Plot_SuperCells[2]+1);
-    fwrite(&itmp, sizeof(int), 1, fp);
-    fwrite(&gtv[3][1], sizeof(double), 3, fp);
-
-    dlist = (double*)malloc(sizeof(double)*atomnum*5*Ncell);
-
-    n = 0;
-
-    for (l1=0; l1<(2*CWF_Plot_SuperCells[0]+1); l1++){
-      for (l2=0; l2<(2*CWF_Plot_SuperCells[1]+1); l2++){
-        for (l3=0; l3<(2*CWF_Plot_SuperCells[2]+1); l3++){
-          for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-	    spe = WhatSpecies[ct_AN];
-	    dlist[n] = (double)Spe_WhatAtom[spe];                                  n++;
-	    dlist[n] = Spe_Core_Charge[spe]-InitN_USpin[ct_AN]-InitN_DSpin[ct_AN]; n++;
-	    dlist[n] = Gxyz[ct_AN][1] + (double)l1*tv[1][1] + (double)l2*tv[2][1] + (double)l3*tv[3][1]; n++;
-	    dlist[n] = Gxyz[ct_AN][2] + (double)l1*tv[1][2] + (double)l2*tv[2][2] + (double)l3*tv[3][2]; n++;
-	    dlist[n] = Gxyz[ct_AN][3] + (double)l1*tv[1][3] + (double)l2*tv[2][3] + (double)l3*tv[3][3]; n++;
-          }
-        }
-      }
-    }
-
-    fwrite(dlist, sizeof(double), atomnum*5*Ncell, fp);
-    free(dlist);
-  }
+  Print_GridTitle(fp," SYS1\n");
+  Print_GridTitle(fp," SYS1\n");
+  Print_CubeCell(fp,2*CWF_Plot_SuperCells[0]+1,2*CWF_Plot_SuperCells[1]+1,2*CWF_Plot_SuperCells[2]+1);
 }
 
 

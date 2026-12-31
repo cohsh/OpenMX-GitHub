@@ -562,71 +562,10 @@ static void TRAN_Current_Spin(double ***CDensity){
 
 static void Print_CubeTitle_CDensity(FILE *fp, int ispin)
 {
-  int ct_AN;
-  int spe;
-
-  if (ispin == 0) fprintf(fp, " Charge Current Density \n");
-  else fprintf(fp, " Spin Current Density \n");
-  fprintf(fp, " The component parallel to the a-axis \n");
- 
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    atomnum, Grid_Origin[1], Grid_Origin[2], Grid_Origin[3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid1, gtv[1][1], gtv[1][2], gtv[1][3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid2, gtv[2][1], gtv[2][2], gtv[2][3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid3, gtv[3][1], gtv[3][2], gtv[3][3]);
-
-  for (ct_AN = 1; ct_AN <= atomnum; ct_AN++){
-    spe = WhatSpecies[ct_AN];
-    fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-      Spe_WhatAtom[spe],
-      Spe_Core_Charge[spe] - InitN_USpin[ct_AN] - InitN_DSpin[ct_AN],
-      Gxyz[ct_AN][1], Gxyz[ct_AN][2], Gxyz[ct_AN][3]);
-  } /* for (ct_AN = 1; ct_AN <= atomnum; ct_AN++) */
-
+  Print_GridTitle(fp, ispin == 0 ? " Charge Current Density \n" : " Spin Current Density \n");
+  Print_GridTitle(fp, " The component parallel to the a-axis \n");
+  Print_CubeCell(fp, 1, 1, 1);
 } /* static void Print_CubeTitle_CDensity */
-
-static void Print_CubeTitle_CDensity_Bin(FILE *fp, int ispin)
-{
-  int ct_AN, n;
-  int spe;
-  char clist[300];
-  double *dlist;
-
-  if (ispin == 0) sprintf(clist, " Charge Current Density \n");
-  else sprintf(clist, " Spin Current Density \n");
-  fwrite(clist, sizeof(char), 200, fp);
-
-  sprintf(clist, " The component parallel to the a-axis \n");
-  fwrite(clist, sizeof(char), 200, fp);
-
-  fwrite(&atomnum, sizeof(int), 1, fp);
-  fwrite(&Grid_Origin[1], sizeof(double), 3, fp);
-  fwrite(&Ngrid1, sizeof(int), 1, fp);
-  fwrite(&gtv[1][1], sizeof(double), 3, fp);
-  fwrite(&Ngrid2, sizeof(int), 1, fp);
-  fwrite(&gtv[2][1], sizeof(double), 3, fp);
-  fwrite(&Ngrid3, sizeof(int), 1, fp);
-  fwrite(&gtv[3][1], sizeof(double), 3, fp);
-
-  dlist = (double*)malloc(sizeof(double)*atomnum * 5);
-
-  n = 0;
-  for (ct_AN = 1; ct_AN <= atomnum; ct_AN++){
-    spe = WhatSpecies[ct_AN];
-    dlist[n] = (double)Spe_WhatAtom[spe];                                  n++;
-    dlist[n] = Spe_Core_Charge[spe] - InitN_USpin[ct_AN] - InitN_DSpin[ct_AN]; n++;
-    dlist[n] = Gxyz[ct_AN][1];                                             n++;
-    dlist[n] = Gxyz[ct_AN][2];                                             n++;
-    dlist[n] = Gxyz[ct_AN][3];                                             n++;
-  }
-
-  fwrite(dlist, sizeof(double), atomnum * 5, fp);
-  free(dlist);
-}/* static void Print_CubeTitle_Bin */
-
 
 static void Print_CubeCData_CDensity(
   FILE *fp,
@@ -689,12 +628,11 @@ static void TRAN_Current_OutPutCube(double ***CDensity, int TRAN_OffDiagonalCurr
         for (igrid = 0; igrid < TNumGrid; igrid++) 
           CDensity0[igrid] = CDensity[ispin][0][igrid] / length_tv1;
 
+        Print_CubeTitle_CDensity(fp, ispin);
         if (OutData_bin_flag){
-          Print_CubeTitle_CDensity_Bin(fp, ispin);
           fwrite(CDensity0, sizeof(double), Ngrid1 * Ngrid2 * Ngrid3, fp);
         }
         else{
-          Print_CubeTitle_CDensity(fp, ispin);
           Print_CubeCData_CDensity(fp, CDensity0);
           fd = fileno(fp);
           fsync(fd);

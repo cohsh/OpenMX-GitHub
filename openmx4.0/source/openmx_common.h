@@ -4077,6 +4077,8 @@ void Allocate_DC_Overlap(int report);
 void Free_DC_Overlap(void);
 double OutData(char *inputfile);
 void Print_CubeCData_MO(FILE *fp, dcomplex *data, char *op);
+void Print_GridTitle(FILE *fp, const char *format, ...);
+void Print_CubeCell(FILE *fp, int n1, int n2, int n3);
 void init_alloc_first();
 int File_CntCoes(char *mode);
 void SCF2File(char *mode, char *inputfile);

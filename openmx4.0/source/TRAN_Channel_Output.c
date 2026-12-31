@@ -25,97 +25,13 @@ static void Print_CubeTitle_EigenChannel(
   double eigentrans,
   int ispin)
 {
-  int ct_AN;
-  int spe;
-
-  fprintf(fp, " Transmission of this channel : %10.6f \n", eigentrans);
-  fprintf(fp,
-    " E - E_{F Left} [eV] : %10.6f,  k(Frac.) = %10.6f %10.6f,  ", 
-    TRAN_Channel_energy * eV2Hartree, TRAN_Channel_kpoint[0], TRAN_Channel_kpoint[1]);
- 
-  if (SpinP_switch < 2){
-    if (ispin == 0)  fprintf(fp, "Spin = Up \n");
-    else             fprintf(fp, "Spin = Down \n");
-  }
-  else{
-    fprintf(fp, "Spin = Non-colinear \n");
-  }
-
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    atomnum, Grid_Origin[1], Grid_Origin[2], Grid_Origin[3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid1, gtv[1][1], gtv[1][2], gtv[1][3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid2, gtv[2][1], gtv[2][2], gtv[2][3]);
-  fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf\n",
-    Ngrid3, gtv[3][1], gtv[3][2], gtv[3][3]);
-
-  for (ct_AN = 1; ct_AN <= atomnum; ct_AN++){
-    spe = WhatSpecies[ct_AN];
-    fprintf(fp, "%5d%12.6lf%12.6lf%12.6lf%12.6lf\n",
-      Spe_WhatAtom[spe],
-      Spe_Core_Charge[spe] - InitN_USpin[ct_AN] - InitN_DSpin[ct_AN],
-      Gxyz[ct_AN][1], Gxyz[ct_AN][2], Gxyz[ct_AN][3]);
-  } /* for (ct_AN = 1; ct_AN <= atomnum; ct_AN++) */
-
+  Print_GridTitle(fp, " Transmission of this channel : %*.6f \n", 10, eigentrans);
+  Print_GridTitle(fp,
+    " E - E_{F Left} [eV] : %*.6f,  k(Frac.) = %*.6f %*.6f,  Spin = %s \n",
+    10, TRAN_Channel_energy * eV2Hartree, 10, TRAN_Channel_kpoint[0], 10, TRAN_Channel_kpoint[1],
+    SpinP_switch >= 2 ? "Non-colinear" : ispin == 0 ? "Up" : "Down");
+  Print_CubeCell(fp, 1, 1, 1);
 } /* static void Print_CubeTitle_EigenChannel */
-
-static void Print_CubeTitle_EigenChannel_Bin(
-  FILE *fp,
-  double *TRAN_Channel_kpoint,
-  double TRAN_Channel_energy,
-  double eigentrans,
-  int ispin)
-{
-  int ct_AN, n;
-  int spe;
-  char clist[300];
-  double *dlist;
-
-  sprintf(clist, " Transmission of this channel : %10.6f \n", eigentrans);
-  fwrite(clist, sizeof(char), 200, fp);
-
-  if (SpinP_switch < 2){
-    if (ispin == 0)
-      sprintf(clist,
-      " E - E_{F Left} [eV] : %10.6f,  k(Frac.) = %10.6f %10.6f,  Spin = Up \n",
-      TRAN_Channel_energy * eV2Hartree, TRAN_Channel_kpoint[0], TRAN_Channel_kpoint[1]);
-    else
-      sprintf(clist,
-      " E - E_{F Left} [eV] : %10.6f,  k(Frac.) = %10.6f %10.6f,  Spin = Down \n",
-      TRAN_Channel_energy * eV2Hartree, TRAN_Channel_kpoint[0], TRAN_Channel_kpoint[1]);
-  }
-  else{
-    sprintf(clist,
-      " E - E_{F Left} [eV] : %10.6f,  k(Frac.) = %10.6f %10.6f,  Spin = Non-colinear \n",
-      TRAN_Channel_energy * eV2Hartree, TRAN_Channel_kpoint[0], TRAN_Channel_kpoint[1]);
-  }
-  fwrite(clist, sizeof(char), 200, fp);
-
-  fwrite(&atomnum, sizeof(int), 1, fp);
-  fwrite(&Grid_Origin[1], sizeof(double), 3, fp);
-  fwrite(&Ngrid1, sizeof(int), 1, fp);
-  fwrite(&gtv[1][1], sizeof(double), 3, fp);
-  fwrite(&Ngrid2, sizeof(int), 1, fp);
-  fwrite(&gtv[2][1], sizeof(double), 3, fp);
-  fwrite(&Ngrid3, sizeof(int), 1, fp);
-  fwrite(&gtv[3][1], sizeof(double), 3, fp);
-
-  dlist = (double*)malloc(sizeof(double)*atomnum * 5);
-
-  n = 0;
-  for (ct_AN = 1; ct_AN <= atomnum; ct_AN++){
-    spe = WhatSpecies[ct_AN];
-    dlist[n] = (double)Spe_WhatAtom[spe];                                  n++;
-    dlist[n] = Spe_Core_Charge[spe] - InitN_USpin[ct_AN] - InitN_DSpin[ct_AN]; n++;
-    dlist[n] = Gxyz[ct_AN][1];                                             n++;
-    dlist[n] = Gxyz[ct_AN][2];                                             n++;
-    dlist[n] = Gxyz[ct_AN][3];                                             n++;
-  }
-
-  fwrite(dlist, sizeof(double), atomnum * 5, fp);
-  free(dlist);
-}/* static void Print_CubeTitle_Bin */
 
 /* Output EigenChannel in the basis space */
 
@@ -450,7 +366,7 @@ void TRAN_Output_ChannelCube(
     MO_Grid[GN].i = IMO_Grid[GN];
   } /* for (GN = 0; GN < TNumGrid; GN++) */
 
-  /* output the real part of HOMOs on grids */
+  /* output the real and imaginary parts on grids */
 
   if (myid == Host_ID){
 
@@ -463,66 +379,36 @@ void TRAN_Output_ChannelCube(
       sprintf(write_mode, "w");
     }
 
-    sprintf(file1, "%s%s.tranec%i_%i_%i_%i_r%s",
-      filepath, filename, kloop, iw, ispin, orbit, Out_Extention);
+    for (i = 0; i < 2; i++){
 
-    printf("  %s   ", file1);
+      sprintf(file1, "%s%s.tranec%i_%i_%i_%i_%s%s",
+        filepath, filename, kloop, iw, ispin, orbit, i == 0 ? "r" : "i", Out_Extention);
 
-    if ((fp = fopen(file1, write_mode)) != NULL){
+      printf(i == 0 ? "  %s   " : "  %s \n", file1);
 
-#ifdef xt3
-      setvbuf(fp, buf, _IOFBF, fp_bsize);  /* setvbuf */
-#endif
-
-      if (OutData_bin_flag){
-        Print_CubeTitle_EigenChannel_Bin(
-          fp, TRAN_Channel_kpoint, TRAN_Channel_energy, eigentrans, ispin);
-        fwrite(RMO_Grid, sizeof(double), Ngrid1 * Ngrid2 * Ngrid3, fp);
-      }
-      else{
-        Print_CubeTitle_EigenChannel(
-          fp, TRAN_Channel_kpoint, TRAN_Channel_energy, eigentrans, ispin);
-        Print_CubeCData_MO(fp, MO_Grid, "r");
-        fd = fileno(fp);
-        fsync(fd);
-      }
-
-      fclose(fp);
-    }
-    else{
-      printf("Failure of saving MOs\n");
-    }
-
-    /* output the imaginary part of HOMOs on grids */
-
-    sprintf(file1, "%s%s.tranec%i_%i_%i_%i_i%s",
-      filepath, filename, kloop, iw, ispin, orbit, Out_Extention);
-    printf("  %s \n", file1);
-
-    if ((fp = fopen(file1, write_mode)) != NULL){
+      if ((fp = fopen(file1, write_mode)) != NULL){
 
 #ifdef xt3
-      setvbuf(fp, buf, _IOFBF, fp_bsize);  /* setvbuf */
+        setvbuf(fp, buf, _IOFBF, fp_bsize);  /* setvbuf */
 #endif
 
-      if (OutData_bin_flag){
-        Print_CubeTitle_EigenChannel_Bin(
-          fp, TRAN_Channel_kpoint, TRAN_Channel_energy, eigentrans,ispin);
-        fwrite(IMO_Grid, sizeof(double), Ngrid1 * Ngrid2 * Ngrid3, fp);
+        Print_CubeTitle_EigenChannel(
+          fp, TRAN_Channel_kpoint, TRAN_Channel_energy, eigentrans, ispin);
+        if (OutData_bin_flag){
+          fwrite(i == 0 ? RMO_Grid : IMO_Grid, sizeof(double), Ngrid1 * Ngrid2 * Ngrid3, fp);
+        }
+        else{
+          Print_CubeCData_MO(fp, MO_Grid, i == 0 ? "r" : "i");
+          fd = fileno(fp);
+          fsync(fd);
+        }
+
+        fclose(fp);
       }
       else{
-        Print_CubeTitle_EigenChannel(
-          fp, TRAN_Channel_kpoint, TRAN_Channel_energy, eigentrans,ispin);
-        Print_CubeCData_MO(fp, MO_Grid, "i");
-        fd = fileno(fp);
-        fsync(fd);
+        printf("Failure of saving MOs\n");
       }
-
-      fclose(fp);
-    }
-    else{
-      printf("Failure of saving MOs\n");
-    }
+    } /* for (i = 0; i < 2; i++) */
 
   } /* if (myid == Host_ID) */
 
