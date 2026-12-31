@@ -103,7 +103,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           Cluster_DFT_Col.o Cluster_DFT_NonCol.o Cluster_DFT_Dosout.o Cluster_DFT_ON2.o Cluster_DFT_Col_LNO.o \
           band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o Band_DFT_MO.o \
           Cluster_DFT_Col_CWF.o Cluster_DFT_NonCol_CWF.o Band_DFT_Col_CWF.o Band_DFT_NonCol_CWF.o \
-          Unfolding_Bands.o Band_DFT_Dosout.o Set_Density_Grid.o Set_Orbitals_Grid.o Set_Aden_Grid.o \
+          Unfolding_Bands.o Band_DFT_Dosout.o grid_orbitals.o Set_Density_Grid.o Set_Orbitals_Grid.o Set_Aden_Grid.o \
           Gauss_Legendre.o zero_cfrac.o xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o \
           VNAF.o Dr_VNAF.o VH_AtomF.o Dr_VH_AtomF.o RF_BesselF.o QuickSort.o Nonlocal_RadialF.o \
           KumoF.o Dr_KumoF.o Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
@@ -331,8 +331,9 @@ TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_var
 
 force_density.o force_kinetic.o force_grid.o force_vna.o force_projector.o Force.o Stress.o Total_Energy.o: force_density.h
 force_vna.o force_projector.o: force_vna.h
-force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
-force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
+force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o grid_orbitals.o: cpu_dispatch.h
+grid_orbitals.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
+grid_orbitals.o: lapack_prototypes.h
 Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o force_grid.o: atom_grid.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o: grid_d_to_b.h
 OutData.o TRAN_CDen_Main.o: cube_text.h

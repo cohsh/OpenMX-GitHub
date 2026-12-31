@@ -1,64 +1,54 @@
 #ifndef OPENMX_GRID_ORBITALS_H
 #define OPENMX_GRID_ORBITALS_H
 
-#include "cpu_dispatch.h"
+#include <stddef.h>
 
-/* Contracted orbitals are indexed by orbital and then point. Ordinary
-   orbitals use point-major storage. Received rows follow overlap order. */
+/* Orbitals of one atom at the overlap points of a pair. Contracted
+   orbitals are indexed by orbital and then point. Ordinary orbitals use
+   point-major storage. Received rows follow overlap order. */
 typedef struct {
   Type_Orbs_Grid **values;
   const int *indices;
+  int contracted, count;
 } GridOrbitals;
 
-static inline GridOrbitals grid_neighbor(int rank, int atom, int h, int neighbor,
-                                         int contracted)
+static inline GridOrbitals grid_center(int atom, int h, int contracted, int count)
 {
+  return (GridOrbitals){contracted ? COrbs_Grid[atom] : Orbs_Grid[atom],
+                        GListTAtoms1[atom][h], contracted, count};
+}
+
+static inline GridOrbitals grid_neighbor(int rank, int atom, int h, int contracted, int count)
+{
+  int neighbor = natn[M2G[atom]][h];
   if (!contracted && G2ID[neighbor]!=rank)
-    return (GridOrbitals){Orbs_Grid_FNAN[atom][h], NULL};
+    return (GridOrbitals){Orbs_Grid_FNAN[atom][h], NULL, 0, count};
   int other = F_G2M[neighbor];
   return (GridOrbitals){contracted ? COrbs_Grid[other] : Orbs_Grid[other],
-                        GListTAtoms2[atom][h]};
+                        GListTAtoms2[atom][h], contracted, count};
 }
 
-static inline int grid_point(GridOrbitals orbitals, int overlap)
+/* The packed orbitals of one block of points stay in the first cache levels. */
+enum { GridBlockValues = 8192 };
+
+static inline int grid_block_points(int values)
 {
-  return orbitals.indices ? orbitals.indices[overlap] : overlap;
+  return values<GridBlockValues ? GridBlockValues/values : 1;
 }
 
-static inline const Type_Orbs_Grid *grid_row(GridOrbitals orbitals, int overlap)
+static inline int grid_block_size(int first, int points, int block)
 {
-  return orbitals.values[grid_point(orbitals, overlap)];
+  return points-first < block ? points-first : block;
 }
 
-enum { DensityBlock = 16 };
-typedef double GridOrbitalBlock[DensityBlock];
+/* Aligned storage for a block of points with the given number of values each. */
+double *grid_workspace(size_t values);
 
-static inline int grid_block_size(int first, int points)
-{
-  return points-first < DensityBlock ? points-first : DensityBlock;
-}
+/* Copy overlap points to consecutive rows of double precision orbitals. */
+void pack_orbitals(double *dest, GridOrbitals source, int first, int count);
 
-/* Repeat a valid point in inactive lanes of the last block. */
-static inline void load_orbitals(GridOrbitalBlock *dest, GridOrbitals source,
-                                 int contracted, int orbitals, int first, int count)
-{
-  for (int lane=0; lane<DensityBlock; lane++){
-    int point = grid_point(source, first+(lane<count ? lane : 0));
-    for (int i=0; i<orbitals; i++)
-      dest[i][lane] = contracted ? source.values[i][point] : source.values[point][i];
-  }
-}
-
-/* Density and its derivatives contract the same matrix row. Vectorize
-   across independent points while keeping the order of the orbitals. */
-OPENMX_INLINE void contract_grid_row(GridOrbitalBlock row, int cols,
-                                    const GridOrbitalBlock *right, const double *matrix)
-{
-  for (int lane=0; lane<DensityBlock; lane++) row[lane] = 0.0;
-  for (int j=0; j<cols; j++){
-#pragma omp simd
-    for (int lane=0; lane<DensityBlock; lane++)
-      row[lane] += right[j][lane]*matrix[j];
-  }
-}
+/* Multiply the orbitals of each point in a block by a matrix that holds
+   one row of the given width per orbital. */
+void multiply_orbitals(double *result, double *matrix, int width,
+                       GridOrbitals source, int first, int count, double *packed);
 #endif

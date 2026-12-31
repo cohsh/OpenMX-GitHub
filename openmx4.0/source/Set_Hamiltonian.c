@@ -24,72 +24,33 @@
 #include "grid_device.h"
 #include "openmx_profile.h"
 
-/* Spin, local atom, neighbor, row and column. */
-
-enum { PotentialBlock = 8 };
-
-typedef struct {
-  GridOrbitals left, right;
-  const int *grid;
-  int rows, cols;
-  double **matrix[4];
-} PotentialPair;
-
-/* Adjacent rows reuse the same neighbor orbitals. Keep the original
-   order of the grid points in each matrix element. */
-OPENMX_INLINE void update_rows(const PotentialPair *pair, int spin, int first,
-                               int rows, int count, const double *weight,
-                               const Type_Orbs_Grid *const *left,
-                               const double right[][pair->cols])
-{
-  double factor[2][PotentialBlock];
-  for (int r=0; r<rows; r++)
-    for (int p=0; p<count; p++) factor[r][p] = weight[p]*left[p][first+r];
-
-  double **matrix = pair->matrix[spin]+first;
-#pragma omp simd
-  for (int j=0; j<pair->cols; j++){
-    double value[2];
-    for (int r=0; r<rows; r++) value[r] = matrix[r][j];
-    for (int p=0; p<count; p++)
-      for (int r=0; r<rows; r++) value[r] += factor[r][p]*right[p][j];
-    for (int r=0; r<rows; r++) matrix[r][j] = value[r];
-  }
-}
-
-OPENMX_INLINE void add_potential_block(const PotentialPair *pair, int first, int count)
-{
-  const Type_Orbs_Grid *left[PotentialBlock];
-  double right[PotentialBlock][pair->cols];
-  int grid[PotentialBlock];
-  for (int p=0; p<count; p++){
-    int point = first+p;
-    left[p] = grid_row(pair->left, point);
-    grid[p] = pair->grid[grid_point(pair->left, point)];
-    /* Convert each orbital once for all rows and spin channels. */
-    const Type_Orbs_Grid *values = grid_row(pair->right, point);
-    for (int j=0; j<pair->cols; j++) right[p][j] = values[j];
-  }
-
-  for (int spin=0; spin<=SpinP_switch; spin++){
-    double weight[PotentialBlock];
-    for (int p=0; p<count; p++) weight[p] = GridVol*Vpot_Grid[spin][grid[p]];
-
-    int i = 0;
-    for (; i+1<pair->rows; i+=2)
-      update_rows(pair, spin, i, 2, count, weight, left, right);
-    if (i<pair->rows)
-      update_rows(pair, spin, i, 1, count, weight, left, right);
-  }
-}
-
+/* Integrate the potential for one pair and all spin channels. The sum has
+   a row of neighbor orbitals for each spin and central orbital. */
 OPENMX_AVX2
-static void integrate_pair(const PotentialPair *pair, int points)
+static void integrate_pair(int atom, GridOrbitals left, GridOrbitals right,
+                           int points, double *work, double *sum)
 {
-  int first = 0;
-  for (; first<=points-PotentialBlock; first+=PotentialBlock)
-    add_potential_block(pair, first, PotentialBlock);
-  for (; first<points; first++) add_potential_block(pair, first, 1);
+  const int spins = SpinP_switch+1, *grid = MGridListAtom[atom];
+  int cols = right.count, width = spins*left.count;
+  const int block = grid_block_points(width+cols);
+  double *packed = work+(size_t)block*width, one = 1.0;
+  for (int k=0; k<width*cols; k++) sum[k] = 0.0;
+
+  for (int first=0; first<points; first+=block){
+    int count = grid_block_size(first, points, block);
+    double *row = work;
+    for (int p=first; p<first+count; p++){
+      const int point = left.indices[p];
+      const Type_Orbs_Grid *values = left.values[point];
+      for (int spin=0; spin<spins; spin++, row+=left.count){
+        const double weight = GridVol*Vpot_Grid[spin][grid[point]];
+        for (int i=0; i<left.count; i++) row[i] = weight*values[i];
+      }
+    }
+    pack_orbitals(packed, right, first, count);
+    F77_NAME(dgemm,DGEMM)("N","T",&cols,&width,&count,&one,packed,&cols,
+                          work,&width,&one,sum,&cols);
+  }
 }
 
 static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix)
@@ -97,32 +58,35 @@ static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix
 #ifdef OPENMX_CUDA_GRID
   if (grid_device_potential(matrix)) return;
 #endif
+  const int spins = SpinP_switch+1;
+  const size_t size = List_YOUSO[7];
   /* Keep the cyclic assignment of atom pairs without building two lists
      of indices on every SCF step. Each block belongs to one thread. */
 #pragma omp parallel
   {
     const int threads = omp_get_num_threads();
     int h = omp_get_thread_num();
+    double *work = grid_workspace((spins+1)*size), *sum = grid_workspace(spins*size*size);
     for (int atom=1; atom<=Matomnum; atom++){
       const int global = M2G[atom];
       const int pairs = FNAN[global]+1;
       for (; h<pairs; h+=threads){
         int points = NumOLG[atom][h];
         if (points==0) continue;
-        int neighbor = natn[global][h];
-        PotentialPair pair;
-        pair.left = (GridOrbitals){Orbs_Grid[atom], GListTAtoms1[atom][h]};
-        pair.right = grid_neighbor(rank, atom, h, neighbor, 0);
-        pair.grid = MGridListAtom[atom];
-        pair.rows = orbitals[WhatSpecies[global]];
-        pair.cols = orbitals[WhatSpecies[neighbor]];
-        for (int spin=0; spin<=SpinP_switch; spin++) pair.matrix[spin] = matrix[spin][atom][h];
+        GridOrbitals left = grid_center(atom, h, 0, orbitals[WhatSpecies[global]]);
+        GridOrbitals right = grid_neighbor(rank, atom, h, 0, orbitals[WhatSpecies[natn[global][h]]]);
+        integrate_pair(atom, left, right, points, work, sum);
 
-        integrate_pair(&pair, points);
+        const double *value = sum;
+        for (int spin=0; spin<spins; spin++)
+          for (int i=0; i<left.count; i++, value+=right.count)
+            for (int j=0; j<right.count; j++) matrix[spin][atom][h][i][j] += value[j];
       }
       /* Offset of this thread's next pair relative to the next atom. */
       h -= pairs;
     }
+    free(sum);
+    free(work);
   }
 }
 

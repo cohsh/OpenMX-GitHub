@@ -2,7 +2,9 @@
 #define OPENMX_CPU_DISPATCH_H
 
 /* Generate both kernels from one implementation when the compiler and
-   C library support runtime selection. Other targets use the default. */
+   C library support runtime selection. Other targets use the default.
+   Clone static functions only, because some compilers export the selected
+   kernel under another name. */
 #if defined(__x86_64__) && defined(__GLIBC__) && defined(__has_attribute)
 #if __has_attribute(target_clones)
 #define OPENMX_AVX2 __attribute__((target_clones("avx2","default")))
