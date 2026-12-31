@@ -38,7 +38,6 @@ char write_mode[20];
 static void out_density();
 static void out_grid();
 static void out_atomxyz();
-static void out_atomxsf();
 static void out_coordinates_bulk();
 static void out_Cluster_MO();
 static void out_CWF_Col();
@@ -57,12 +56,6 @@ static void Print_CubeTitle_CWF(FILE *fp);
 static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op);
 static void Print_CubeData_MO2(FILE *fp,double *data,double *data1,char *op,int N1,int N2,int N3);
 static void Print_CubeData_CWF(FILE *fp, double *data);
-static void Print_VectorData(FILE *fp, char fext[],
-                             double *data0, double *data1,
-                             double *data2, double *data3);
-static void Print_VectorData_bin(FILE *fp, char fext[],
-                                 double *data0, double *data1,
-                                 double *data2, double *data3);
 
 /* The operation named by a caller of a cube writer: NULL, "add" or "diff". */
 static int cube_operation(const char *op)
@@ -74,15 +67,89 @@ static int cube_operation(const char *op)
   return -1;
 }
 
-/* Fill a piece with count lines of a field on the B grid, starting at line
-   first, as text or as binary values.  Return its size in bytes. */
-static size_t cube_piece(char *piece, const double *a, const double *b,
-                         CubeOperation operation, int first, int count)
+/* A field on the distributed B grid that goes to a file line by line along the
+   third axis, as text or as binary values. */
+typedef struct GridField {
+  const double *data[4];
+  CubeOperation operation;
+  size_t width;   /* largest size of a written line in bytes */
+  /* Fill a piece with count lines of this rank from line first and return its size. */
+  size_t (*fill)(char *piece, const struct GridField *field, int first, int count);
+  void (*head)(FILE *fp);
+} GridField;
+
+/* Write one file.  The host rank writes the head and its own lines and then
+   asks every other rank in turn for its lines, so the file is written once and
+   each rank holds one piece. */
+static void write_field(const char *suffix, const GridField *field)
+{
+  enum { Tag = 631, PieceBytes = 1<<20 };
+  int numprocs,myid;
+  MPI_Status status;
+
+  MPI_Comm_size(mpi_comm_level1,&numprocs);
+  MPI_Comm_rank(mpi_comm_level1,&myid);
+
+  int lines = My_NumGridB_AB/Ngrid3;
+  const int step = field->width<PieceBytes ? (int)(PieceBytes/field->width) : 1;
+  const size_t capacity = field->width*step;
+  char *piece = malloc(capacity);
+
+  if (myid!=Host_ID){
+    int go;
+    MPI_Recv(&go, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1, &status);
+    if (go){
+      MPI_Send(&lines, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1);
+      for (int first=0; first<lines; first+=step){
+        const int count = lines-first<step ? lines-first : step;
+        const size_t bytes = field->fill(piece, field, first, count);
+        MPI_Send(piece, (int)bytes, MPI_CHAR, Host_ID, Tag, mpi_comm_level1);
+      }
+    }
+    free(piece);
+    return;
+  }
+
+  char path[YOUSO10];
+  const int length = snprintf(path, sizeof(path), "%s%s%s", filepath, filename, suffix);
+  FILE *fp = length>=0 && (size_t)length<sizeof(path) ? fopen(path, write_mode) : NULL;
+  int complete = fp!=NULL;
+
+  if (fp) field->head(fp);
+  for (int ID=0; ID<numprocs; ID++){
+    int theirs = lines;
+    if (ID!=myid){
+      const int go = fp!=NULL;
+      MPI_Send(&go, 1, MPI_INT, ID, Tag, mpi_comm_level1);
+      if (go) MPI_Recv(&theirs, 1, MPI_INT, ID, Tag, mpi_comm_level1, &status);
+    }
+    if (!fp) continue;
+    for (int first=0; first<theirs; first+=step){
+      size_t bytes;
+      if (ID==myid){
+        bytes = field->fill(piece, field, first, theirs-first<step ? theirs-first : step);
+      }
+      else {
+        int received;
+        MPI_Recv(piece, (int)capacity, MPI_CHAR, ID, Tag, mpi_comm_level1, &status);
+        MPI_Get_count(&status, MPI_CHAR, &received);
+        bytes = received;
+      }
+      if (fwrite(piece, 1, bytes, fp)!=bytes) complete = 0;
+    }
+  }
+  if (fp && fclose(fp)!=0) complete = 0;
+  if (!complete) printf("Failure of saving %s%s%s\n", filepath, filename, suffix);
+  free(piece);
+}
+
+/* The lines of a cube file: a field, or the sum or difference of two. */
+static size_t cube_piece(char *piece, const GridField *field, int first, int count)
 {
   const size_t values = (size_t)count*Ngrid3;
-
-  a += (size_t)first*Ngrid3;
-  if (b) b += (size_t)first*Ngrid3;
+  const double *a = field->data[0] + (size_t)first*Ngrid3;
+  const double *b = field->data[1] ? field->data[1] + (size_t)first*Ngrid3 : NULL;
+  const CubeOperation operation = field->operation;
 
   if (OutData_bin_flag==0){
     char *end = piece;
@@ -100,64 +167,121 @@ static size_t cube_piece(char *piece, const double *a, const double *b,
   return values*sizeof(double);
 }
 
-/* Write one field of the distributed B grid as a cube file.  The host rank
-   writes the title and its own lines and then asks every other rank in turn
-   for its lines, so the file is written once and each rank holds one piece. */
+static void cube_head(FILE *fp)
+{
+  Print_CubeTitle(fp,0,0.0,0.0);
+}
+
 static void write_cube(const char *suffix, const double *data0, const double *data1,
                        CubeOperation operation)
 {
-  enum { Tag = 631, PieceBytes = 1<<20 };
+  const GridField cube = {
+    {data0, data1}, operation,
+    OutData_bin_flag==0 ? cube_line_bytes(Ngrid3) : sizeof(double)*Ngrid3, cube_piece, cube_head
+  };
+  write_field(suffix, &cube);
+}
+
+/* A vector file holds a row for a point: its symbol, its position in Angstrom
+   and the vector there.  Fill the row and return its size. */
+enum { VectorRowBytes = 4 + 6*(1+CubeNumberWidth) + 1 };
+
+static size_t vector_row(char *out, int binary, const char *symbol, const double row[6])
+{
+  if (binary){
+    memcpy(out, row, 6*sizeof(double));
+    return 6*sizeof(double);
+  }
+  char *end = out;
+  while (*symbol) *end++ = *symbol++;
+  for (int i=0; i<6; i++, end+=CubeNumberWidth){
+    *end++ = ' ';
+    cube_number(end, row[i]);
+  }
+  *end++ = '\n';
+  return end - out;
+}
+
+/* Write a vector at a point of the grid given in Bohr. */
+void Print_VectorPoint(FILE *fp, const double *xyz, double vx, double vy, double vz)
+{
+  const double row[6] = {BohrR*xyz[0], BohrR*xyz[1], BohrR*xyz[2], vx, vy, vz};
+  char text[VectorRowBytes];
+
+  fwrite(text, 1, vector_row(text, OutData_bin_flag, "X", row), fp);
+}
+
+/* The Cartesian components of a vector with the given length and polar angles. */
+static void polar_vector(double *v, double length, double theta, double phi)
+{
+  v[0] = length*sin(theta)*cos(phi);
+  v[1] = length*sin(theta)*sin(phi);
+  v[2] = length*cos(theta);
+}
+
+/* The spin density is written as a vector at every fourth point along each axis. */
+enum { VectorStep = 4 };
+
+static size_t spin_piece(char *piece, const GridField *field, int first, int count)
+{
   int numprocs,myid;
-  MPI_Status status;
+  char *end = piece;
 
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
+  const int start = (myid*Ngrid1*Ngrid2+numprocs-1)/numprocs;
 
-  const size_t width = OutData_bin_flag==0 ? cube_line_bytes(Ngrid3) : sizeof(double)*Ngrid3;
-  int lines = My_NumGridB_AB/Ngrid3;
-  const int step = width<PieceBytes ? (int)(PieceBytes/width) : 1;
-  char *piece = malloc(width*step);
-
-  if (myid!=Host_ID){
-    int go;
-    MPI_Recv(&go, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1, &status);
-    if (go){
-      MPI_Send(&lines, 1, MPI_INT, Host_ID, Tag, mpi_comm_level1);
-      for (int first=0; first<lines; first+=step){
-        const int count = lines-first<step ? lines-first : step;
-        const size_t bytes = cube_piece(piece, data0, data1, operation, first, count);
-        MPI_Send(piece, (int)bytes, MPI_CHAR, Host_ID, Tag, mpi_comm_level1);
-      }
+  for (int line=first; line<first+count; line++){
+    const int n1 = (start+line)/Ngrid2, n2 = (start+line) % Ngrid2;
+    if (n1 % VectorStep || n2 % VectorStep) continue;
+    for (int n3=0; n3<Ngrid3; n3+=VectorStep){
+      const int BN = line*Ngrid3 + n3;
+      double Cxyz[4],row[6];
+      Get_Grid_XYZ((start+line)*Ngrid3+n3, Cxyz);
+      for (int i=0; i<3; i++) row[i] = BohrR*Cxyz[i+1];
+      polar_vector(row+3, field->data[0][BN]-field->data[1][BN], field->data[2][BN], field->data[3][BN]);
+      end += vector_row(end, OutData_bin_flag, "X", row);
     }
-    free(piece);
+  }
+  return end - piece;
+}
+
+static void spin_head(FILE *fp)
+{
+  Print_VectorHead(fp, OutData_bin_flag, ((Ngrid1+VectorStep-1)/VectorStep)*
+                   ((Ngrid2+VectorStep-1)/VectorStep)*((Ngrid3+VectorStep-1)/VectorStep));
+  Print_VectorAtoms(fp);
+}
+
+static void write_spin_vectors(void)
+{
+  const GridField spin = {
+    {Density_Grid_B[0], Density_Grid_B[1], Density_Grid_B[2], Density_Grid_B[3]}, CubeCopy,
+    (size_t)VectorRowBytes*((Ngrid3+VectorStep-1)/VectorStep), spin_piece, spin_head
+  };
+  write_field(OutData_bin_flag==0 ? ".ncsden.xsf" : ".ncsden.xsf.bin", &spin);
+}
+
+/* Write a text file with a vector at each atom, whose length is a, or a - b. */
+static void write_atom_vectors(const char *suffix, const double *a, const double *b,
+                               const double *theta, const double *phi)
+{
+  char path[YOUSO10],text[VectorRowBytes];
+  FILE *fp;
+
+  snprintf(path, sizeof(path), "%s%s%s", filepath, filename, suffix);
+  if ((fp = fopen(path,"w")) == NULL){
+    printf("Failure of saving %s\n", path);
     return;
   }
-
-  char path[YOUSO10];
-  const int length = snprintf(path, sizeof(path), "%s%s%s", filepath, filename, suffix);
-  FILE *fp = length>=0 && (size_t)length<sizeof(path) ? fopen(path, write_mode) : NULL;
-  int complete = fp!=NULL;
-
-  if (fp) Print_CubeTitle(fp,0,0.0,0.0);
-  for (int ID=0; ID<numprocs; ID++){
-    int theirs = lines;
-    if (ID!=myid){
-      const int go = fp!=NULL;
-      MPI_Send(&go, 1, MPI_INT, ID, Tag, mpi_comm_level1);
-      if (go) MPI_Recv(&theirs, 1, MPI_INT, ID, Tag, mpi_comm_level1, &status);
-    }
-    if (!fp) continue;
-    for (int first=0; first<theirs; first+=step){
-      const int count = theirs-first<step ? theirs-first : step;
-      size_t bytes = width*count;
-      if (ID==myid) bytes = cube_piece(piece, data0, data1, operation, first, count);
-      else MPI_Recv(piece, (int)bytes, MPI_CHAR, ID, Tag, mpi_comm_level1, &status);
-      if (fwrite(piece, 1, bytes, fp)!=bytes) complete = 0;
-    }
+  Print_VectorHead(fp, 0, 0);
+  for (int ct_AN=1; ct_AN<=atomnum; ct_AN++){
+    double row[6];
+    for (int i=0; i<3; i++) row[i] = BohrR*Gxyz[ct_AN][i+1];
+    polar_vector(row+3, b ? a[ct_AN]-b[ct_AN] : a[ct_AN], theta[ct_AN], phi[ct_AN]);
+    fwrite(text, 1, vector_row(text, 0, Atom_Symbol[Spe_WhatAtom[WhatSpecies[ct_AN]]], row), fp);
   }
-  if (fp && fclose(fp)!=0) complete = 0;
-  if (!complete) printf("Failure of saving %s%s%s\n", filepath, filename, suffix);
-  free(piece);
+  fclose(fp);
 }
 
 /* Write the total density on the B grid and, when spins is set, the density
@@ -360,24 +484,12 @@ double OutData(char *inputfile)
 
 void out_density()
 {
-  int ct_AN,spe,i1,i2,i3,GN,i,j,k;
-  int MN,fd;
-  double x,y,z,vx,vy,vz;
-  double phi,theta,sden,oden;
-  double xmin,ymin,zmin,xmax,ymax,zmax;
-  char fname[YOUSO10];
   char file1[YOUSO10] = ".tden";
   char file2[YOUSO10] = ".den0";
   char file3[YOUSO10] = ".den1";
   char file4[YOUSO10] = ".sden";
-  char file9[YOUSO10] = ".nc.xsf";
-  char file10[YOUSO10] = ".ncsden.xsf";
   char file11[YOUSO10] = ".dden";
-  char file12[YOUSO10] = ".nco.xsf";
-  char file13[YOUSO10] = ".ref.dden";
-  char buf[fp_bsize];          /* setvbuf */
-  FILE *fp;
-  int myid;
+  int MN,myid;
 
   /* MPI */
   MPI_Comm_rank(mpi_comm_level1,&myid);
@@ -417,125 +529,20 @@ void out_density()
   /****************************************************
         .ncsden.xsf  
         spin electron density with a spin vector
+        .nc.xsf
+        noncollinear spin density by Mulliken population
+        .nco.xsf
+        noncollinear orbital magnetic moment by the
+        on-site approximation
   ****************************************************/
 
   if (SpinP_switch==3){
-
-    /* for XCrysDen, *.ncsden.xsf */
-
-    sprintf(fname,"%s%s%s%i",filepath,filename,file10,myid);
-    if ((fp = fopen(fname,write_mode)) != NULL){
-
-      if (OutData_bin_flag==0){
-        Print_VectorData(fp,file10,Density_Grid_B[0],Density_Grid_B[1],
-  		         Density_Grid_B[2],Density_Grid_B[3]);
-      }
-
-      else if (OutData_bin_flag==1){
-        Print_VectorData_bin(fp,file10,Density_Grid_B[0],Density_Grid_B[1],
-  		             Density_Grid_B[2],Density_Grid_B[3]);
-      } 
-
-    }
-    else{
-      printf("Failure of saving the electron spin density with a vector\n");
-    }
-
-    /* non-collinear spin density by Mulliken population */
-
+    write_spin_vectors();
     if (myid==Host_ID){
-
-      /* for XCrysDen, *.nc.xsf */
-
-      sprintf(fname,"%s%s%s",filepath,filename,file9);
-      if ((fp = fopen(fname,"w")) != NULL){
-
-        setvbuf(fp,buf,_IOFBF,fp_bsize); 
-
-        fprintf(fp,"CRYSTAL\n");
-        fprintf(fp,"PRIMVEC\n");
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-        fprintf(fp,"PRIMCOORD\n");
-        fprintf(fp,"%4d 1\n",atomnum);
-
-        for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-	  i = WhatSpecies[ct_AN];
-          j = Spe_WhatAtom[i];
-
-	  theta = Angle0_Spin[ct_AN];
-	  phi   = Angle1_Spin[ct_AN];
-	  sden = InitN_USpin[ct_AN] - InitN_DSpin[ct_AN];
-
-	  vx = sden*sin(theta)*cos(phi);
-	  vy = sden*sin(theta)*sin(phi);
-	  vz = sden*cos(theta);
-  
-	  fprintf(fp,"%s %13.3E %13.3E %13.3E %13.3E %13.3E %13.3E\n",
-  	          Atom_Symbol[j],
-		  BohrR*Gxyz[ct_AN][1],
-		  BohrR*Gxyz[ct_AN][2],
-		  BohrR*Gxyz[ct_AN][3],
-		  vx,vy,vz);
- 	}
-
-	fd = fileno(fp); 
-	fsync(fd);
-        fclose(fp);
-      }
-      else{
-        printf("Failure of saving the Mulliken spin vector\n");
-      }
-
-      /* non-collinear obital magnetic moment by 'on-site' approximation */
-      /* for XCrysDen  .xsf */
-
-      sprintf(fname,"%s%s%s",filepath,filename,file12);
-      if ((fp = fopen(fname,"w")) != NULL){
-
-        setvbuf(fp,buf,_IOFBF,fp_bsize); 
-
-        fprintf(fp,"CRYSTAL\n");
-        fprintf(fp,"PRIMVEC\n");
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-        fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-        fprintf(fp,"PRIMCOORD\n");
-        fprintf(fp,"%4d 1\n",atomnum);
-
-        for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
-
-	  i = WhatSpecies[ct_AN];
-          j = Spe_WhatAtom[i];
-
-          theta = Angle0_Orbital[ct_AN];
-          phi   = Angle1_Orbital[ct_AN];
-          oden  = OrbitalMoment[ct_AN];
-
-          vx = oden*sin(theta)*cos(phi);
-          vy = oden*sin(theta)*sin(phi);
-          vz = oden*cos(theta);
-
-	  fprintf(fp,"%s %13.3E %13.3E %13.3E %13.3E %13.3E %13.3E\n",
-  	          Atom_Symbol[j],
-		  BohrR*Gxyz[ct_AN][1],
-		  BohrR*Gxyz[ct_AN][2],
-		  BohrR*Gxyz[ct_AN][3],
-		  vx,vy,vz);
- 	}
-
-	fd = fileno(fp); 
-	fsync(fd);
-        fclose(fp);
-      }
-      else{
-        printf("Failure of saving orbital magnetic moments\n");
-      }
-  
-    } /* if (myid==Host_ID) */
-  } /* if (SpinP_switch==3) */
-
+      write_atom_vectors(".nc.xsf", InitN_USpin, InitN_DSpin, Angle0_Spin, Angle1_Spin);
+      write_atom_vectors(".nco.xsf", OrbitalMoment, NULL, Angle0_Orbital, Angle1_Orbital);
+    }
+  }
 }
 
 
@@ -679,58 +686,6 @@ static void out_atomxyz()
     }
     else{
       printf("could not save the xyz file\n");
-    }
-  }
-}
-
-
-
-static void out_atomxsf()
-{
-  int ct_AN,spe,i1,i2,i3,GN,i,j,k,fd;
-  char filexsf[YOUSO10] = ".coord.xsf";
-  char buf[fp_bsize];          /* setvbuf */
-  FILE *fp;
-  int numprocs,myid,ID;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-                cartesian coordinates
-  ****************************************************/
-
-  if (myid==Host_ID){
-
-    fnjoint(filepath,filename,filexsf);
-    if ((fp = fopen(filexsf,"w")) != NULL){
-
-      setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
-
-      fprintf(fp,"CRYSTAL\n");
-      fprintf(fp,"PRIMVEC\n");
-      fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-      fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-      fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-      fprintf(fp,"PRIMCOORD 1\n");
-      fprintf(fp,"%4d %d\n",atomnum, 1);
-
-      for (k=1; k<=atomnum; k++){
-        i = WhatSpecies[k];
-        /*j = Spe_WhatAtom[i];*/
-        fprintf(fp,"%4d  %8.5f  %8.5f  %8.5f  %8.5f  %8.5f  %8.5f\n",
-	        Spe_WhatAtom[i],               
-	        Gxyz[k][1]*BohrR,Gxyz[k][2]*BohrR,Gxyz[k][3]*BohrR,
-	        Gxyz[k][24],Gxyz[k][25],Gxyz[k][26]);
-      }
-
-      fd = fileno(fp); 
-      fsync(fd);
-      fclose(fp);
-    }
-    else{
-      printf("failure of saving coord.xsf file\n");
     }
   }
 }
@@ -2588,343 +2543,42 @@ static void Print_CubeTitle_CWF(FILE *fp)
 
 
 
-static void Print_VectorData(FILE *fp, char fext[],
-                             double *data0, double *data1,
-                             double *data2, double *data3)
+/* Write the head of a vector file: the titles, the lattice vectors in Angstrom
+   and the number of atoms and of grid points. */
+void Print_VectorHead(FILE *fp, int binary, int points)
 {
-  int i,j,k,i1,i2,i3,c,GridNum,fd;
-  int GN_AB,n1,n2,n3,interval;
-  int BN_AB,N2D,GNs,GN;
-  double x,y,z,vx,vy,vz;
-  double sden,Cxyz[4],theta,phi;
-  int numprocs,myid,ID;
-  char operate[300];
-  char operate1[300];
-  char operate2[300];
+  if (binary){
+    Print_GridTitle(fp,"CRYSTAL\n");
+    Print_GridTitle(fp,"PRIMVEC\n");
+  }
+  else fprintf(fp,"CRYSTAL\nPRIMVEC\n");
 
-  MPI_Status stat;
-  MPI_Request request;
-  FILE *fp1,*fp2;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /****************************************************
-                    output data 
-  ****************************************************/
-
-  /* for XCrysDen */ 
-
-  interval = 4;
-
-  if (myid==Host_ID){
-    fprintf(fp,"CRYSTAL\n");
-    fprintf(fp,"PRIMVEC\n");
-    fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-    fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-    fprintf(fp," %10.6f %10.6f %10.6f\n",BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-
-    GridNum = 0;
-    for (n1=0; n1<Ngrid1; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-	for (n3=0; n3<Ngrid3; n3++){
-	  if (n1%interval==0 && n2%interval==0 && n3%interval==0) GridNum++;
-	}
-      }
-    }
-
-    fprintf(fp,"PRIMCOORD\n");
-    fprintf(fp,"%4d 1\n",atomnum+GridNum);
-
-    for (k=1; k<=atomnum; k++){
-      i = WhatSpecies[k];
-      j = Spe_WhatAtom[i];
-      fprintf(fp,"%s   %8.5f  %8.5f  %8.5f   0.0 0.0 0.0\n",
-	      Atom_Symbol[j],
-	      Gxyz[k][1]*BohrR,
-	      Gxyz[k][2]*BohrR,
-	      Gxyz[k][3]*BohrR );
-    }
+  for (int i=1; i<=3; i++){
+    const double row[3] = {BohrR*tv[i][1], BohrR*tv[i][2], BohrR*tv[i][3]};
+    if (binary) fwrite(row, sizeof(double), 3, fp);
+    else fprintf(fp," %*.6f %*.6f %*.6f\n",10,row[0],10,row[1],10,row[2]);
   }
 
-  /****************************************************
-                 fprintf vector data
-  ****************************************************/
-
-  N2D = Ngrid1*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid3;
-
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-   
-    GN_AB = BN_AB + GNs;
-    n1 = GN_AB/(Ngrid2*Ngrid3);
-    n2 = (GN_AB - n1*(Ngrid2*Ngrid3))/Ngrid3;
-    n3 = GN_AB - n1*(Ngrid2*Ngrid3) - n2*Ngrid3;
-
-    if (n1%interval==0 && n2%interval==0 && n3%interval==0){
-
-      GN = n1*Ngrid2*Ngrid3 + n2*Ngrid3 + n3; 
-
-      Get_Grid_XYZ(GN,Cxyz);
-      x = Cxyz[1];
-      y = Cxyz[2];
-      z = Cxyz[3];
-
-      sden  = data0[BN_AB] - data1[BN_AB];
-      theta = data2[BN_AB];
-      phi   = data3[BN_AB];
-
-      vx = sden*sin(theta)*cos(phi);
-      vy = sden*sin(theta)*sin(phi);
-      vz = sden*cos(theta);
-
-      fprintf(fp,"X %13.3E %13.3E %13.3E %13.3E %13.3E %13.3E\n",
-	      BohrR*x,BohrR*y,BohrR*z,vx,vy,vz);
-
-    }
+  if (binary){
+    fwrite(&atomnum, sizeof(int), 1, fp);
+    fwrite(&points, sizeof(int), 1, fp);
   }
-
-  /****************************************************
-  fclose(fp);
-  ****************************************************/
-
-  fd = fileno(fp); 
-  fsync(fd);
-  fclose(fp);
-
-  /****************************************************
-                   merge files
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-
-  if (myid==Host_ID){
-
-    /* check whether the file exists, and if it exists, remove it. */
-
-    sprintf(operate1,"%s%s%s",filepath,filename,fext);
-    fp1 = fopen(operate1, "r");   
-    if (fp1!=NULL){
-      fclose(fp1); 
-      remove(operate1);
-    }
-
-    /* merge all the fraction files */
-
-    for (ID=0; ID<numprocs; ID++){
-
-      sprintf(operate1,"%s%s%s",filepath,filename,fext);
-      fp1 = fopen(operate1, "a");   
-      fseek(fp1,0,SEEK_END);
-
-      sprintf(operate2,"%s%s%s%d",filepath,filename,fext,ID);
-      fp2 = fopen(operate2,"r");
-  
-      if (fp2!=NULL){
-	for (c=getc(fp2); c!=EOF; c=getc(fp2)) putc(c,fp1); 
-	fclose(fp2); 
-      }
-
-      fclose(fp1); 
-    }
-
-    /* remove all the fraction files */
-
-    for (ID=0; ID<numprocs; ID++){
-      sprintf(operate,"%s%s%s%i",filepath,filename,fext,ID);
-      remove(operate);
-    }
-
-    /*
-    sprintf(operate,"rm %s%s%s*",filepath,filename,fext);
-    system(operate);
-    */
-  }
+  else fprintf(fp,"PRIMCOORD\n%4d 1\n",atomnum+points);
 }
 
-
-static void Print_VectorData_bin(FILE *fp, char fext[],
-                                 double *data0, double *data1,
-                                 double *data2, double *data3)
+/* Write the atoms of a vector file whose vectors belong to grid points. */
+void Print_VectorAtoms(FILE *fp)
 {
-  int i,j,k,i1,i2,i3,n,c,GridNum;
-  int GN_AB,n1,n2,n3,interval,digit;
-  int BN_AB,N2D,GNs,GN;
-  double x,y,z,vx,vy,vz;
-  double sden,Cxyz[4],theta,phi;
-  double tv0[4][4];
-  double *dlist;
-  char operate[300];
-  char operate1[300];
-  char operate2[300];
-  char clist[300];
-  int numprocs,myid,ID;
-  MPI_Status stat;
-  MPI_Request request;
-  FILE *fp1,*fp2;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  digit = (int)log10(numprocs) + 1;
-
-  /****************************************************
-                    output data 
-  ****************************************************/
-
-  /* for XCrysDen */ 
-
-  interval = 4;
-
-  if (myid==Host_ID){
-
-    sprintf(clist,"CRYSTAL\n"); 
-    fwrite(clist, sizeof(char), 200, fp);
-    sprintf(clist,"PRIMVEC\n"); 
-    fwrite(clist, sizeof(char), 200, fp);
-
-    for (i=1; i<=3; i++){
-      for (j=1; j<=3; j++){
-        tv0[i][j] = BohrR*tv[i][j];
-      }
+  for (int ct_AN=1; ct_AN<=atomnum; ct_AN++){
+    const char *symbol = Atom_Symbol[Spe_WhatAtom[WhatSpecies[ct_AN]]];
+    const double row[3] = {Gxyz[ct_AN][1]*BohrR, Gxyz[ct_AN][2]*BohrR, Gxyz[ct_AN][3]*BohrR};
+    if (OutData_bin_flag){
+      fwrite(symbol, sizeof(char), 4, fp);
+      fwrite(row, sizeof(double), 3, fp);
     }
-
-    fwrite(&tv0[1][1], sizeof(double), 3, fp);
-    fwrite(&tv0[2][1], sizeof(double), 3, fp);
-    fwrite(&tv0[3][1], sizeof(double), 3, fp);
-
-    GridNum = 0;
-    for (n1=0; n1<Ngrid1; n1++){
-      for (n2=0; n2<Ngrid2; n2++){
-	for (n3=0; n3<Ngrid3; n3++){
-	  if (n1%interval==0 && n2%interval==0 && n3%interval==0) GridNum++;
-	}
-      }
-    }
-
-    fwrite(&atomnum,sizeof(int),1, fp);
-    fwrite(&GridNum,sizeof(int),1, fp);
-
-    for (k=1; k<=atomnum; k++){
-      i = WhatSpecies[k];
-      j = Spe_WhatAtom[i];
-      
-      fwrite(Atom_Symbol[j], sizeof(char), 4, fp);
-
-      Cxyz[1] = Gxyz[k][1]*BohrR;
-      Cxyz[2] = Gxyz[k][2]*BohrR;
-      Cxyz[3] = Gxyz[k][3]*BohrR;
- 
-      fwrite(&Cxyz[1], sizeof(double), 3, fp);
-    }
-  }
-
-  /****************************************************
-                 fwrite vector data
-  ****************************************************/
-
-  dlist = (double*)malloc(sizeof(double)*My_NumGridB_AB*6);
-
-  N2D = Ngrid1*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid3;
-
-  n = 0;
-  for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB++){
-   
-    GN_AB = BN_AB + GNs;
-    n1 = GN_AB/(Ngrid2*Ngrid3);
-    n2 = (GN_AB - n1*(Ngrid2*Ngrid3))/Ngrid3;
-    n3 = GN_AB - n1*(Ngrid2*Ngrid3) - n2*Ngrid3;
-
-    if (n1%interval==0 && n2%interval==0 && n3%interval==0){
-
-      GN = n1*Ngrid2*Ngrid3 + n2*Ngrid3 + n3; 
-
-      Get_Grid_XYZ(GN,Cxyz);
-      x = BohrR*Cxyz[1];
-      y = BohrR*Cxyz[2];
-      z = BohrR*Cxyz[3];
-
-      sden  = data0[BN_AB] - data1[BN_AB];
-      theta = data2[BN_AB];
-      phi   = data3[BN_AB];
-
-      vx = sden*sin(theta)*cos(phi);
-      vy = sden*sin(theta)*sin(phi);
-      vz = sden*cos(theta);
-
-      dlist[n  ] = x;
-      dlist[n+1] = y;
-      dlist[n+2] = z;
-      dlist[n+3] = vx;
-      dlist[n+4] = vy;
-      dlist[n+5] = vz;
-
-      n += 6;
-    }
-  }
-
-  fwrite(dlist, sizeof(double), n, fp);
-  free(dlist);
-
-  /****************************************************
-  fclose(fp);
-  ****************************************************/
-
-  fclose(fp);
-
-  /****************************************************
-                   merge files
-  ****************************************************/
-
-  MPI_Barrier(mpi_comm_level1);
-
-  if (myid==Host_ID){
-
-    /* check whether the file exists, and if it exists, remove it. */
-
-    sprintf(operate1,"%s%s%s",filepath,filename,fext);
-    fp1 = fopen(operate1, "rb");   
-    if (fp1!=NULL){
-      fclose(fp1); 
-      remove(operate1);
-    }
-
-    /* merge all the fraction files */
-
-    for (ID=0; ID<numprocs; ID++){
-
-      sprintf(operate1,"%s%s%s",filepath,filename,fext);
-      fp1 = fopen(operate1, "ab");   
-      fseek(fp1,0,SEEK_END);
-
-      sprintf(operate2,"%s%s%s_%0*i",filepath,filename,fext,digit,ID);
-      fp2 = fopen(operate2,"rb");
-  
-      if (fp2!=NULL){
-	for (c=getc(fp2); c!=EOF; c=getc(fp2)) putc(c,fp1); 
-	fclose(fp2); 
-      }
-
-      fclose(fp1); 
-    }
-
-    /* remove all the fraction files */
-
-    /*
-    sprintf(operate,"rm %s%s%s_*",filepath,filename,fext);
-    system(operate);
-    */
-
-    for (ID=0; ID<numprocs; ID++){
-      sprintf(operate,"%s%s%s_%0*i",filepath,filename,fext,digit,ID);
-      remove(operate);
-    }
-
+    else fprintf(fp,"%s   %8.5f  %8.5f  %8.5f   0.0 0.0 0.0\n",symbol,row[0],row[1],row[2]);
   }
 }
-
 
 
 void out_OrbOpt(char *inputfile)
