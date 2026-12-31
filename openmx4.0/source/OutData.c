@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include "openmx_common.h"
 #include "grid_d_to_b.h"
+#include "cube_text.h"
 #include "openmx_profile.h"
 #include "mpi.h"
 #include <omp.h>
@@ -57,7 +58,6 @@ static void Print_CubeTitle(FILE *fp, int EigenValue_flag, double EigenValue, do
 static void Print_CubeTitle2(FILE *fp,int N1,int N2,int N3,double *sc_org,int atomnum_sc,int *a_sc);
 static void Print_CubeTitle_CWF(FILE *fp, int EigenValue_flag, double EigenValue, double EigenValue2);
 static void Print_CubeData(FILE *fp, char fext[], double *data, double *data1,char *op);
-static void Print_CubeCData_MO(FILE *fp,dcomplex *data,char *op);
 static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op);
 static void Print_CubeData_MO2(FILE *fp,double *data,double *data1,char *op,int N1,int N2,int N3);
 static void Print_CubeData_CWF(FILE *fp, double *data);
@@ -67,6 +67,16 @@ static void Print_VectorData(FILE *fp, char fext[],
 static void Print_VectorData_bin(FILE *fp, char fext[],
                                  double *data0, double *data1,
                                  double *data2, double *data3);
+
+/* The operation named by a caller of a cube writer: NULL, "add" or "diff". */
+static int cube_operation(const char *op)
+{
+  if (op==NULL) return CubeCopy;
+  if (strcmp(op,"add")==0) return CubeSum;
+  if (strcmp(op,"diff")==0) return CubeDifference;
+  printf("Print_CubeData: op=%s not supported\n",op);
+  return -1;
+}
 
 typedef enum { CubeHartree, CubeNeutral, CubeEffective, CubeXC } CubePotential;
 
@@ -2451,25 +2461,8 @@ void out_LNBO()
 		}
 	      }
 
-	      GN = 0;
-	      for (i=0; i<(abs(l1)+1); i++){
-		for (j=0; j<(abs(l2)+1); j++){
-		  for (k=0; k<(abs(l3)+1); k++){
-		    for (i1=0; i1<Ngrid1; i1++){
-		      for (i2=0; i2<Ngrid2; i2++){
-			for (i3=0; i3<Ngrid3; i3++){
-			  fprintf(fp,"%13.3E",RMO_Grid[GN]);
-			  if ((i3+1)%6==0) { fprintf(fp,"\n"); }
-			  GN++;
-			}
-			/* to avoid double \n\n when Ngrid3%6 == 0  */
-			if (Ngrid3%6!=0) fprintf(fp,"\n");
-
-		      }
-		    }
-		  }
-		}
-	      }
+	      cube_print(fp, RMO_Grid, NULL, CubeCopy,
+			 (long)(abs(l1)+1)*(abs(l2)+1)*(abs(l3)+1)*Ngrid1*Ngrid2, Ngrid3, 1);
 	      fclose(fp);
 	    }
 	    else{
@@ -2798,13 +2791,8 @@ static void Print_CubeData(FILE *fp, char fext[], double *data0, double *data1, 
   MPI_Comm_rank(mpi_comm_level1,&myid);
   digit = (int)log10(numprocs) + 1;
 
-  if (op==NULL)                   cmd = 0;
-  else if (strcmp(op,"add")==0)   cmd = 1;
-  else if (strcmp(op,"diff")==0)  cmd = 2;
-  else {
-    printf("Print_CubeData: op=%s not supported\n",op);
-    return;
-  }
+  cmd = cube_operation(op);
+  if (cmd<0) return;
 
   /****************************************************
                     output data 
@@ -2812,26 +2800,7 @@ static void Print_CubeData(FILE *fp, char fext[], double *data0, double *data1, 
 
   if (OutData_bin_flag==0){
 
-    for (BN_AB=0; BN_AB<My_NumGridB_AB; BN_AB+=Ngrid3){
-      for (n3=0; n3<Ngrid3; n3++){
-
-	switch (cmd) {
-	case 0:
-	  fprintf(fp,"%13.3E",data0[BN_AB+n3]);
-	  break;
-	case 1:
-	  fprintf(fp,"%13.3E",data0[BN_AB+n3]+data1[BN_AB+n3]);
-	  break;
-	case 2:
-	  fprintf(fp,"%13.3E",data0[BN_AB+n3]-data1[BN_AB+n3]);
-	  break;
-	}
-
-	if ((n3+1)%6==0) { fprintf(fp,"\n"); }
-      }
-      /* to avoid double \n\n when Ngrid3%6 == 0  */
-      if (Ngrid3%6!=0) fprintf(fp,"\n");
-    }
+    cube_print(fp, data0, data1, cmd, My_NumGridB_AB/Ngrid3, Ngrid3, 1);
   }
 
   else if (OutData_bin_flag==1){
@@ -3861,37 +3830,12 @@ static void Print_CubeData_MO(FILE *fp, double *data, double *data1,char *op)
 
   setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
-  if (op==NULL) { cmd=0; }
-  else if (strcmp(op,"add")==0)  { cmd=1; }
-  else if (strcmp(op,"diff")==0) { cmd=2; }
-  else {
-    printf("Print_CubeData: op=%s not supported\n",op);
-    return;
-  }
+  cmd = cube_operation(op);
+  if (cmd<0) return;
 
   if (OutData_bin_flag==0){
 
-    for (i1=0; i1<Ngrid1; i1++){
-      for (i2=0; i2<Ngrid2; i2++){
-	for (i3=0; i3<Ngrid3; i3++){
-	  GN = i1*Ngrid2*Ngrid3 + i2*Ngrid3 + i3;
-	  switch (cmd) {
-	  case 0:
-	    fprintf(fp,"%13.3E",data[GN]);
-	    break;
-	  case 1:
-	    fprintf(fp,"%13.3E",data[GN]+data1[GN]);
-	    break;
-	  case 2:
-	    fprintf(fp,"%13.3E",data[GN]-data1[GN]);
-	    break;
-	  }
-	  if ((i3+1)%6==0) { fprintf(fp,"\n"); }
-	}
-	/* avoid double \n\n when Ngrid3%6 == 0  */
-	if (Ngrid3%6!=0) fprintf(fp,"\n");
-      }
-    }
+    cube_print(fp, data, data1, cmd, (long)Ngrid1*Ngrid2, Ngrid3, 1);
   }
 
   else if (OutData_bin_flag==1){
@@ -3927,34 +3871,10 @@ static void Print_CubeData_MO2(FILE *fp, double *data, double *data1, char *op,
   int GN;
   int cmd;
 
-  if (op==NULL) { cmd=0; }
-  else if (strcmp(op,"add")==0)  { cmd=1; }
-  else if (strcmp(op,"diff")==0) { cmd=2; }
-  else {
-    printf("Print_CubeData: op=%s not supported\n",op);
-    return;
-  }
+  cmd = cube_operation(op);
+  if (cmd<0) return;
 
-  for (i1=0; i1<N1; i1++){
-    for (i2=0; i2<N2; i2++){
-      for (i3=0; i3<N3; i3++){
-        GN = i1*N2*N3 + i2*N3 + i3;
-        switch (cmd) {
-        case 0:
-          fprintf(fp,"%13.3E",data[GN]);
-          break;
-        case 1:
-          fprintf(fp,"%13.3E",data[GN]+data1[GN]);
-          break;
-        case 2:
-          fprintf(fp,"%13.3E",data[GN]-data1[GN]);
-          break;
-        }
-        if ((i3+1)%6==0) { fprintf(fp,"\n"); }
-      }
-      if (N3%6!=0) fprintf(fp,"\n");
-    }
-  }
+  cube_print(fp, data, data1, cmd, (long)N1*N2, N3, 1);
 
 }
 
@@ -3966,38 +3886,22 @@ static void Print_CubeData_CWF(FILE *fp, double *data)
 
   setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
-  for (i1=0; i1<(2*CWF_Plot_SuperCells[0]+1)*Ngrid1; i1++){
-    for (i2=0; i2<(2*CWF_Plot_SuperCells[1]+1)*Ngrid2; i2++){
-      for (i3=0; i3<(2*CWF_Plot_SuperCells[2]+1)*Ngrid3; i3++){
+  const int n1 = (2*CWF_Plot_SuperCells[0]+1)*Ngrid1;
+  const int n2 = (2*CWF_Plot_SuperCells[1]+1)*Ngrid2;
+  const int n3 = (2*CWF_Plot_SuperCells[2]+1)*Ngrid3;
 
-	GN = i1*Ngrid2*(2*CWF_Plot_SuperCells[1]+1)*Ngrid3*(2*CWF_Plot_SuperCells[2]+1)
-           + i2*Ngrid3*(2*CWF_Plot_SuperCells[2]+1)
-           + i3;
-
-	fprintf(fp,"%13.3E",data[GN]);
-	if ((i3+1)%6==0) { fprintf(fp,"\n"); }
-
-      } // i1
-
-      /* avoid double \n\n when Ngrid3%6 == 0  */
-      if ( ((2*CWF_Plot_SuperCells[2]+1)*Ngrid3)%6!=0) fprintf(fp,"\n");
-
-    } // i2
-  } // i3
+  cube_print(fp, data, NULL, CubeCopy, (long)n1*n2, n3, 1);
 
 }
 
 
 
 
-static void Print_CubeCData_MO(FILE *fp, dcomplex *data,char *op)
+/* Write the real ("r") or imaginary ("i") parts on the whole grid.  The
+   stream keeps the buffer of its owner, which outlives this call. */
+void Print_CubeCData_MO(FILE *fp, dcomplex *data, char *op)
 {
-  int i1,i2,i3;
-  int GN;
   int cmd;
-  char buf[fp_bsize];          /* setvbuf */
-
-  setvbuf(fp,buf,_IOFBF,fp_bsize);  /* setvbuf */
 
   if (strcmp(op,"r")==0) { cmd=1; }
   else if (strcmp(op,"i")==0) {cmd=2; }
@@ -4006,24 +3910,8 @@ static void Print_CubeCData_MO(FILE *fp, dcomplex *data,char *op)
     return;
   }
 
-  for (i1=0; i1<Ngrid1; i1++){
-    for (i2=0; i2<Ngrid2; i2++){
-      for (i3=0; i3<Ngrid3; i3++){
-	GN = i1*Ngrid2*Ngrid3 + i2*Ngrid3 + i3;
-	switch (cmd) {
-	case 1:
-	  fprintf(fp,"%13.3E",data[GN].r);
-	  break;
-	case 2:
-	  fprintf(fp,"%13.3E",data[GN].i);
-	  break;
-	}
-	if ((i3+1)%6==0) { fprintf(fp,"\n"); }
-      }
-      /* avoid double \n\n when Ngrid3%6 == 0  */
-      if (Ngrid3%6!=0) fprintf(fp,"\n");
-    }
-  }
+  cube_print(fp, cmd==1 ? &data[0].r : &data[0].i, NULL, CubeCopy,
+             (long)Ngrid1*Ngrid2, Ngrid3, 2);
 }
 
 

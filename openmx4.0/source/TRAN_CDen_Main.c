@@ -4,6 +4,7 @@
 #include <mpi.h>
 #include <unistd.h>
 #include "openmx_common.h"
+#include "cube_text.h"
 #include "fft_grid.h"
 #include "fft_lines.h"
 #include "lapack_prototypes.h"
@@ -631,20 +632,7 @@ static void Print_CubeCData_CDensity(
   FILE *fp,
   double *data)
 {
-  int i1, i2, i3;
-  int GN;
-
-  for (i1 = 0; i1<Ngrid1; i1++){
-    for (i2 = 0; i2<Ngrid2; i2++){
-      for (i3 = 0; i3<Ngrid3; i3++){
-        GN = i1*Ngrid2*Ngrid3 + i2*Ngrid3 + i3;
-        fprintf(fp, "%13.3E", data[GN]);
-        if ((i3 + 1) % 6 == 0) { fprintf(fp, "\n"); }
-      }
-      /* avoid double \n\n when Ngrid3%6 == 0  */
-      if (Ngrid3 % 6 != 0) fprintf(fp, "\n");
-    }
-  }
+  cube_print(fp, data, NULL, CubeCopy, (long)Ngrid1*Ngrid2, Ngrid3, 1);
 } /* static void Print_CubeCData_MO */
 
 static void TRAN_Current_OutPutCube(double ***CDensity, int TRAN_OffDiagonalCurrent)

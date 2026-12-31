@@ -117,42 +117,6 @@ static void Print_CubeTitle_EigenChannel_Bin(
   free(dlist);
 }/* static void Print_CubeTitle_Bin */
 
-static void Print_CubeCData_MO(
-  FILE *fp, 
-  dcomplex *data, 
-  char *op)
-{
-  int i1, i2, i3;
-  int GN;
-  int cmd;
-
-  if (strcmp(op, "r") == 0) { cmd = 1; }
-  else if (strcmp(op, "i") == 0) { cmd = 2; }
-  else {
-    printf("Print_CubeCData: op=%s not supported\n", op);
-    return;
-  }
-
-  for (i1 = 0; i1<Ngrid1; i1++){
-    for (i2 = 0; i2<Ngrid2; i2++){
-      for (i3 = 0; i3<Ngrid3; i3++){
-        GN = i1*Ngrid2*Ngrid3 + i2*Ngrid3 + i3;
-        switch (cmd) {
-        case 1:
-          fprintf(fp, "%13.3E", data[GN].r);
-          break;
-        case 2:
-          fprintf(fp, "%13.3E", data[GN].i);
-          break;
-        }
-        if ((i3 + 1) % 6 == 0) { fprintf(fp, "\n"); }
-      }
-      /* avoid double \n\n when Ngrid3%6 == 0  */
-      if (Ngrid3 % 6 != 0) fprintf(fp, "\n");
-    }
-  }
-} /* static void Print_CubeCData_MO */
-
 /* Output EigenChannel in the basis space */
 
 void TRAN_Output_ChannelLCAO(

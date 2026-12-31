@@ -335,6 +335,7 @@ force_vna.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: cpu_dispatch.h
 force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
 Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o force_grid.o: atom_grid.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o: grid_d_to_b.h
+OutData.o TRAN_CDen_Main.o: cube_text.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
 DFT.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_Nonlocal.o force_projector.o Force.o Stress.o: force_projector.h
 Set_ProExpn_VNA.o Set_OLP_Kin.o Set_Nonlocal.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Total_Energy.o eh0.o force_projector.o: neighbor_pairs.h radial_bessel.h force_density.h
@@ -362,6 +363,7 @@ test-bessel: ../tests/bessel.c Spherical_Bessel.o Gauss_Legendre.o openmx_common
 test-damping: ../tests/damping.c dampingF.o deri_dampingF.o openmx_common.h
 test-dos: ../tests/dos.c dos_integral.h Tetrahedron_Blochl.o
 test-fft: ../tests/fft_index.c fft_index.h
+test-cube: ../tests/cube.c cube_text.h
 test-api: ../tests/api.c libopenmx_api.a
 test-force-density: ../tests/force_density.c force_density.h libopenmx_api.a
 test-grid-exchange: ../tests/grid_exchange.c atom_grid.h libopenmx_api.a
@@ -369,7 +371,7 @@ test-fft-grid: ../tests/fft_transform.c fft_lines.h tran_prototypes.h libopenmx_
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
 test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
-test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-fft-grid test-profile test-band test-dc test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial:
+test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 # Optional comparison with a separate source tree at f7f259b.
@@ -389,7 +391,7 @@ test-force-replay: $(OBJS) ../tests/force_replay.c
 	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force_With_VNA $(LIB) -lm -o $@
 
 .PHONY: check
-check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin test-damping test-bessel test-radial
+check: test-lno test-fft test-pulay test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial
 	./test-lno
 	./test-spin
 	./test-damping
@@ -398,6 +400,7 @@ check: test-lno test-fft test-pulay test-dos test-schedule test-cell test-spin t
 	./test-cell
 	./test-schedule
 	./test-dos
+	./test-cube
 	./test-fft
 	./test-pulay
 

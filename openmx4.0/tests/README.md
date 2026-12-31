@@ -43,6 +43,11 @@ This target requires the numerical libraries but no PAO or VPS data.
   tests cancellation between the two angular channels.
 - `test-dos` checks cumulative integration and tetrahedron interpolation.
   For the compiled converter, see the [DOS checks](../../docs/dos-validation.md).
+- `test-cube` compares the cube value formatter with the `%*.3E`
+  conversion of `printf` at width 13.
+  It covers every decade with its neighbours, values next to rounding
+  ties, signed zeros, nonfinite values and random bit patterns. It also
+  checks the line breaks for lengths around a multiple of six.
 - `test-fft` enumerates the modes of a periodic grid independently of the
   index conversion. It also checks the direction and sign of a wave vector
   for a skew reciprocal basis. The Nyquist mode of an even grid is negative.

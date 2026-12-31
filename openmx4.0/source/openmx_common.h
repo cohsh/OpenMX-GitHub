@@ -4076,6 +4076,7 @@ void Free_Periodic_Images(int copies, int cells);
 void Allocate_DC_Overlap(int report);
 void Free_DC_Overlap(void);
 double OutData(char *inputfile);
+void Print_CubeCData_MO(FILE *fp, dcomplex *data, char *op);
 void init_alloc_first();
 int File_CntCoes(char *mode);
 void SCF2File(char *mode, char *inputfile);
