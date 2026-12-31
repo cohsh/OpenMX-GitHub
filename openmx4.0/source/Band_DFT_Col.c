@@ -28,7 +28,7 @@
 typedef struct {
   int *offset, *atoms, *counts, *starts, *first_atom;
   double *h, *s;
-  dcomplex *hamiltonian, *work, *transform;
+  dcomplex *hamiltonian, *work;
   double *energies, *overlap_values;
   int n, states;
   BandGrid *grid;
@@ -50,17 +50,17 @@ static int gather_spin(CollinearBand *band, double *****nh, int spin,
 
 /* Both the initial pass and any memory-limited replay use this solver. */
 static void solve_point(CollinearBand *band, double k1, double k2, double k3,
-                        int build_s, dcomplex *saved_s,
+                        BandOverlap overlap,
                         double *s_time, double *product_time, double *h_time)
 {
   int n = band->n;
   dcomplex *h = band->hamiltonian, *c = band->work;
-  dcomplex *s = saved_s ? saved_s : band->transform;
+  dcomplex *s = overlap.transform;
   double *values = band->energies;
   double start, end;
   BandBlock blocks[] = {{band->h, h, 0}, {band->s, c, 0}};
-  band_build(band->offset, band->atoms, k1, k2, k3, blocks, build_s ? 2 : 1);
-  if (build_s){
+  band_build(band->offset, band->atoms, k1, k2, k3, blocks, overlap.build ? 2 : 1);
+  if (overlap.build){
     if (measure_time) dtime(&start);
     band_solve_complex(band->grid, BAND_OVERLAP, n, n, c, values+1, s);
     if (measure_time){
@@ -84,10 +84,10 @@ static void solve_point(CollinearBand *band, double k1, double k2, double k3,
   }
 }
 
-static void back_transform(CollinearBand *band, dcomplex *saved_s)
+static void back_transform(CollinearBand *band, BandOverlap overlap)
 {
   band_back_transform(band->n, band->states, band->work,
-                      saved_s ? saved_s : band->transform,
+                      overlap.transform,
                       band->hamiltonian, descC, descS, descH);
 }
 
@@ -167,6 +167,7 @@ double Band_DFT_Col(struct BandCache *cache,
   double time0;
   int LB_AN,GB_AN,Bnum;
   double k1,k2,k3;
+  double point[3];
   double sum,sum_weights;
   double Num_State;
   int *is2,*ie2;
@@ -286,16 +287,16 @@ double Band_DFT_Col(struct BandCache *cache,
   if (measure_time) dtime(&Stime);
 
   CollinearBand band = {MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms,
-                         H1, S1, Hs, Cs, Ss, ko, koS, n, MaxN, &grid};
+                         H1, S1, Hs, Cs, ko, koS, n, MaxN, &grid};
   const int local_spins = numprocs0==1 ? SpinP_switch+1 : 1;
   const int gather_both = SpinP_switch==1 && numprocs0>1;
   if (all_knum!=1)
     band_prepare(cache, SCF_iter, numprocs2==1 ? n : 0, n, MaxN,
-                 local_spins, num_kloop0, mpi_comm_level1);
+                 local_spins, S_knum, num_kloop0, mpi_comm_level1);
   else cache = NULL;
 
   /* Only a fixed basis can reuse a previous iteration's overlap. */
-  const int need_s = all_knum==1 ? SCF_iter==1 : !band_has_overlap(cache);
+  const int need_s = all_knum==1 ? SCF_iter==1 : band_gather_overlap(cache, 0);
   if (need_s)
     Get_OneD_HS_Col(1, CntOLP, S1, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
 
@@ -318,13 +319,11 @@ diagonalize1:
 
     kloop = S_knum + kloop0;
 
-    k1 = T_KGrids1[kloop];
-    k2 = T_KGrids2[kloop];
-    k3 = T_KGrids3[kloop];
+    band_coordinates(axes, kloop, point);
 
-    dcomplex *saved_s = band_overlap(cache, kloop0);
-    int reuse_spin = saved_s && local_spins==2 && spin==1;
-    solve_point(&band, k1, k2, k3, need_s && !reuse_spin, saved_s,
+    BandOverlap overlap = all_knum==1 ? (BandOverlap){Ss, need_s}
+        : band_overlap(cache, kloop0, local_spins==2 && spin==1, Ss);
+    solve_point(&band, point[0], point[1], point[2], overlap,
                 &time2, &time3, &time4);
 
     for (l=1; l<=MaxN; l++){
@@ -333,7 +332,7 @@ diagonalize1:
 
     if (3<=level_stdout && 0<=kloop){
       printf(" myid0=%2d spin=%2d kloop %i, k1 k2 k3 %10.6f %10.6f %10.6f\n",
-	     myid0,spin,kloop,T_KGrids1[kloop],T_KGrids2[kloop],T_KGrids3[kloop]);
+	     myid0,spin,kloop,point[0],point[1],point[2]);
       for (i1=1; i1<=MaxN; i1++){
 	if (SpinP_switch==0)
 	  printf("  Eigenvalues of Kohn-Sham %2d %15.12f %15.12f\n",
@@ -349,7 +348,7 @@ diagonalize1:
     if (measure_time) dtime(&Stime);
 
     dcomplex *saved = band_vectors(cache, local_spins==1 ? 0 : spin, kloop0);
-    if (all_knum==1 || saved) back_transform(&band, saved_s);
+    if (all_knum==1 || saved) back_transform(&band, overlap);
     if (saved) band_pack_vectors(saved, Hs, n, MaxN);
 
     if (all_knum==1){
@@ -440,21 +439,19 @@ diagonalize1:
     spin = myworld1;
     kloop = S_knum;
 
-    k1 = T_KGrids1[kloop];
-    k2 = T_KGrids2[kloop];
-    k3 = T_KGrids3[kloop];
+    band_coordinates(axes, kloop, point);
 
     int first = is2[myid2], last = ie2[myid2];
     int stride = last-first+1;
     double weight = T_k_op[kloop];
     if (ParDM_flag==1){
-      add_partial_density(partial, 0, first, last, stride, k1, k2, k3, weight,
+      add_partial_density(partial, 0, first, last, stride, point[0], point[1], point[2], weight,
                           EIGEN[spin][kloop], EVec1[spin], NULL);
       finish_density(density, spin, &cwf, 1, NULL);
     }
     memset(CDM1, 0, (size_t)size_H1*sizeof(*CDM1));
     memset(EDM1, 0, (size_t)size_H1*sizeof(*EDM1));
-    project_occupied(MP, n, spin, first, last, stride, 1, k1, k2, k3, weight,
+    project_occupied(MP, n, spin, first, last, stride, 1, point[0], point[1], point[2], weight,
                      EIGEN[spin][kloop], EVec1[spin], CDM1, EDM1,
                      &Stime0, &time81, &time82);
     finish_density(density, spin, matrices, 2, measure_time ? density_time : NULL);
@@ -490,7 +487,8 @@ diagonalize1:
   diagonalize2:
 
     if (!band_vectors_ready(cache)){
-      Get_OneD_HS_Col(1, CntOLP, S1, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
+      if (band_gather_overlap(cache, 1))
+        Get_OneD_HS_Col(1, CntOLP, S1, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
       size_H1 = gather_spin(&band, nh, spin, gather_both, CDM1);
     }
 
@@ -532,17 +530,16 @@ diagonalize1:
 
       kloop = kloop0 + S_knum;
 
-      k1 = T_KGrids1[kloop];
-      k2 = T_KGrids2[kloop];
-      k3 = T_KGrids3[kloop];
+      band_coordinates(axes, kloop, point);
 
       dcomplex *saved = band_vectors(cache, local_spins==1 ? 0 : spin, kloop0);
       if (saved){
         band_unpack_vectors(EVec1[spin], saved, n, MaxN);
       }
       else {
-        solve_point(&band, k1, k2, k3, 1, NULL, &time9, &time3, &time10);
-        back_transform(&band, NULL);
+        BandOverlap overlap = band_overlap(cache, kloop0, 1, Ss);
+        solve_point(&band, point[0], point[1], point[2], overlap, &time9, &time3, &time10);
+        back_transform(&band, overlap);
         memcpy(EVec1[spin], Hs, (size_t)na_rows*na_cols*sizeof(*Hs));
       }
 
@@ -550,12 +547,12 @@ diagonalize1:
 
       double weight = T_k_op[kloop];
       if (ParDM_flag==1)
-        add_partial_density(partial, kloop0, 1, MaxN, n, k1, k2, k3, weight,
+        add_partial_density(partial, kloop0, 1, MaxN, n, point[0], point[1], point[2], weight,
                             EIGEN[spin][kloop], EVec1[spin], NULL);
 
       double start;
       if (measure_time) dtime(&start);
-      project_occupied(MP, n, spin, 1, MaxN, n, 0, k1, k2, k3, weight,
+      project_occupied(MP, n, spin, 1, MaxN, n, 0, point[0], point[1], point[2], weight,
                        EIGEN[spin][kloop], EVec1[spin], CDM1, EDM1,
                        &start, &time11A, &time11B);
       if (measure_time){

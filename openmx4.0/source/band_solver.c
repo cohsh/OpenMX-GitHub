@@ -89,33 +89,40 @@ void band_release(BandCache *cache)
   *cache = (BandCache){0};
 }
 
-/* Charge the budget only for successful allocations. Check the dimensions
-   before multiplying them, including on platforms with 32-bit size_t. */
-static dcomplex *reserve_blocks(size_t *available, size_t points, size_t spins,
-                                 size_t rows, size_t cols, size_t *stride)
+/* Vectors require all local points. Overlaps may occupy a prefix of them.
+   Divide before multiplying, including on platforms with 32-bit size_t. */
+static dcomplex *reserve_blocks(size_t *available, int points, size_t spins,
+                                size_t rows, size_t cols, size_t *stride, int *prefix)
 {
-  if (!points || !spins || !rows || !cols ||
-      *available/sizeof(dcomplex)/points/spins/rows < cols) return NULL;
-  size_t bytes = points*spins*rows*cols*sizeof(dcomplex);
+  if (points<=0 || !spins || !rows || !cols) return NULL;
+  size_t elements = *available / sizeof(dcomplex);
+  size_t capacity = elements / spins / rows / cols;
+  if (capacity<(size_t)points){
+    if (!prefix || !capacity) return NULL;
+    points = (int)capacity;
+  }
+  size_t bytes = (size_t)points*spins*rows*cols*sizeof(dcomplex);
   dcomplex *data = malloc(bytes);
   if (data){
     *stride = rows*cols;
+    if (prefix) *prefix = points;
     *available -= bytes;
   }
   return data;
 }
 
 void band_prepare(BandCache *cache, int iteration, int basis, int order,
-                  int states, int spins, int points, MPI_Comm comm)
+                  int states, int spins, int first, int points, MPI_Comm comm)
 {
   if (!cache) return;
+  const int layout[] = {first, basis, order, states, Band_Cache_MiB};
   int reuse = iteration>1 && cache->iteration==iteration-1 &&
-      cache->basis==basis && cache->order==order && cache->states==states &&
-      cache->spins==spins && cache->points==points;
+              cache->points==points && cache->spins==spins &&
+              !memcmp(cache->layout, layout, sizeof(layout));
   MPI_Allreduce(MPI_IN_PLACE, &reuse, 1, MPI_INT, MPI_MIN, comm);
   if (reuse){
     cache->iteration = iteration;
-    cache->reuse_overlap = cache->overlap!=NULL;
+    cache->reuse_overlap = 1;
     return;
   }
 
@@ -123,37 +130,35 @@ void band_prepare(BandCache *cache, int iteration, int basis, int order,
   const size_t mib = 1024u*1024u;
   size_t bytes = (size_t)Band_Cache_MiB<=SIZE_MAX/mib ? (size_t)Band_Cache_MiB*mib : 0;
   size_t available = bytes;
-  if (basis>0 && states>0 && states<=order && points>0 && spins>0){
+  int eligible = basis>0 && states>0 && states<=order && points>0 && spins>0;
+  if (eligible)
     cache->vectors = reserve_blocks(&available, points, spins, order, states,
-                                    &cache->vector_size);
-    if (cache->vectors)
-      cache->overlap = reserve_blocks(&available, points, 1, basis, basis,
-                                      &cache->overlap_size);
+                                    &cache->vector_size, NULL);
+  /* Replay needs collective gathers. Release every provisional allocation
+     before using the budget for overlaps if any rank must replay. */
+  cache->vectors_ready = !points || cache->vectors!=NULL;
+  MPI_Allreduce(MPI_IN_PLACE, &cache->vectors_ready, 1, MPI_INT, MPI_MIN, comm);
+  if (!cache->vectors_ready){
+    band_release(cache);
+    available = bytes;
   }
-  /* Fallback can require collective matrix construction. Agree on one
-     path even if k points are unevenly distributed or allocation fails. */
-  int mode = cache->overlap ? 2 : (cache->vectors ? 1 : 0);
-  MPI_Allreduce(MPI_IN_PLACE, &mode, 1, MPI_INT, MPI_MIN, comm);
-  if (mode==0) band_release(cache);
-  else if (mode==1){
-    free(cache->overlap);
-    cache->overlap = NULL;
-    cache->overlap_size = 0;
-  }
-  cache->basis = basis;
-  cache->order = order;
-  cache->states = states;
+  if (eligible)
+    cache->overlap = reserve_blocks(&available, points, 1, basis, basis,
+                                    &cache->overlap_size, &cache->overlap_points);
+  cache->complete_overlap = cache->overlap_points==points;
+  MPI_Allreduce(MPI_IN_PLACE, &cache->complete_overlap, 1, MPI_INT, MPI_MIN, comm);
+  memcpy(cache->layout, layout, sizeof(layout));
   cache->points = points;
   cache->spins = spins;
   cache->iteration = iteration;
-  size_t used = sizeof(dcomplex)*points*(spins*cache->vector_size + cache->overlap_size);
+  size_t used = bytes-available;
   OpenMX_ProfileCache(used);
   if (level_stdout>=2 || memoryusage_fileout){
     if (level_stdout>=2){
       int rank;
       MPI_Comm_rank(comm, &rank);
-      printf("<Band_DFT> rank=%d points=%d vectors=%d overlap=%d cache_bytes=%zu\n",
-             rank, points, mode>0, mode>1, used);
+      printf("<Band_DFT> rank=%d points=%d vectors=%d overlap=%d cache_bytes=%zu overlap_points=%d\n",
+             rank, points, cache->vectors_ready, cache->overlap!=NULL, used, cache->overlap_points);
     }
     if (memoryusage_fileout) PrintMemory("Band cache", used, NULL);
   }
@@ -161,24 +166,31 @@ void band_prepare(BandCache *cache, int iteration, int basis, int order,
 
 int band_vectors_ready(const BandCache *cache)
 {
-  return cache && cache->vectors;
-}
-
-int band_has_overlap(const BandCache *cache)
-{
-  return cache && cache->reuse_overlap;
+  return cache && cache->vectors_ready;
 }
 
 dcomplex *band_vectors(BandCache *cache, int spin, int point)
 {
-  if (!band_vectors_ready(cache)) return NULL;
+  if (!band_vectors_ready(cache) || spin<0 || spin>=cache->spins ||
+      point<0 || point>=cache->points) return NULL;
   return cache->vectors + ((size_t)spin*cache->points + point)*cache->vector_size;
 }
 
-dcomplex *band_overlap(BandCache *cache, int point)
+static int need_overlap(const BandCache *cache, int covered, int repeated)
 {
-  if (!cache || !cache->overlap) return NULL;
-  return cache->overlap + point*cache->overlap_size;
+  return !covered || (!repeated && !cache->reuse_overlap);
+}
+
+int band_gather_overlap(const BandCache *cache, int repeated)
+{
+  return need_overlap(cache, cache && cache->complete_overlap, repeated);
+}
+
+BandOverlap band_overlap(const BandCache *cache, int point, int repeated, dcomplex *scratch)
+{
+  int covered = cache && point>=0 && point<cache->overlap_points;
+  dcomplex *transform = covered ? cache->overlap + point*cache->overlap_size : scratch;
+  return (BandOverlap){transform, need_overlap(cache, covered, repeated)};
 }
 
 static void copy_columns(dcomplex *dest, size_t ld_dest, const dcomplex *src,

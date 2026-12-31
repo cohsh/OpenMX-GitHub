@@ -302,9 +302,13 @@ k point can use the original distributed-vector path.
 
 `scf.Band.Cache.MiB` controls additional storage per MPI rank. The default
 is 64 MiB. A value of 0 selects recomputation on the multiple-point path.
-The solver prioritizes the vectors and adds the overlap transforms if
-space permits. Ranks agree on the fallback before starting collective
-matrix construction. This budget excludes the ordinary solver workspace.
+The solver prioritizes the vectors, which must fit for every local k point
+on every rank. Remaining space holds the overlap transforms of the leading
+local points. If any rank lacks space for its vectors, all ranks replay
+their solves and use the budget for overlap transforms alone. A rank
+without k points does not limit the others. Ranks agree on each collective
+gather before matrix construction. This budget excludes the ordinary
+solver workspace.
 
 Use `work/Cdia.dat` with one rank and set `level.of.stdout` to 2. Run two
 fresh cases with the cache set to 0 and 64. Compare the final observables
@@ -318,11 +322,12 @@ Build `test-band` with the same settings as `test-api`. Run the executable
 with one rank and then four, for example
 `mpirun -np 4 ./openmx4.0/source/test-band`. The checks include a rank
 with no assigned states, an asymmetric memory requirement, a vector
-packing round trip, and the expected mesh weights. The spinor assembly
-check compares the four noncollinear matrix builders with a reference
-in global coordinates. It uses row, column and square process grids
-with unequal block sizes, including a rank without input columns. The
-density test
+packing round trip, and the expected mesh weights. The storage checks
+also cover a budget that holds only some transforms and a rank without
+k points. The spinor assembly check compares the four noncollinear
+matrix builders with a reference in global coordinates. It uses row,
+column and square process grids with unequal block sizes, including a
+rank without input columns. The density test
 compares an explicit complex sum over seven periodic images against
 four ordered atom-pair contractions. It includes unequal orbital counts,
 interleaved images, a padded stride and an empty state range. Repeat

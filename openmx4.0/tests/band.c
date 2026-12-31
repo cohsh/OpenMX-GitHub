@@ -98,9 +98,9 @@ static int cache_check(int rank)
   int failed = 0;
   Band_Cache_MiB = 1;
   for (int step=1; step<=2; step++){
-    band_prepare(&cache, step, 5, 5, 3, 2, 2, MPI_COMM_WORLD);
-    failed |= !band_vectors_ready(&cache) || !band_overlap(&cache, 0);
-    failed |= band_has_overlap(&cache)!=(step==2);
+    band_prepare(&cache, step, 5, 5, 3, 2, 0, 2, MPI_COMM_WORLD);
+    failed |= !band_vectors_ready(&cache) || !band_overlap(&cache, 0, 0, NULL).transform;
+    failed |= band_gather_overlap(&cache, 0)!=(step==1);
   }
   if (!failed){
     dcomplex input[25], output[25] = {{0}};
@@ -120,11 +120,43 @@ static int cache_check(int rank)
 
   /* One MiB fits the vectors alone. One oversized rank must force
      recomputation on all ranks, including those with small matrices. */
-  band_prepare(&cache, 3, 256, 256, 4, 1, 1, MPI_COMM_WORLD);
-  failed |= !band_vectors_ready(&cache) || band_overlap(&cache, 0)!=NULL;
+  band_prepare(&cache, 3, 256, 256, 4, 1, 0, 1, MPI_COMM_WORLD);
+  failed |= !band_vectors_ready(&cache) || band_overlap(&cache, 0, 0, NULL).transform!=NULL;
   int order = rank==0 ? 512 : 5;
-  band_prepare(&cache, 4, order, order, order, 1, 1, MPI_COMM_WORLD);
+  band_prepare(&cache, 4, order, order, order, 1, 0, 1, MPI_COMM_WORLD);
   failed |= band_vectors_ready(&cache);
+
+  /* Four 128-square transforms fit in one MiB. Rank zero needs five.
+     Other ranks can release a provisional vector to retain their point. */
+  dcomplex scratch;
+  int points = rank ? 1 : 5;
+  for (int step=5; step<=6; ++step){
+    band_prepare(&cache, step, 128, 256, 256, 1, rank, points, MPI_COMM_WORLD);
+    failed |= band_vectors_ready(&cache) || !band_gather_overlap(&cache, 0)
+                                         || !band_gather_overlap(&cache, 1);
+    for (int k=0; k<points; ++k){
+      BandOverlap s = band_overlap(&cache, k, 0, &scratch);
+      failed |= s.build!=(step==5 || k>=4) || (s.transform==&scratch)!=(k>=4);
+      if (s.build) s.transform[0].r = k;
+      BandOverlap replay = band_overlap(&cache, k, 1, &scratch);
+      failed |= replay.build!=(k>=4) || replay.transform[0].r!=k;
+    }
+  }
+  /* After redistribution only rank zero has work. Both transforms fit.
+     Replay can skip the gather, even in the first iteration. */
+  for (int step=7; step<=9; ++step){
+    band_prepare(&cache, step, 128, 256, 256, 1, step==9 && !rank, rank ? 0 : 2, MPI_COMM_WORLD);
+    failed |= band_vectors_ready(&cache) || band_gather_overlap(&cache, 1)
+                                         || band_gather_overlap(&cache, 0)!=(step!=8);
+  }
+  Band_Cache_MiB = 0;
+  band_prepare(&cache, 10, 128, 256, 256, 1, !rank, rank ? 0 : 2, MPI_COMM_WORLD);
+  failed |= !band_gather_overlap(&cache, 1) || !band_overlap(&cache, 0, 1, &scratch).build;
+  /* Full vectors leave space for three of the four transforms. */
+  Band_Cache_MiB = 1;
+  band_prepare(&cache, 11, 128, 128, 32, 1, 0, 4, MPI_COMM_WORLD);
+  failed |= !band_vectors_ready(&cache) || cache.overlap_points!=3;
+  failed |= !band_gather_overlap(NULL, 1) || !band_overlap(NULL, 0, 1, &scratch).build;
   band_release(&cache);
   return failed;
 }

@@ -36,18 +36,28 @@ void band_solve_complex(BandGrid *grid, enum BandMatrix kind, int n, int states,
 /* One owner per fixed-geometry SCF loop. Vector contents are valid only
    within the current iteration. The overlap basis survives iterations. */
 typedef struct BandCache {
-  int points, spins, basis, order, states, iteration, reuse_overlap;
+  int points, spins, iteration;
+  int layout[5];  /* first point, basis, matrix order, state count and budget */
+  int vectors_ready, overlap_points, complete_overlap, reuse_overlap;
   size_t vector_size, overlap_size;
   dcomplex *vectors, *overlap;
 } BandCache;
 
 void band_prepare(BandCache *cache, int iteration, int basis, int order,
-                  int states, int spins, int points, MPI_Comm comm);
+                  int states, int spins, int first, int points, MPI_Comm comm);
 void band_release(BandCache *cache);
 int band_vectors_ready(const BandCache *cache);
-int band_has_overlap(const BandCache *cache);
 dcomplex *band_vectors(BandCache *cache, int spin, int point);
-dcomplex *band_overlap(BandCache *cache, int point);
+
+/* A second spin on this rank and a density replay both follow the initial
+   solve at every local point. Gathering is collective, solving is local. */
+typedef struct {
+  dcomplex *transform;
+  int build;
+} BandOverlap;
+
+int band_gather_overlap(const BandCache *cache, int repeated);
+BandOverlap band_overlap(const BandCache *cache, int point, int repeated, dcomplex *scratch);
 void band_pack_vectors(dcomplex *packed, const dcomplex *src, int n, int states);
 void band_unpack_vectors(dcomplex *dest, const dcomplex *packed, int n, int states);
 
@@ -80,6 +90,11 @@ int band_weight_vectors(enum BandSpin mode, int spin, int first, int last,
                         int rows, int stride, int truncate, double weight,
                         const double *energy, dcomplex *vectors);
 double band_window(double energy);
+
+static inline void band_coordinates(double *const axes[3], int slot, double point[3])
+{
+  for (int axis=0; axis<3; axis++) point[axis] = axes[axis][slot];
+}
 
 static inline int band_orbitals(int atom)
 {

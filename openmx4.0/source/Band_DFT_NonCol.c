@@ -134,7 +134,7 @@ double Band_DFT_NonCol(struct BandCache *cache,
   int T_knum, S_knum, kloop, num_kloop0, max_num_kloop0;
   int *is2, *ie2, *My_NZeros, *SP_NZeros, *SP_Atoms;
   int size_H1, numprocs0, myid0, numprocs2, myid2, ID;
-  double lumos, time0, k1, k2, k3, sum_weights, Num_State = 0.0;
+  double lumos, time0, sum_weights, Num_State = 0.0;
   double tmp, My_Eele1[2], TZ;
   double TStime, TEtime, SiloopTime, EiloopTime, Stime, Etime;
   double times[9] = {0};
@@ -221,10 +221,9 @@ double Band_DFT_NonCol(struct BandCache *cache,
   const int multiple = max_num_kloop0>1;
   if (multiple){
     band_prepare(cache, SCF_iter, numprocs2==1 ? n : 0, n2, MaxN,
-                 1, num_kloop0, mpi_comm_level1);
+                 1, S_knum, num_kloop0, mpi_comm_level1);
   }
   const int save = multiple && band_vectors_ready(cache);
-  const int reuse_overlap = multiple && band_has_overlap(cache);
 
   is2 = (int*)malloc(sizeof(int)*numprocs2);
   ie2 = (int*)malloc(sizeof(int)*numprocs2);
@@ -251,16 +250,16 @@ double Band_DFT_NonCol(struct BandCache *cache,
      once per iteration, independent of the local number of k points. */
   double ****source[] = {nh[0], nh[1], nh[2], nh[3], ImNL[0], ImNL[1], ImNL[2], CntOLP};
   dcomplex *targets[] = {Hs11, Hs22, Hs12, Hs12, Hs11, Hs22, Hs12, Cs};
-  const int build_overlap = multiple ? !reuse_overlap : SCF_iter==1;
 
   for (int density_pass=0; density_pass<=1; density_pass++){
     const int replay = density_pass && multiple && !save;
     const int solve = !density_pass || replay;
+    const int gather_s = multiple ? band_gather_overlap(cache, replay) : SCF_iter==1;
     /* During replay H1 is the only scratch buffer. Every rank must
        participate in its gathers, including those without a local slot. */
     const int steps = replay ? max_num_kloop0 : num_kloop0;
     if (!density_pass){
-      for (int part=0; part<7+build_overlap; part++)
+      for (int part=0; part<7+gather_s; part++)
         Get_OneD_HS_Col(1, source[part], packed[part], MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
     }
     else {
@@ -271,34 +270,32 @@ double Band_DFT_NonCol(struct BandCache *cache,
     for (int slot=0; slot<steps; slot++){
       const int active = slot<num_kloop0;
       kloop = S_knum + (active ? slot : 0);
-      k1 = T_KGrids1[kloop];
-      k2 = T_KGrids2[kloop];
-      k3 = T_KGrids3[kloop];
+      double point[3];
+      band_coordinates(axes, kloop, point);
 
       dcomplex *v = save && active ? band_vectors(cache, 0, slot) : EVec1[0];
       if (solve){
+        BandOverlap overlap = multiple ? band_overlap(cache, slot, replay, Ss)
+                                       : (BandOverlap){Ss, gather_s};
         if (measure_time) dtime(&Stime);
-        for (int part=0; part<7+build_overlap; part++){
+        for (int part=0; part<7+gather_s; part++){
           if (replay)
             Get_OneD_HS_Col(1, source[part], H1, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
-          if (!active) continue;
+          if (!active || (part==7 && !overlap.build)) continue;
           BandBlock block = {replay ? H1 : packed[part], targets[part], part>=3 && part<7};
-          band_build(MP, order_GA, k1, k2, k3, &block, 1);
+          band_build(MP, order_GA, point[0], point[1], point[2], &block, 1);
         }
         if (measure_time){
           dtime(&Etime);
           times[2] += Etime-Stime;
           Stime = Etime;
         }
-        if (active && (multiple || build_overlap)){
-          dcomplex *saved_s = multiple ? band_overlap(cache, slot) : NULL;
-          if (build_overlap){
-            band_solve_complex(&orbital, BAND_OVERLAP, n, n, Cs, &ko[1], Ss);
-            band_overlap_basis(n, Ss, ko, NULL, BAND_NONCOLLINEAR);
-            if (saved_s) memcpy(saved_s, Ss, sizeof(*Ss)*(size_t)n*n);
+        if (active && (multiple || overlap.build)){
+          if (overlap.build){
+            band_solve_complex(&orbital, BAND_OVERLAP, n, n, Cs, &ko[1], overlap.transform);
+            band_overlap_basis(n, overlap.transform, ko, NULL, BAND_NONCOLLINEAR);
           }
-          else memcpy(Ss, saved_s, sizeof(*Ss)*(size_t)n*n);
-          Overlap_Band_NC_Ss2(Ss, Ss2, group);
+          Overlap_Band_NC_Ss2(overlap.transform, Ss2, group);
         }
         if (measure_time){
           dtime(&Etime);
@@ -307,7 +304,8 @@ double Band_DFT_NonCol(struct BandCache *cache,
         }
 
         if (active){
-          for (int part=0; part<3; part++) band_transform_block(n, Ss, targets[part], Cs);
+          for (int part=0; part<3; part++)
+            band_transform_block(n, overlap.transform, targets[part], Cs);
           if (measure_time){
             dtime(&Etime);
             times[3] += Etime-Stime;
@@ -339,7 +337,7 @@ double Band_DFT_NonCol(struct BandCache *cache,
 
       if (density_pass && active){
         if (measure_time) dtime(&Stime);
-        accumulate_density(n, MP, is2[myid2], ie2[myid2], k1, k2, k3,
+        accumulate_density(n, MP, is2[myid2], ie2[myid2], point[0], point[1], point[2],
                            EIGEN[0][kloop], v, packed, window);
         if (measure_time){
           dtime(&Etime);
