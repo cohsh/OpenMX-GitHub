@@ -12,6 +12,26 @@
 #define OPENMX_AVX2
 #endif
 
+/* Products of distant single-precision overlaps can fall below the normal
+   range, where many x86 processors need far more time per operation.
+   A kernel treats such values as zero and restores the mode on return. */
+#ifdef __SSE__
+#include <xmmintrin.h>
+static inline unsigned int Flush_Subnormals(void)
+{
+  unsigned int mode = _mm_getcsr();
+  _mm_setcsr(mode|0x8040);
+  return mode;
+}
+static inline void Restore_Subnormals(unsigned int mode)
+{
+  _mm_setcsr(mode);
+}
+#else
+static inline unsigned int Flush_Subnormals(void) { return 0; }
+static inline void Restore_Subnormals(unsigned int mode) { (void)mode; }
+#endif
+
 /* Compile the inner loop with the instruction set of its caller. */
 #if defined(__GNUC__) || defined(__clang__)
 #define OPENMX_INLINE static inline __attribute__((always_inline))

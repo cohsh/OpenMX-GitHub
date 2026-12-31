@@ -56,10 +56,12 @@ void VNA_Add(double **block, int rows, int cols, int species,
              Type_DS_VNA **left, Type_DS_VNA **right, VNAPanel *panel)
 {
   int count = VNA_Projectors();
+  unsigned int mode = Flush_Subnormals();
   for (int first=0; first<cols; first+=VNA_PANEL){
     int width = VNA_Pack(panel, right+first, cols-first, count);
     add_panel(block,rows,first,width,species,left,panel);
   }
+  Restore_Subnormals(mode);
 }
 
 VNAGradient VNA_Workspace(int tensor)
@@ -142,6 +144,7 @@ static void project(VNAGradient work, int a, int ah, int b, int bh,
 {
   Type_DS_VNA **values = DS_VNA[0][b][bh];
   double reaction[3] = {0.0};
+  unsigned int mode = Flush_Subnormals();
   for (int first=0; first<cols; first+=VNA_PANEL){
     int width = VNA_Pack(work.panel, values+first, cols-first, work.count);
 
@@ -175,6 +178,7 @@ static void project(VNAGradient work, int a, int ah, int b, int bh,
       }
     }
   }
+  Restore_Subnormals(mode);
   if (term.force)
     for (int d=0; d<3; d++) term.force[d] += reaction[d];
 }
