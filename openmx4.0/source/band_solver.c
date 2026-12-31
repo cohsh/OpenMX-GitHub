@@ -558,11 +558,14 @@ void band_spinor_matrix(enum BandMatrix kind, const SpinorBlock *blocks,
   free(send);
 }
 
-/* A negative local index denotes a block owned by another process. */
-static inline int local_orbital(int index, int processes, int coordinate)
+/* Local index of every orbital along one matrix dimension. A negative
+   entry denotes an orbital owned by another process. */
+static void orbital_map(int *map, int n, int processes, int coordinate)
 {
-  BandIndex position = band_index(index, nblk, processes);
-  return position.owner==coordinate ? position.index : -1;
+  for (int i=0; i<n; i++){
+    BandIndex position = band_index(i, nblk, processes);
+    map[i] = position.owner==coordinate ? position.index : -1;
+  }
 }
 
 /* The input follows the atom, neighbor, row and column order of Get_OneD_HS_Col. */
@@ -574,35 +577,47 @@ void band_build(const int *offset, const int *atoms, double k1, double k2, doubl
   for (int m=0; m<count; m++){
     if (!blocks[m].imaginary) memset(blocks[m].matrix, 0, bytes);
   }
+  int n = 0;
+  for (int a=1; a<=atomnum; a++) n += band_orbitals(a);
+  int *row_map = Force_Buffer(2*(size_t)n, sizeof(*row_map), 0), *col_map = row_map+n;
+  orbital_map(row_map, n, np_rows, my_prow);
+  orbital_map(col_map, n, np_cols, my_pcol);
   BandDensityBlock pair = {0};
   while (band_next_block(&pair, atoms, atomnum)){
-    int a = pair.atom, b = pair.other, h = pair.h;
     int rows = pair.rows, cols = pair.cols;
-    size_t pos = pair.start;
-    dcomplex phase = band_density_phase(a, h, k1, k2, k3);
-    double sine = phase.i, cosine = phase.r;
-    for (int i=0; i<rows; i++, pos+=cols){
-      int row = local_orbital(offset[a]-1+i, np_rows, my_prow);
-      if (row<0) continue;
+    const int *row = row_map+offset[pair.atom]-1, *col = col_map+offset[pair.other]-1;
+    /* Local indices increase with the global index. Equal spans therefore
+       mean that this process stores every row of the block contiguously. */
+    int contiguous = row[0]>=0 && row[rows-1]==row[0]+rows-1;
+    dcomplex phase = band_density_phase(pair.atom, pair.h, k1, k2, k3);
+    for (int m=0; m<count; m++){
+      /* An imaginary source is multiplied by i times the phase. */
+      double re = blocks[m].imaginary ? -phase.i : phase.r;
+      double im = blocks[m].imaginary ? phase.r : phase.i;
+      const double *values = blocks[m].values+pair.start;
       for (int j=0; j<cols; j++){
-        int col = local_orbital(offset[b]-1+j, np_cols, my_pcol);
-        if (col<0) continue;
-        size_t ix = (size_t)col*na_rows+row;
-        for (int m=0; m<count; m++){
-          dcomplex *element = blocks[m].matrix + ix;
-          double value = blocks[m].values[pos+j];
-          if (blocks[m].imaginary){
-            element->r -= value*sine;
-            element->i += value*cosine;
+        if (col[j]<0) continue;
+        dcomplex *column = blocks[m].matrix+(size_t)col[j]*na_rows;
+        if (contiguous){
+          dcomplex *target = column+row[0];
+          for (int i=0; i<rows; i++){
+            double value = values[(size_t)i*cols+j];
+            target[i].r += value*re;
+            target[i].i += value*im;
           }
-          else {
-            element->r += value*cosine;
-            element->i += value*sine;
+        }
+        else {
+          for (int i=0; i<rows; i++){
+            if (row[i]<0) continue;
+            double value = values[(size_t)i*cols+j];
+            column[row[i]].r += value*re;
+            column[row[i]].i += value*im;
           }
         }
       }
     }
   }
+  free(row_map);
   OpenMX_StopTimer(PROFILE_ASSEMBLE, start, 0);
 }
 

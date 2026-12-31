@@ -7,17 +7,17 @@
 #include "../source/band_solver.h"
 #include <complex.h>
 
-/* Independent reference: sum every image explicitly with complex arithmetic.
-   Two orbital counts, interleaved translations and padded state columns
-   distinguish a repeated atom from a repeated packed matrix position. */
-static int projection_check(void)
+/* Two atoms of different species. Their neighbor lists interleave the
+   atoms and the periodic images. Each check supplies its orbital counts
+   and translations. */
+static int species[] = {0,0,1}, counts[] = {0,3,2};
+static int first_atoms[] = {1,2,1,2}, second_atoms[] = {2,1,2};
+static int first_cells[] = {0,1,2,2}, second_cells[] = {0,2,1};
+static int *neighbors[] = {NULL,first_atoms,second_atoms};
+static int *images[] = {NULL,first_cells,second_cells};
+
+static void set_atoms(int *widths, int **cells)
 {
-  int species[] = {0,0,1}, widths[] = {2,1}, offsets[] = {0,1,3};
-  int counts[] = {0,3,2}, a[] = {1,2,1,2}, b[] = {2,1,2};
-  int *neighbors[] = {NULL,a,b};
-  int u[] = {0,1,2,2}, v[] = {0,2,1}, *images[] = {NULL,u,v};
-  int zero[4] = {0}, plus[4] = {0,1}, minus[4] = {0,-1};
-  int *cells[] = {zero,plus,minus};
   atomnum = 2;
   WhatSpecies = species;
   Spe_Total_CNO = widths;
@@ -25,6 +25,24 @@ static int projection_check(void)
   natn = neighbors;
   ncn = images;
   atv_ijk = cells;
+}
+
+static void clear_atoms(void)
+{
+  atomnum = 0;
+  WhatSpecies = Spe_Total_CNO = FNAN = NULL;
+  natn = ncn = atv_ijk = NULL;
+}
+
+/* Independent reference: sum every image explicitly with complex arithmetic.
+   Two orbital counts, interleaved translations and padded state columns
+   distinguish a repeated atom from a repeated packed matrix position. */
+static int projection_check(void)
+{
+  int widths[] = {2,1}, offsets[] = {0,1,3};
+  int zero[4] = {0}, plus[4] = {0,1}, minus[4] = {0,-1};
+  int *cells[] = {zero,plus,minus};
+  set_atoms(widths, cells);
   dcomplex x[9], y[9];
   double re[16] = {0}, im[16] = {0}, ed[16] = {0}, energy[] = {-1.5,0.25};
   for (int i=0; i<9; i++){
@@ -56,9 +74,7 @@ static int projection_check(void)
   }
   input.states = 0;
   failed |= band_project_density(&input, offsets, 0, 0, 0, 1, NULL, NULL, NULL)!=0;
-  atomnum = 0;
-  WhatSpecies = Spe_Total_CNO = FNAN = NULL;
-  natn = ncn = atv_ijk = NULL;
+  clear_atoms();
   return failed || p!=16;
 }
 
@@ -202,48 +218,73 @@ static int owned(int index, int block, int processes, int coordinate)
   return (index/block) % processes==coordinate;
 }
 
-/* The shape lists the input rows and columns, then those of the output.
-   Process coordinates follow the row-major order of the solver grid. */
+/* Block-cyclic storage of one square matrix on this process. Process
+   coordinates follow the row-major order of the solver grid. */
+typedef struct { int order, block, rows, cols, row, col, local_rows, local_cols; } Layout;
+
+static Layout layout(int order, int block, const int shape[2], int rank)
+{
+  Layout grid = {order, block, shape[0], shape[1], rank/shape[1], rank % shape[1], 0, 0};
+  for (int i=0; i<order; ++i){
+    grid.local_rows += owned(i, block, grid.rows, grid.row);
+    grid.local_cols += owned(i, block, grid.cols, grid.col);
+  }
+  return grid;
+}
+
+/* Global coordinates of the stored elements in column-major order. The
+   walk starts from row -1 of column 0 and returns zero after the last. */
+typedef struct { int row, col; } Element;
+
+static int next_element(const Layout *grid, Element *at)
+{
+  do {
+    if (++at->row==grid->order){
+      at->row = 0;
+      ++at->col;
+    }
+    if (at->col==grid->order) return 0;
+  } while (!owned(at->row, grid->block, grid->rows, grid->row)
+           || !owned(at->col, grid->block, grid->cols, grid->col));
+  return 1;
+}
+
+/* Use the layout for the matrices of one spin block. */
+static void set_grid(const Layout *grid)
+{
+  nblk = grid->block;
+  np_rows = grid->rows;
+  np_cols = grid->cols;
+  my_prow = grid->row;
+  my_pcol = grid->col;
+  na_rows = grid->local_rows;
+  na_cols = grid->local_cols;
+}
+
+/* The shape lists the input rows and columns, then those of the output. */
 static int spinor_check(int rank, const int shape[4])
 {
   enum { n=5 };
-  int species[] = {0,0,1}, widths[] = {2,n-2};
-  atomnum = 2;
-  WhatSpecies = species;
-  Spe_Total_CNO = widths;
-  np_rows = shape[0];
-  np_cols = shape[1];
-  np_rows2 = shape[2];
-  np_cols2 = shape[3];
-  my_prow = rank/np_cols;
-  my_pcol = rank % np_cols;
-  my_prow2 = rank/np_cols2;
-  my_pcol2 = rank % np_cols2;
-  nblk = 2;
-  nblk2 = 3;
-  na_rows = na_cols = na_rows2 = na_cols2 = 0;
-  for (int i=0; i<n; ++i){
-    na_rows += owned(i,nblk,np_rows,my_prow);
-    na_cols += owned(i,nblk,np_cols,my_pcol);
-  }
-  for (int i=0; i<2*n; ++i){
-    na_rows2 += owned(i,nblk2,np_rows2,my_prow2);
-    na_cols2 += owned(i,nblk2,np_cols2,my_pcol2);
-  }
+  int widths[] = {2,n-2};
+  set_atoms(widths, NULL);
+  Layout block = layout(n, 2, shape, rank), spinor = layout(2*n, 3, shape+2, rank);
+  set_grid(&block);
+  nblk2 = spinor.block;
+  np_rows2 = spinor.rows;
+  np_cols2 = spinor.cols;
+  my_prow2 = spinor.row;
+  my_pcol2 = spinor.col;
+  na_rows2 = spinor.local_rows;
+  na_cols2 = spinor.local_cols;
 
   dcomplex src[3][n*n], out[4*n*n+1];
   double re[3][n*n], im[3][n*n];
   for (int p=0; p<3; ++p){
-    int k = 0;
-    for (int j=0; j<n; ++j){
-      if (!owned(j,nblk,np_cols,my_pcol)) continue;
-      for (int i=0; i<n; ++i){
-        if (!owned(i,nblk,np_rows,my_prow)) continue;
-        src[p][k] = entry(p,i,j);
-        re[p][k] = src[p][k].r;
-        im[p][k] = src[p][k].i;
-        ++k;
-      }
+    Element at = {-1,0};
+    for (int k=0; next_element(&block, &at); ++k){
+      src[p][k] = entry(p,at.row,at.col);
+      re[p][k] = src[p][k].r;
+      im[p][k] = src[p][k].i;
     }
   }
 
@@ -257,31 +298,81 @@ static int spinor_check(int rank, const int shape[4])
       case 3: Overlap_Cluster_NC_Ss2(re[0],out); break;
     }
     int k = 0;
-    for (int j=0; j<2*n; ++j){
-      if (!owned(j,nblk2,np_cols2,my_pcol2)) continue;
-      for (int i=0; i<2*n; ++i){
-        if (!owned(i,nblk2,np_rows2,my_prow2)) continue;
-        dcomplex z = {0,0};
-        if (test>=2){
-          if (i/n==j/n) z = entry(0,i % n,j % n);
-          if (test==3) z.i = 0;
-        }
-        else if (i/n==j/n) z = entry(i/n,i % n,j % n);
-        else if (i<n) z = entry(2,i,j-n);
-        else {
-          z = entry(2,j,i-n);
-          z.i = -z.i;
-        }
-        failed |= out[k].r!=z.r || out[k].i!=z.i;
-        ++k;
+    for (Element at = {-1,0}; next_element(&spinor, &at); ++k){
+      int i = at.row, j = at.col;
+      dcomplex z = {0,0};
+      if (test>=2){
+        if (i/n==j/n) z = entry(0,i % n,j % n);
+        if (test==3) z.i = 0;
       }
+      else if (i/n==j/n) z = entry(i/n,i % n,j % n);
+      else if (i<n) z = entry(2,i,j-n);
+      else {
+        z = entry(2,j,i-n);
+        z.i = -z.i;
+      }
+      failed |= out[k].r!=z.r || out[k].i!=z.i;
     }
     failed |= k!=na_rows2*na_cols2 || out[k].r!=-999 || out[k].i!=-999;
   }
-  atomnum = 0;
+  clear_atoms();
   na_rows = na_cols = na_rows2 = na_cols2 = 0;
-  WhatSpecies = Spe_Total_CNO = NULL;
   Overlap_Band_NC_Ss2(NULL, NULL, mpi_comm_level1);
+  return failed;
+}
+
+static double source(int part, int atom, int h, int i, int j)
+{
+  return 1+part+0.5*atom-0.25*h+0.125*i*(j+1)-0.0625*j*part;
+}
+
+/* Explicit Bloch sums in global coordinates. Atomic blocks straddle the
+   distribution width and the packed order differs from the atom order.
+   An imaginary source accumulates into an existing matrix. */
+static int assembly_check(int rank, const int shape[4])
+{
+  enum { n=5 };
+  int widths[] = {3,2}, offsets[] = {0,1,4}, order[] = {0,2,1};
+  int zero[4] = {0}, first[4] = {0,1,0,-1}, second[4] = {0,-1,2,0};
+  int *cells[] = {zero,first,second};
+  const double k[] = {0.25,0.125,-0.375};
+  set_atoms(widths, cells);
+  Layout grid = layout(n, 2, shape, rank);
+  set_grid(&grid);
+
+  double values[3][44];
+  int p = 0;
+  for (int index=1; index<=2; ++index){
+    int atom = order[index];
+    for (int h=0; h<=counts[atom]; ++h)
+      for (int i=0; i<widths[species[atom]]; ++i)
+        for (int j=0; j<widths[species[neighbors[atom][h]]]; ++j, ++p)
+          for (int part=0; part<3; ++part) values[part][p] = source(part,atom,h,i,j);
+  }
+  dcomplex x[n*n+1], y[n*n+1];
+  for (int i=0; i<=n*n; ++i) x[i] = y[i] = (dcomplex){7,7};
+  BandBlock both[] = {{values[0],x,0}, {values[1],y,0}}, extra = {values[2],x,1};
+  band_build(offsets, order, k[0], k[1], k[2], both, 2);
+  band_build(offsets, order, k[0], k[1], k[2], &extra, 1);
+
+  int failed = p!=44, at = 0;
+  for (Element e = {-1,0}; next_element(&grid, &e); ++at){
+    double complex mixed = 0, plain = 0;
+    for (int atom=1; atom<=2; ++atom){
+      for (int h=0; h<=counts[atom]; ++h){
+        int other = neighbors[atom][h], *cell = cells[images[atom][h]];
+        int i = e.row-offsets[atom]+1, j = e.col-offsets[other]+1;
+        if (i<0 || i>=widths[species[atom]] || j<0 || j>=widths[species[other]]) continue;
+        double complex phase = cexp(2*I*acos(-1.0)*(k[0]*cell[1]+k[1]*cell[2]+k[2]*cell[3]));
+        mixed += (source(0,atom,h,i,j)+I*source(2,atom,h,i,j))*phase;
+        plain += source(1,atom,h,i,j)*phase;
+      }
+    }
+    failed |= !(cabs(x[at].r+I*x[at].i-mixed)<1e-12 && cabs(y[at].r+I*y[at].i-plain)<1e-12);
+  }
+  failed |= at!=na_rows*na_cols || x[at].r!=7 || x[at].i!=7 || y[at].r!=7 || y[at].i!=7;
+  clear_atoms();
+  na_rows = na_cols = 0;
   return failed;
 }
 
@@ -330,10 +421,14 @@ int main(int argc, char **argv)
   failed |= projection_check();
   failed |= occupation_check();
   /* Rows to columns and back for any rank count. Four ranks also use
-     square grids, an empty input column and a change of grid shape. */
+     square grids, an empty input column and a change of grid shape.
+     The Bloch sums use the input grid of each shape. */
   const int shapes[][4] = {{ranks,1,1,ranks}, {1,ranks,ranks,1},
                            {2,2,2,2}, {2,2,4,1}, {1,4,2,2}};
-  for (int s=0; s<(ranks==4 ? 5 : 2); s++) failed |= spinor_check(rank, shapes[s]);
+  for (int s=0; s<(ranks==4 ? 5 : 2); s++){
+    failed |= spinor_check(rank, shapes[s]);
+    failed |= assembly_check(rank, shapes[s]);
+  }
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (rank==0) printf("Band checks on %d ranks %s\n", ranks, failed ? "failed" : "passed");
   MPI_Finalize();

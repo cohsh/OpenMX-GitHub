@@ -327,7 +327,10 @@ also cover a budget that holds only some transforms and a rank without
 k points. The spinor assembly check compares the four noncollinear
 matrix builders with a reference in global coordinates. It uses row,
 column and square process grids with unequal block sizes, including a
-rank without input columns. The density test
+rank without input columns. The Bloch sum check assembles two matrices
+in one pass and then adds an imaginary term, for two species with
+interleaved periodic images. It compares every stored element with a
+direct sum over the neighbor lists. The density test
 compares an explicit complex sum over seven periodic images against
 four ordered atom-pair contractions. It includes unequal orbital counts,
 interleaved images, a padded stride and an empty state range. Repeat
