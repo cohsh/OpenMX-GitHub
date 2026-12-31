@@ -3,36 +3,86 @@
 
 #include <math.h>
 
-/* OpenMX cubic interpolation on a nonuniform radial mesh. Reflect a missing
-   neighbor at either endpoint without reading past the table. */
-static inline double radial_segment(int n, int m, double r, const double *rv,
-                                    const double *yv, int derivative)
+/* Four samples whose weighted sums give a tabulated function and its slope. */
+struct radial_stencil { int sample[4]; double value[4], slope[4]; };
+
+static inline double radial_sum(const struct radial_stencil *s,
+                                const double *yv, int derivative)
 {
-  double h2 = rv[m]-rv[m-1], f2 = yv[m-1], f3 = yv[m];
-  double h1 = m==1 ? -(h2+(rv[2]-rv[1])) : rv[m-1]-rv[m-2];
-  double f1 = m==1 ? yv[2] : yv[m-2];
-  double h3 = m==n-1 ? -(h1+h2) : rv[m+1]-rv[m];
-  double f4 = m==n-1 ? f1 : yv[m+1];
-  double g1 = ((f3-f2)*h1/h2 + (f2-f1)*h2/h1)/(h1+h2);
-  double g2 = ((f4-f3)*h2/h3 + (f3-f2)*h3/h2)/(h2+h3);
-  double y1 = (r-rv[m-1])/h2, y2 = (r-rv[m])/h2;
-  double left = 3.0*f2 + h2*g1 + (2.0*f2 + h2*g1)*y2;
-  double right = 3.0*f3 - h2*g2 - (2.0*f3 - h2*g2)*y1;
-  if (derivative)
-    return 2.0*y2/h2*left + y2*y2*(2.0*f2 + h2*g1)/h2
-         + 2.0*y1/h2*right - y1*y1*(2.0*f3 - h2*g2)/h2;
-  return y2*y2*left + y1*y1*right;
+  const double *weight = derivative ? s->slope : s->value;
+  return weight[0]*yv[s->sample[0]] + weight[1]*yv[s->sample[1]]
+       + weight[2]*yv[s->sample[2]] + weight[3]*yv[s->sample[3]];
 }
 
-/* Match the value and slope at mesh index four to an even quadratic. */
+/* OpenMX cubic interpolation on segment m of a nonuniform radial mesh.
+   Reflect a missing neighbor at either endpoint without reading past the
+   table. */
+static inline void segment_stencil(struct radial_stencil *s, int n, int m,
+                                   double r, const double *rv)
+{
+  const double h2 = rv[m]-rv[m-1];
+  const double h1 = m==1 ? -(h2+(rv[2]-rv[1])) : rv[m-1]-rv[m-2];
+  const double h3 = m==n-1 ? -(h1+h2) : rv[m+1]-rv[m];
+  const double a1 = h1/h2/(h1+h2), a2 = h2/h1/(h1+h2);
+  const double a3 = h2/h3/(h2+h3), a4 = h3/h2/(h2+h3);
+  const double y1 = (r-rv[m-1])/h2, y2 = (r-rv[m])/h2;
+  const double p1 = h2*y1*y2*y2, p2 = h2*y1*y1*y2;
+  const double d1 = y2*(y2+2.0*y1), d2 = y1*(y1+2.0*y2);
+
+  s->sample[0] = m==1 ? 2 : m-2;
+  s->sample[1] = m-1;
+  s->sample[2] = m;
+  s->sample[3] = m==n-1 ? s->sample[0] : m+1;
+  s->value[0] = -a2*p1;
+  s->value[1] = y2*y2*(3.0+2.0*y2) + (a2-a1)*p1 - a4*p2;
+  s->value[2] = y1*y1*(3.0-2.0*y1) + a1*p1 + (a4-a3)*p2;
+  s->value[3] = a3*p2;
+  s->slope[0] = -a2*d1;
+  s->slope[1] = 6.0*y1*y2/h2 + (a2-a1)*d1 - a4*d2;
+  s->slope[2] = -6.0*y1*y2/h2 + a1*d1 + (a4-a3)*d2;
+  s->slope[3] = a3*d2;
+}
+
+/* Continue a function of angular momentum l toward the origin from its value
+   and slope at mesh index four: an even quadratic for l=0, an odd cubic for
+   l=1, and quadratic and cubic terms for larger l. */
+static inline void origin_stencil(struct radial_stencil *s, int n, int l,
+                                  double r, const double *rv)
+{
+  const double rm = rv[4], t = r/rm;
+  double value[2], slope[2];
+  if (l==0){
+    value[0] = 1.0;
+    value[1] = 0.5*rm*(t*t-1.0);
+    slope[0] = 0.0;
+    slope[1] = t;
+  }
+  else if (l==1){
+    value[0] = 0.5*t*(3.0-t*t);
+    value[1] = 0.5*r*(t*t-1.0);
+    slope[0] = 1.5*(1.0-t*t)/rm;
+    slope[1] = 0.5*(3.0*t*t-1.0);
+  }
+  else {
+    value[0] = t*t*(3.0-2.0*t);
+    value[1] = r*t*(t-1.0);
+    slope[0] = 6.0*t*(1.0-t)/rm;
+    slope[1] = t*(3.0*t-2.0);
+  }
+  segment_stencil(s, n, 4, rm, rv);
+  for (int i=0; i<4; i++){
+    const double f = s->value[i], df = s->slope[i];
+    s->value[i] = value[0]*f + value[1]*df;
+    s->slope[i] = slope[0]*f + slope[1]*df;
+  }
+}
+
 static inline double radial_origin(int n, double r, const double *rv,
                                    const double *yv, int derivative)
 {
-  const double rm = rv[4];
-  double a = 0.5*radial_segment(n, 4, rm, rv, yv, 1)/rm;
-  if (derivative) return 2.0*a*r;
-  double b = radial_segment(n, 4, rm, rv, yv, 0) - a*rm*rm;
-  return a*r*r + b;
+  struct radial_stencil s;
+  origin_stencil(&s, n, 0, r, rv);
+  return radial_sum(&s, yv, derivative);
 }
 
 static inline int radial_interval(int n, double r, const double *rv)
@@ -55,15 +105,28 @@ static inline double radial_momentum(int n, double k, const double *grid,
   if (k>grid[n-1]) return 0.0;
   int m = radial_interval(n,k,grid);
   if (!projector && m==1 && k>=grid[0]) m = 2;
-  return radial_segment(n,m,k,grid,values,0);
+  struct radial_stencil s;
+  segment_stencil(&s, n, m, k, grid);
+  return radial_sum(&s, values, 0);
 }
 
-static inline double radial_table(int n, double r, const double *rv,
+/* Stencil of a radial function of angular momentum l inside the last knot. */
+static inline void table_stencil(struct radial_stencil *s, int n, int l,
+                                 double r, const double *rv)
+{
+  if (r<rv[0]) origin_stencil(s, n, l, r, rv);
+  else {
+    int hi = radial_interval(n, r, rv);
+    segment_stencil(s, n, hi<2 ? 2 : hi, r, rv);
+  }
+}
+
+static inline double radial_table(int n, int l, double r, const double *rv,
                                   const double *yv, int derivative)
 {
-  if (r<rv[0]) return radial_origin(n, r, rv, yv, derivative);
-  int hi = radial_interval(n,r,rv);
-  return radial_segment(n, hi<2 ? 2 : hi, r, rv, yv, derivative);
+  struct radial_stencil s;
+  table_stencil(&s, n, l, r, rv);
+  return radial_sum(&s, yv, derivative);
 }
 
 /* Logarithmic tables store sample j at yv[j+1], with one ghost point

@@ -21,6 +21,7 @@
 #include "openmx_common.h"
 #include "mpi.h"
 #include "fft_lines.h"
+#include "radial_interpolation.h"
 #include "tran_variables.h"
 #include "tran_prototypes.h" 
 
@@ -28,7 +29,7 @@
 
 static void transform_electrodes(double *const field[2], int n2, int n3);
 
-double Interpolated_Func(double R, double *xg, double *v, int N);
+static double Interpolated_Func(double R, double *xg, double *v, int N);
 double Dot_Product(double a[4], double b[4]);
 
 
@@ -514,97 +515,13 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
 
 
 
-double Interpolated_Func(double R, double *xg, double *v, int N)
+static double Interpolated_Func(double R, double *xg, double *v, int N)
 {
-  int mp_min,mp_max,m;
-  double h1,h2,h3,f1,f2,f3,f4;
-  double g1,g2,x1,x2,y1,y2,f;
-  double result;
-
-  mp_min = 0;
-  mp_max = N - 1;
-
-  if (R<xg[0]){
-    printf("Error #1 in Interpolated_Func\n");
+  if (R<xg[0] || xg[N-1]<R){
+    printf("Interpolated_Func: %g is outside the table.\n", R);
     exit(0);
   }
-  else if (xg[N-1]<R){
-    printf("Error #2 in Interpolated_Func\n");
-    exit(0);
-  }
-  else{
-
-    do{
-      m = (mp_min + mp_max)/2;
-      if (xg[m]<R)
-        mp_min = m;
-      else 
-        mp_max = m;
-    }
-    while((mp_max-mp_min)!=1);
-    m = mp_max;
-
-    if (m<2)
-      m = 2;
-    else if (N<=m)
-      m = N - 2;
-
-    /****************************************************
-                   spline like interpolation
-    ****************************************************/
-
-    if (m==1){
-
-      h2 = xg[m]   - xg[m-1];
-      h3 = xg[m+1] - xg[m];
-
-      f2 = v[m-1];
-      f3 = v[m];
-      f4 = v[m+1];
-
-      h1 = -(h2+h3);
-      f1 = f4;
-    }
-    else if (m==(N-1)){
-
-      h1 = xg[m-1] - xg[m-2];
-      h2 = xg[m]   - xg[m-1];
-
-      f1 = v[m-2];
-      f2 = v[m-1];
-      f3 = v[m];
-
-      h3 = -(h1+h2);
-      f4 = f1;
-    }
-    else{
-      h1 = xg[m-1] - xg[m-2];
-      h2 = xg[m]   - xg[m-1];
-      h3 = xg[m+1] - xg[m];
-
-      f1 = v[m-2];
-      f2 = v[m-1];
-      f3 = v[m];
-      f4 = v[m+1];
-    }
-
-    /****************************************************
-                calculate the value at R
-    ****************************************************/
-
-    g1 = ((f3-f2)*h1/h2 + (f2-f1)*h2/h1)/(h1+h2);
-    g2 = ((f4-f3)*h2/h3 + (f3-f2)*h3/h2)/(h2+h3);
-
-    x1 = R - xg[m-1];
-    x2 = R - xg[m];
-    y1 = x1/h2;
-    y2 = x2/h2;
-
-    f =  y2*y2*(3.0*f2 + h2*g1 + (2.0*f2 + h2*g1)*y2)
-       + y1*y1*(3.0*f3 - h2*g2 - (2.0*f3 - h2*g2)*y1);
-  }
-  result = f;
-  return result;
+  return radial_table(N, 0, R, xg, v, 0);
 }
 
 static void transform_electrodes(double *const field[2], int n2, int n3)

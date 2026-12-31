@@ -56,6 +56,15 @@ int main(void)
   check("neutral cutoff", VNAF(0,2.05), 0.0);
   check("outer endpoint", PhiF(r[n-1], f, r, n), f[n-1]);
   check("outside", PhiF(2.2, f, r, n), 0.0);
+  /* A radial function continues to the nucleus as a power of its degree. */
+  double *orbital[] = {x}, **degree[] = {NULL, orbital, orbital}, ***basis[] = {degree};
+  Spe_PAO_RV = mesh;
+  Spe_Num_Mesh_PAO = count;
+  Spe_PAO_RWF = basis;
+  for (int l=1; l<=2; l++){
+    for (int i=0; i<n; i++) x[i] = pow(r[i], l);
+    for (double s=0.0; s<2.0; s+=0.15) check("continuation", RadialF(0,l,0,s), pow(s, l));
+  }
   /* For samples 0,1,4,10 the reflected interval follows (k-1)^2.
      PAOs extrapolate a cubic with slopes 2 and 4.5 at k=2 and k=3. */
   double k[] = {1,2,3,4}, q[] = {0,1,4,10};

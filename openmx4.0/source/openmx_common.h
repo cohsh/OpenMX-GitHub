@@ -2940,11 +2940,7 @@ double RF_BesselF(int Gensi, int GL, int Mul, double R);
 double RF_BesselF2(int Gensi, int GL, int Mul, int LB, double R);
 double Nonlocal_RadialF(int Gensi, int l, int so, double R);
 double PhiF(double R, double *phi0, double *MRV, int Grid_Num);
-double AngularF(int l, int m, double Q, double P, int Use_switch,
-                double siQ, double coQ, double siP, double coP);
 double RadialF(int Gensi, int L, int Mul, double R);
-void Dr_RadialF(int Gensi, int L, int Mul, double R, double Deri_RF[3]);
-double Smoothing_Func(double rcut,double r1);
 double VNAF(int Gensi, double R);
 double Dr_VNAF(int Gensi, double R);
 double VH_AtomF(int spe, int N, double x, double r, double *xv, double *rv, double *yv);
@@ -2953,8 +2949,6 @@ double KumoF(int N, double x, double *xv, double *rv, double *yv);
 double Dr_KumoF(int N, double x, double r, double *xv, double *rv, double *yv);
 
 double AtomicCoreDenF(int Gensi, double R);
-double Nonlocal_Basis(int wan, int Lnum_index, int Mnum, int so,
-                      double r, double theta, double phi);
 
 void Get_Orbitals(int wan, double x, double y, double z, double *Chi);
 void Get_dOrbitals(int wan, double R, double Q, double P, double **dChi);

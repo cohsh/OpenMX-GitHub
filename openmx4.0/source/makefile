@@ -104,10 +104,10 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           band_solver.o Band_DFT_Col.o Band_DFT_NonCol.o Band_DFT_NonCol_GB.o Band_DFT_kpath.o Band_DFT_kpath_LNO.o Band_DFT_MO.o \
           Cluster_DFT_Col_CWF.o Cluster_DFT_NonCol_CWF.o Band_DFT_Col_CWF.o Band_DFT_NonCol_CWF.o \
           Unfolding_Bands.o Band_DFT_Dosout.o grid_orbitals.o Set_Density_Grid.o Set_Orbitals_Grid.o Set_Aden_Grid.o \
-          Gauss_Legendre.o zero_cfrac.o xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o \
+          Gauss_Legendre.o zero_cfrac.o xyz2spherical.o RadialF.o PhiF.o \
           VNAF.o Dr_VNAF.o VH_AtomF.o Dr_VH_AtomF.o RF_BesselF.o QuickSort.o Nonlocal_RadialF.o \
           KumoF.o Dr_KumoF.o Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
-          EulerAngle_Spin.o Smoothing_Func.o Orbital_Moment.o Pot_NeutralAtom.o mixing_weight.o Simple_Mixing_DM.o \
+          EulerAngle_Spin.o Orbital_Moment.o Pot_NeutralAtom.o mixing_weight.o Simple_Mixing_DM.o \
           mixing_grid.o pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
           Total_Energy.o eh0.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o \
           Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
@@ -125,7 +125,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           lapack_dstegr1.o lapack_dstegr2.o lapack_dstegr3.o \
           lapack_dstevx1.o lapack_dstevx2.o lapack_dstevx3.o \
           lapack_dstevx4.o lapack_dstevx5.o lapack_dsteqr1.o \
-          Nonlocal_Basis.o Set_OLP_Kin.o Set_Nonlocal.o Set_ProExpn_VNA.o \
+          Set_OLP_Kin.o Set_Nonlocal.o Set_ProExpn_VNA.o \
           Set_CoreHoleMatrix.o Set_XMCD_penalty.o Set_OLP_p.o Set_Hamiltonian.o Set_Vpot.o \
           Voronoi_Charge.o Voronoi_Orbital_Moment.o Fuzzy_Weight.o \
           dampingF.o deri_dampingF.o Spherical_Bessel.o \
@@ -265,8 +265,8 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Electric_Polarization_BandCol.o Electric_Polarization_BandNonCol.o Unfolding_Bands.o \
     Band_DFT_Dosout.o Mixing_DM.o Mixing_H.o Mixing_V.o force_density.o force_kinetic.o neutral_projector.o force_projector.o force_grid.o Force.o Stress.o Poisson.o Poisson_ESM.o \
     Mulliken_Charge.o Occupation_Number_LDA_U.o Eff_Hub_Pot.o Coulomb_Interaction.o \
-    EulerAngle_Spin.o Orbital_Moment.o Smoothing_Func.o Gauss_Legendre.o zero_cfrac.o \
-    xyz2spherical.o AngularF.o RadialF.o Dr_RadialF.o PhiF.o VNAF.o Dr_VNAF.o VH_AtomF.o \
+    EulerAngle_Spin.o Orbital_Moment.o Gauss_Legendre.o zero_cfrac.o \
+    xyz2spherical.o RadialF.o PhiF.o VNAF.o Dr_VNAF.o VH_AtomF.o \
     Dr_VH_AtomF.o RF_BesselF.o Nonlocal_RadialF.o Set_Orbitals_Grid.o Set_Density_Grid.o \
     Set_Aden_Grid.o KumoF.o Dr_KumoF.o Pot_NeutralAtom.o Simple_Mixing_DM.o DIIS_Mixing_DM.o \
     ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o Total_Energy.o eh0.o \
@@ -275,7 +275,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Set_XC_Grid.o Get_Orbitals.o Get_dOrbitals.o Get_Cnt_Orbitals.o Get_Cnt_dOrbitals.o Gaunt.o \
     RestartFileDFT.o Output_CompTime.o Output_Energy_Decomposition.o Merge_LogFile.o \
     Make_FracCoord.o Make_InputFile_with_FinalCoord.o QuickSort.o Eigen_PReHH.o Eigen_PHH.o \
-    BroadCast_ReMatrix.o BroadCast_ComplexMatrix.o Nonlocal_Basis.o CWF2W90.o Set_OLP_Kin.o \
+    BroadCast_ReMatrix.o BroadCast_ComplexMatrix.o CWF2W90.o Set_OLP_Kin.o \
     Set_Nonlocal.o Set_ProExpn_VNA.o Set_CoreHoleMatrix.o Set_XMCD_penalty.o Set_OLP_p.o \
     Set_Hamiltonian.o Set_Vpot.o radial_transform.o FT_PAO.o FT_NLP.o FT_ProExpn_VNA.o FT_VNA.o FT_ProductPAO.o \
     Divide_Conquer.o Divide_Conquer_LNO.o Divide_Conquer_Dosout.o Krylov.o EGAC_DFT.o LNO.o \
@@ -357,8 +357,8 @@ test-lno: ../tests/lno.c lno_solver.h lno_cuda.h openmx_common.h lapack_prototyp
 test-pulay: ../tests/pulay.c pulay.o Eigen_lapack.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
-RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o RF_BesselF.o
-$(RADIAL_TABLES) Set_Nonlocal.o: radial_interpolation.h
+RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o RadialF.o RF_BesselF.o
+$(RADIAL_TABLES) Nonlocal_RadialF.o Set_Nonlocal.o TRAN_Set_Electrode_Grid.o: radial_interpolation.h
 test-radial: ../tests/radial.c $(RADIAL_TABLES) openmx_common.o
 dampingF.o deri_dampingF.o: projector_damping.h
 test-spin: ../tests/force_spin.c force_spin.h openmx_common.h

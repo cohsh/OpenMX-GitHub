@@ -20,5 +20,5 @@ double Dr_VNAF(int Gensi, double R)
 {
   int n = Spe_Num_Mesh_VPS[Gensi];
   if (Spe_VPS_RV[Gensi][n-1]<R) return 0.0;
-  return radial_table(n, R, Spe_VPS_RV[Gensi], Spe_Vna[Gensi], 1);
+  return radial_table(n, 0, R, Spe_VPS_RV[Gensi], Spe_Vna[Gensi], 1);
 }

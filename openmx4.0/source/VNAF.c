@@ -19,5 +19,5 @@ double VNAF(int Gensi, double R)
 {
   int n = Spe_Num_Mesh_VPS[Gensi];
   if (Spe_Atom_Cut1[Gensi]<R) return 0.0;
-  return radial_table(n, R, Spe_VPS_RV[Gensi], Spe_Vna[Gensi], 0);
+  return radial_table(n, 0, R, Spe_VPS_RV[Gensi], Spe_Vna[Gensi], 0);
 }
