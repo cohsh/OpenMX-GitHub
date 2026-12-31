@@ -2950,27 +2950,8 @@ double Dr_KumoF(int N, double x, double r, double *xv, double *rv, double *yv);
 
 double AtomicCoreDenF(int Gensi, double R);
 
-void Get_Orbitals(int wan, double x, double y, double z, double *Chi);
-void Get_dOrbitals(int wan, double R, double Q, double P, double **dChi);
-/* AITUNE */
-struct WORK_DORBITAL {
-	double** RF; double** dRF; double** AF; double** dAFQ; double** dAFP;
-};
-void Get_dOrbitals_init(struct WORK_DORBITAL* buffer);
-void Get_dOrbitals_work(int wan, double R, double Q, double P, double **dChi, struct WORK_DORBITAL buffer);
-void Get_dOrbitals_free(struct WORK_DORBITAL buffer);
-/* end of AITUNE */
-void Get_Cnt_Orbitals(int Mc_AN, double x, double y, double z, double *Chi);
-void Get_Cnt_dOrbitals(int Mc_AN, double x, double y, double z, double **dChi);
-
-/* Fukuda+YTL-start */
-void Get_dOrbitals2(int wan, double R, double Q, double P, double **dChi);
-void Get_Cnt_dOrbitals2(int Mc_AN, double x, double y, double z, double **dChi);
-double Set_dOrbitals_Grid(int Cnt_kind);
-double Set_dOrbitals_Grid_xyz(int Cnt_kind,int xyz);
-/* Fukuda+YTL-end */
-
 double Set_Orbitals_Grid(int Cnt_kind);
+void Set_Comp2Real(void);
 double Set_Aden_Grid();
 double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, double **Density_Grid_B0);
 void diagonalize_nc_density(double **Density_Grid_B0);
@@ -3178,7 +3159,6 @@ void FT_ProExpn_VNA();
 void FT_VNA();
 void FT_ProductPAO();
 
-void Calc_OLPmo( double *****OLPmo );
 void CWF2W90(int ***k_op, int *T_k_op, int **T_k_ID, 
              double *T_KGrids1, double *T_KGrids2, 
              double *T_KGrids3, int *MP, int *order_GA);
@@ -3769,6 +3749,9 @@ double Electric_Polarization_BandCol(
 		    int *Comm_World_StartID2,
 		    MPI_Comm *MPI_CommWD2);
 
+
+void Polarization_Moments(double ****OLP0, double *****CDM,
+                          double EPol[2][3], double CPol[3], double EPol_BG[3]);
 
 double Electric_Polarization_BandNonCol(
                     int SCF_iter,
@@ -4895,7 +4878,7 @@ int scf_convergence_flag; /* S.Yanase */
 
 /* YTL-start */
 #define PIx2  6.2831853071795864769252
-int Global_Cnt_kind; /* for calculating matrix element of Nabra operator */
+int Global_Cnt_kind; /* 1 if Orbs_Grid holds the contracted orbitals */
 int CDDF_on; /* turn on / off CDDF calculation */
 int CDDF_freq_grid_number; /* frequnecy grid number for each conductivity tensor and dielectric function */
 int CDDF_max_unoccupied_state; /* maximum unoccupied state for calculating conductivity and dielectric function */
@@ -4914,27 +4897,15 @@ double CDDF_Shift_ChemP; /* Shifted Chemical Potential */
 int CDDF_approach;
 int CDDF_printk; /* print k at n step in optical calculations */
 
-/* for calcuating matrix elements of position = <a|r|b> */
-double ****OLPpox;
-double ****OLPpoy;
-double ****OLPpoz;
-void Calc_OLP_r(int option_OLPpo,int myid0);
-void Calc_OLPpo2();
-void free_OLP_r();
-
-/* broadcast H, S, and position matrix elements */
-double *****H_all,*****iH_all;
+/* H, S and position = <a|r|b> of all atoms on every rank */
+double ****H_all[4],****iH_all[3];
 double ****OLP_all;
-double ****OLPpox_all;
-double ****OLPpoy_all;
-double ****OLPpoz_all;
-void broadcast_H_matrix_elements_to_all_processes(int myid0); /* H matrix elements */
-void broadcast_Hnoncol_matrix_elements_to_all_processes(int myid0); /* H matrix elements */
-void broadcast_S_matrix_elements_to_all_processes(int myid0); /* S overlap matrix elements */
-void broadcast_Position_matrix_elements_to_all_processes(int myid0); /* position x/y/z matrix elements */
+double ****OLPpo_all[3];
+void Calc_OLP_r(int rank);
+void free_OLP_r();
 /* YTL-New-end */
 
-double *****MME_allorb; /* < phi( atom a, orbital alpha) | nabla | phi( atom b, orbital beta) > */
+double ****MME_allorb[3]; /* < phi( atom a, orbital alpha) | nabla | phi( atom b, orbital beta) > */
 
 void Calc_NabraMatrixElements(); /* < PAO(atom i, orbital alpha) | nabla | PAO(atom j, orbital beta) > */
 

@@ -19,6 +19,7 @@
 #include "mpi.h"
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
+#include "orbital_integrals.h"
 #include "tran_variables.h"
 #include <omp.h>
 
@@ -60,10 +61,6 @@ static void Analytic_Berry_Connection(
 				MPI_Comm *MPI_CommWD2 );
 
 
-void Calc_OLPpo( double ******OLPpo );
-void Allocate_Free_Electric_Polarization(int todo_flag);
-static double EP1( double ****OLP0, double ******OLPpo, double *****CDM, 
-    	           double EPol[2][3], double CPol[3], double EPol_BG[3] );
 
 int nblk11[2],np_rows11[2],np_cols11[2],na_rows11[2],na_cols11[2];
 int na_rows_max11[2],na_cols_max11[2];
@@ -75,7 +72,6 @@ int na_rows_max12[2],na_cols_max12[2];
 int my_prow12[2],my_pcol12[2];
 int bhandle12[2],ictxt12[2];
 int desc12[2][9];
-double ******OLPpo;
 
 
 double Electric_Polarization_BandCol(
@@ -1542,9 +1538,7 @@ Calc_PFs:
           calculation of the other contribution
   ****************************************************/
 
-  Allocate_Free_Electric_Polarization(1);
-  time11 += EP1(CntOLP,OLPpo,CDM, EPol, CPol, EPol_BG);
-  Allocate_Free_Electric_Polarization(2);
+  Polarization_Moments(CntOLP,CDM, EPol, CPol, EPol_BG);
 
   /****************************************************
                 show and save the results
@@ -2145,473 +2139,52 @@ void Analytic_Berry_Connection( int Nocc,
 }
 
 
-
-double EP1( double ****OLP0, double ******OLPpo, double *****CDM, 
-            double EPol[2][3], double CPol[3], double EPol_BG[3] )
+/* Moments that complete the Berry phase: the electrons of each spin, the cores
+   and the uniform background charge. The Bloch sums carry the phase of the cell
+   only, so the position r-R refers to the cell R of the neighbor. The integrals
+   have r-tau instead, with the position tau of the central atom. */
+void Polarization_Moments( double ****OLP0, double *****CDM,
+                           double EPol[2][3], double CPol[3], double EPol_BG[3] )
 {
-  int i,j,tno0,tno1,spin,Mc_AN,Gc_AN,h_AN,Gh_AN,Cwan,Hwan,Rn,l1,l2,l3;
-  double My_EPol[2][3];
-  double matx,maty,matz,Rx,Ry,Rz;
-  double My_CPol[3],x,y,z,charge;
+  const int spins = SpinP_switch==0 ? 1 : 2;
   int numprocs,myid;
-  int N2D,GN,GNs,BN,n1,n2,n3;
-  double My_E_dpx_BG,My_E_dpy_BG,My_E_dpz_BG;
-  double cden_BG;
+  double moment[4][3] = {{0.0}};   /* two spins, the cores and the background */
+  double ****OLPpo[3];
 
   MPI_Comm_size(mpi_comm_level1,&numprocs);
   MPI_Comm_rank(mpi_comm_level1,&myid);
+  position_integrals(1,OLPpo);
 
-  Calc_OLPpo(OLPpo);
+  for (int atom=1; atom<=Matomnum; atom++){
+    const int global = M2G[atom],rows = Spe_Total_CNO[WhatSpecies[global]];
+    for (int k=0; k<3; k++)
+      moment[2][k] += Spe_Core_Charge[WhatSpecies[global]]*Gxyz[global][k+1];
 
-  /* contribution from electronic wave functions */
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    My_EPol[spin][0] = 0.0; My_EPol[spin][1] = 0.0; My_EPol[spin][2] = 0.0;
-  }
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-      Gc_AN = M2G[Mc_AN];    
-      Cwan = WhatSpecies[Gc_AN];
-      tno0 = Spe_Total_CNO[Cwan];
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-        Gh_AN = natn[Gc_AN][h_AN];
-        Rn = ncn[Gc_AN][h_AN];
-        Hwan = WhatSpecies[Gh_AN];
-        tno1 = Spe_Total_CNO[Hwan];
-
-        l1 = atv_ijk[Rn][1];
-        l2 = atv_ijk[Rn][2];
-        l3 = atv_ijk[Rn][3];
-        Rx = (double)l1*tv[1][1] + (double)l2*tv[2][1] + (double)l3*tv[3][1];
-        Ry = (double)l1*tv[1][2] + (double)l2*tv[2][2] + (double)l3*tv[3][2];
-        Rz = (double)l1*tv[1][3] + (double)l2*tv[2][3] + (double)l3*tv[3][3];
-
-	for (i=0; i<tno0; i++){
-	  for (j=0; j<tno1; j++){
-
-            matx = OLPpo[0][0][Mc_AN][h_AN][i][j] - (Rx-Gxyz[Gc_AN][1])*OLP0[Mc_AN][h_AN][i][j];
-            maty = OLPpo[1][0][Mc_AN][h_AN][i][j] - (Ry-Gxyz[Gc_AN][2])*OLP0[Mc_AN][h_AN][i][j];
-            matz = OLPpo[2][0][Mc_AN][h_AN][i][j] - (Rz-Gxyz[Gc_AN][3])*OLP0[Mc_AN][h_AN][i][j];
-
-	    My_EPol[spin][0] += CDM[spin][Mc_AN][h_AN][i][j]*matx;
-	    My_EPol[spin][1] += CDM[spin][Mc_AN][h_AN][i][j]*maty;
-	    My_EPol[spin][2] += CDM[spin][Mc_AN][h_AN][i][j]*matz;
-	  }
-	}
-
-      } // h_AN
-    } // Mc_AN
-
-  } // spin  
-
-  MPI_Barrier(mpi_comm_level1);
-  for (spin=0; spin<=SpinP_switch; spin++){
-    MPI_Allreduce(&My_EPol[spin][0], &EPol[spin][0], 3, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  }
-
-  /* contribution from core charge */
-
-  My_CPol[0] = 0.0; My_CPol[1] = 0.0; My_CPol[2] = 0.0;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    x = Gxyz[Gc_AN][1];
-    y = Gxyz[Gc_AN][2];
-    z = Gxyz[Gc_AN][3];
-
-    Cwan = WhatSpecies[Gc_AN];
-    charge = Spe_Core_Charge[Cwan];
-    My_CPol[0] += charge*x;
-    My_CPol[1] += charge*y;
-    My_CPol[2] += charge*z;
-  }
-
-  MPI_Allreduce(&My_CPol[0], &CPol[0], 3, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* contribution from background charge */
-
-  N2D = Ngrid1*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid3;
-
-  My_E_dpx_BG = 0.0;
-  My_E_dpy_BG = 0.0;
-  My_E_dpz_BG = 0.0; 
-
-  for (BN=0; BN<My_NumGridB_AB; BN++){
-
-    GN = BN + GNs;     
-    n1 = GN/(Ngrid2*Ngrid3);    
-    n2 = (GN - n1*Ngrid2*Ngrid3)/Ngrid3;
-    n3 = GN - n1*Ngrid2*Ngrid3 - n2*Ngrid3; 
-
-    x = (double)n1*gtv[1][1] + (double)n2*gtv[2][1]
-      + (double)n3*gtv[3][1] + Grid_Origin[1];
-    y = (double)n1*gtv[1][2] + (double)n2*gtv[2][2]
-      + (double)n3*gtv[3][2] + Grid_Origin[2];
-    z = (double)n1*gtv[1][3] + (double)n2*gtv[2][3]
-      + (double)n3*gtv[3][3] + Grid_Origin[3];
-   
-    My_E_dpx_BG += x;
-    My_E_dpy_BG += y;
-    My_E_dpz_BG += z; 
-    
-  } /* BN */
-
-  MPI_Allreduce(&My_E_dpx_BG, &EPol_BG[0], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(&My_E_dpy_BG, &EPol_BG[1], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(&My_E_dpz_BG, &EPol_BG[2], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  cden_BG = system_charge/Cell_Volume; 
-
-  EPol_BG[0] = EPol_BG[0]*GridVol*cden_BG;
-  EPol_BG[1] = EPol_BG[1]*GridVol*cden_BG;
-  EPol_BG[2] = EPol_BG[2]*GridVol*cden_BG;
-
-  return 0.0;
-}
-
-
-
-
-void Calc_OLPpo( double ******OLPpo )
-{
-  double time0;
-  int Mc_AN,Gc_AN,Mh_AN,h_AN,Gh_AN;
-  int i,j,Cwan,Hwan,NO0,NO1,spinmax;
-  int Rnh,Rnk,spin,N;
-  int n1,n2,n3,L0,Mul0,M0,L1,Mul1,M1;
-  int Nc,GNc,GRc,Nog,Nh,MN,XC_P_switch;
-  double x,y,z,dx,dy,dz,tmpx,tmpy,tmpz;
-  double bc,dv,r,theta,phi,sum,tmp0,tmp1;
-  double Cxyz[4];
-  double **ChiVx;
-  double **ChiVy;
-  double **ChiVz;
-  double *tmp_ChiVx;
-  double *tmp_ChiVy;
-  double *tmp_ChiVz;
-  double *tmp_Orbs_Grid;
-  double **tmp_OLPpox;
-  double **tmp_OLPpoy;
-  double **tmp_OLPpoz;
-  double TStime,TEtime;
-  double TStime0,TEtime0;
-  double TStime1,TEtime1;
-  double TStime2,TEtime2;
-  double TStime3,TEtime3;
-  int numprocs,myid,tag=999,ID;
-  double Stime_atom, Etime_atom;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-  MPI_Barrier(mpi_comm_level1);
-
-  /****************************************************
-    allocation of arrays:
-  ****************************************************/
-
-  ChiVx = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ChiVx[i] = (double*)malloc(sizeof(double)*List_YOUSO[11]);
-  }
-
-  ChiVy = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ChiVy[i] = (double*)malloc(sizeof(double)*List_YOUSO[11]);
-  }
-
-  ChiVz = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ChiVz[i] = (double*)malloc(sizeof(double)*List_YOUSO[11]);
-  }
-
-  tmp_ChiVx = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-  tmp_ChiVy = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-  tmp_ChiVz = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-
-  tmp_Orbs_Grid = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-
-  tmp_OLPpox = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    tmp_OLPpox[i] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-  }
-
-  tmp_OLPpoy = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    tmp_OLPpoy[i] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-  }
-
-  tmp_OLPpoz = (double**)malloc(sizeof(double*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    tmp_OLPpoz[i] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-  }
-
-  /*****************************************************
-     matrix elements for OLPpo (added by N. Yamaguchi)
-  *****************************************************/
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-    dtime(&Stime_atom);
-
-    Gc_AN = M2G[Mc_AN];
-    Cwan = WhatSpecies[Gc_AN];
-    NO0 = Spe_Total_CNO[Cwan];
-
-    for (i=0; i<NO0; i++){
-      for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-
-	GNc = GridListAtom[Mc_AN][Nc];
-	GRc = CellListAtom[Mc_AN][Nc];
-
-	Get_Grid_XYZ(GNc,Cxyz);
-	x = Cxyz[1] + atv[GRc][1] - Gxyz[Gc_AN][1];
-	y = Cxyz[2] + atv[GRc][2] - Gxyz[Gc_AN][2];
-	z = Cxyz[3] + atv[GRc][3] - Gxyz[Gc_AN][3];
-
-	ChiVx[i][Nc] = x*Orbs_Grid[Mc_AN][Nc][i];
-	ChiVy[i][Nc] = y*Orbs_Grid[Mc_AN][Nc][i];
-	ChiVz[i][Nc] = z*Orbs_Grid[Mc_AN][Nc][i];
-
+    for (int h=0; h<=FNAN[global]; h++){
+      const int cols = Spe_Total_CNO[WhatSpecies[natn[global][h]]];
+      for (int k=0; k<3; k++){
+        const double shift = Gxyz[global][k+1]-atv[ncn[global][h]][k+1];
+        for (int spin=0; spin<spins; spin++)
+          for (int i=0; i<rows; i++)
+            for (int j=0; j<cols; j++)
+              moment[spin][k] += CDM[spin][atom][h][i][j]
+                *(OLPpo[k][atom][h][i][j]+shift*OLP0[atom][h][i][j]);
       }
     }
-
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-
-      Rnh = ncn[Gc_AN][h_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      NO1 = Spe_Total_CNO[Hwan];
-
-      /* initialize */
-
-      for (i=0; i<NO0; i++){
-	for (j=0; j<NO1; j++){
-	  tmp_OLPpox[i][j] = 0.0;
-	  tmp_OLPpoy[i][j] = 0.0;
-	  tmp_OLPpoz[i][j] = 0.0;
-	}
-      }
-
-      /* summation of non-zero elements */
-
-      for (Nog=0; Nog<NumOLG[Mc_AN][h_AN]; Nog++){
-
-	Nc = GListTAtoms1[Mc_AN][h_AN][Nog];
-	Nh = GListTAtoms2[Mc_AN][h_AN][Nog];
-
-	/* store ChiVx,y,z in tmp_ChiVx,y,z */
-
-	for (i=0; i<NO0; i++){
-	  tmp_ChiVx[i] = ChiVx[i][Nc];
-	  tmp_ChiVy[i] = ChiVy[i][Nc];
-	  tmp_ChiVz[i] = ChiVz[i][Nc];
-	}
-
-	/* store Orbs_Grid in tmp_Orbs_Grid */
-
-	if (G2ID[Gh_AN]==myid){
-	  for (j=0; j<NO1; j++){
-	    tmp_Orbs_Grid[j] = Orbs_Grid[Mh_AN][Nh][j];/* AITUNE */
-	  }
-	}
-	else{
-	  for (j=0; j<NO1; j++){
-	    tmp_Orbs_Grid[j] = Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j];/* AITUNE */
-	  }
-	}
-
-	/* integration */
-
-	for (i=0; i<NO0; i++){
-	  tmpx = tmp_ChiVx[i];
-	  tmpy = tmp_ChiVy[i];
-	  tmpz = tmp_ChiVz[i];
-	  for (j=0; j<NO1; j++){
-	    tmp_OLPpox[i][j] += tmpx*tmp_Orbs_Grid[j];
-	    tmp_OLPpoy[i][j] += tmpy*tmp_Orbs_Grid[j];
-	    tmp_OLPpoz[i][j] += tmpz*tmp_Orbs_Grid[j];
-	  }
-	}
-      }
-
-      /* OLPpox, OLPpoy, OLPpoz */
-
-      for (i=0; i<NO0; i++){
-	for (j=0; j<NO1; j++){
-	  OLPpo[0][0][Mc_AN][h_AN][i][j] = tmp_OLPpox[i][j]*GridVol;
-	  OLPpo[1][0][Mc_AN][h_AN][i][j] = tmp_OLPpoy[i][j]*GridVol;
-	  OLPpo[2][0][Mc_AN][h_AN][i][j] = tmp_OLPpoz[i][j]*GridVol;
-	}
-      }
-
-    } // h_AN
-
-    dtime(&Etime_atom);
-    time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
-
-  } // Mc_AN
-
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ChiVx[i]);
   }
-  free(ChiVx);
+  for (int k=0; k<3; k++) free(OLPpo[k]);
 
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ChiVy[i]);
+  const int first = ((myid*Ngrid1*Ngrid2+numprocs-1)/numprocs)*Ngrid3;
+  for (int point=0; point<My_NumGridB_AB; point++){
+    double xyz[4];
+    Get_Grid_XYZ(first+point,xyz);
+    for (int k=0; k<3; k++) moment[3][k] += xyz[k+1];
   }
-  free(ChiVy);
 
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ChiVz[i]);
+  MPI_Allreduce(MPI_IN_PLACE, moment, 12, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  for (int k=0; k<3; k++){
+    for (int spin=0; spin<2; spin++) EPol[spin][k] = moment[spin][k];
+    CPol[k] = moment[2][k];
+    EPol_BG[k] = moment[3][k]*GridVol*system_charge/Cell_Volume;
   }
-  free(ChiVz);
-
-  free(tmp_ChiVx);
-  free(tmp_ChiVy);
-  free(tmp_ChiVz);
-
-  free(tmp_Orbs_Grid);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(tmp_OLPpox[i]);
-  }
-  free(tmp_OLPpox);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(tmp_OLPpoy[i]);
-  }
-  free(tmp_OLPpoy);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(tmp_OLPpoz[i]);
-  }
-  free(tmp_OLPpoz);
-}
-
-
-void Allocate_Free_Electric_Polarization(int todo_flag)
-{
-  static int firsttime=1;
-  int tno0,tno1,i,j,Cwan,Hwan,h_AN,Gh_AN,Mc_AN,Gc_AN;
-  int size_OLPpo=0;
-  int direction,order,order_max;
-
-  MPI_Barrier(mpi_comm_level1);
-
-  order_max = 1;
-
-  /********************************************
-              allocation of arrays 
-  ********************************************/
-
-  if (todo_flag==1){
-
-    OLPpo=(double******)malloc(sizeof(double*****)*3);
-    for (direction=0; direction<3; direction++){
-      OLPpo[direction]=(double*****)malloc(sizeof(double****)*order_max);
-      for (order=0; order<order_max; order++){
-	OLPpo[direction][order]=(double****)malloc(sizeof(double***)*(Matomnum+1));
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];
-	  }
-
-	  OLPpo[direction][order][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1));
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_CNO[Hwan];
-	    }
-
-	    OLPpo[direction][order][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0);
-	    for (i=0; i<tno0; i++){
-	      OLPpo[direction][order][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1);
-	    }
-
-            size_OLPpo += tno0*tno1; 
-	  }
-	}
-      }
-    }
-
-    /* PrintMemory */
-
-    if (firsttime && memoryusage_fileout) {
-      PrintMemory("Allocate_Free_Electric_Polarization: OLPpo",sizeof(double)*size_OLPpo,NULL);
-    }
-    firsttime = 0;
-
-  } /* end of if (todo_flag==1) */
-
-  /********************************************
-               freeing of arrays 
-  ********************************************/
-
-  if (todo_flag==2){
-
-    for (direction=0; direction<3; direction++){
-      for (order=0; order<order_max; order++){
-	FNAN[0] = 0;
-	for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-	  if (Mc_AN==0){
-	    Gc_AN = 0;
-	    tno0 = 1;
-	  }
-	  else{
-	    Gc_AN = M2G[Mc_AN];
-	    Cwan = WhatSpecies[Gc_AN];
-	    tno0 = Spe_Total_CNO[Cwan];
-	  }
-
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    if (Mc_AN==0){
-	      tno1 = 1;
-	    }
-	    else{
-	      Gh_AN = natn[Gc_AN][h_AN];
-	      Hwan = WhatSpecies[Gh_AN];
-	      tno1 = Spe_Total_CNO[Hwan];
-	    }
-
-	    for (i=0; i<tno0; i++){
-	      free(OLPpo[direction][order][Mc_AN][h_AN][i]);
-	    }
-	    free(OLPpo[direction][order][Mc_AN][h_AN]);
-	  }
-	  free(OLPpo[direction][order][Mc_AN]);
-	}
-	free(OLPpo[direction][order]);
-      }
-      free(OLPpo[direction]);
-    }
-    free(OLPpo);
-    OLPpo=NULL;
-
-  } /* end of if (todo_flag==2) */
-
 }

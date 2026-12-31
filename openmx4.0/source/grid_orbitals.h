@@ -27,6 +27,16 @@ static inline GridOrbitals grid_neighbor(int rank, int atom, int h, int contract
                         GListTAtoms2[atom][h], count};
 }
 
+static inline const Type_Orbs_Grid *grid_row(GridOrbitals orbitals, int point)
+{
+  return orbitals.values[orbitals.indices ? orbitals.indices[point] : point];
+}
+
+/* Differentiate the orbitals of a local atom with respect to the position of
+   each of its grid points. A point has the x derivatives of all orbitals, then
+   the y and z derivatives. An enclosing parallel region shares the points. */
+void grid_gradients(int atom, double *gradient);
+
 /* A visit of one atom pair. The reverse pair has the same overlap points
    with its orbitals exchanged, so the visit also serves that block if the
    other atom is given. */
@@ -55,6 +65,15 @@ double *grid_workspace(size_t values);
 
 /* Copy overlap points to consecutive rows of double precision orbitals. */
 void pack_orbitals(double *dest, GridOrbitals source, int first, int count);
+
+/* Put a block of overlap points into consecutive rows of functions. */
+typedef void (*PackRows)(double *dest, const void *source, int first, int count);
+
+/* Integrate such functions with the orbitals of the neighbor over all overlap
+   points. The sum has a row of neighbor orbitals for each function. The
+   workspace holds the values of a block for both. */
+void integrate_rows(double *sum, int functions, PackRows pack, const void *source,
+                    GridOrbitals right, int points, double *work);
 
 /* Multiply the orbitals of each point in a block by a matrix that holds
    one row of the given width per orbital. */

@@ -608,19 +608,7 @@ void TRAN_Set_CentOverlap(
 			   );
 
 /* TRAN_Set_Electrode_Grid.c  */
-void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
-                             int *TRAN_Poisson_flag2,
-			     double *Grid_Origin,   /* origin of the grid */
-			     double tv[4][4],       /* unit vector of the cell*/
-			     double Left_tv[4][4],  /* unit vector  left */
-			     double Right_tv[4][4], /* unit vector right */
-			     double gtv[4][4],      /* unit vector of the grid point, which is gtv*integer */
-			     int Ngrid1,
-			     int Ngrid2,
-			     int Ngrid3             /* # of c grid points */
-			     );
-
-
+void TRAN_Set_Electrode_Grid(int *TRAN_Poisson_flag2);
 /* TRAN_Set_Electrode_Grid.c  */
 /* *static
  * void  TRAN_FFT_Electrode_Grid(MPI_Comm comm1, int isign);*/

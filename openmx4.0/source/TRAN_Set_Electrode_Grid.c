@@ -20,6 +20,7 @@
 #include <math.h>
 #include "openmx_common.h"
 #include "mpi.h"
+#include "basis_functions.h"
 #include "fft_lines.h"
 #include "radial_interpolation.h"
 #include "tran_variables.h"
@@ -32,6 +33,25 @@ static void transform_electrodes(double *const field[2], int n2, int n3);
 static double Interpolated_Func(double R, double *xg, double *v, int N);
 double Dot_Product(double a[4], double b[4]);
 
+
+
+/* Evaluate the orbitals of an electrode atom at a grid point for a periodic
+   image of the electrode cell. Return 0 for a point beyond their cutoff. */
+static int electrode_orbitals(int side, int atom, const int cell[3], const double xyz[4],
+                              double delta[3], double *chi)
+{
+  const int species = WhatSpecies[atom];
+  double square = 0.0;
+  for (int k=0; k<3; k++){
+    double center = Gxyz[atom][k+1];
+    for (int v=0; v<3; v++) center += cell[v]*tv_e[side][v+1][k+1];
+    delta[k] = xyz[k+1]-center;
+    square += delta[k]*delta[k];
+  }
+  if (sqrt(square)>Spe_Atom_Cut1[species]) return 0;
+  basis_values(species, NULL, delta, chi);
+  return 1;
+}
 
 
 /*
@@ -55,40 +75,19 @@ double Dot_Product(double a[4], double b[4]);
  *      double  **dVHart_Grid_e
  */
 
-void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
-                             int *TRAN_Poisson_flag2,
-			     double *Grid_Origin,   /* origin of the grid */
-			     double tv[4][4],       /* unit vector of the cell*/
-			     double Left_tv[4][4],  /* unit vector  left */
-			     double Right_tv[4][4], /* unit vector right */
-			     double gtv[4][4],      /* unit vector of the grid point, which is gtv*integer */
-			     int Ngrid1,
-			     int Ngrid2,
-			     int Ngrid3             /* # of c grid points */
-			     )
+void TRAN_Set_Electrode_Grid(int *TRAN_Poisson_flag2)
 {
   int l1[2];
-  int i,j,k,k2,k3;
-  int tnoA,tnoB,wanB,wanA;
-  int GA_AN,MA_AN,Nc,GNc,LB_AN_e;
-  int GB_AN;
-  int Rn_e,GA_AN_e,GB_AN_e,GRc;
+  int i,j,k2,k3;
+  int GNc,LB_AN_e;
+  int GA_AN_e;
   int side,direction;
   int spin,p2,p3;
   int n1,n2,n3;
-  int id,gidx;
-  double rcutA,rcutB,r,r1,r2;
-  double dx,dy,dz,xx;
-  double dx1,dy1,dz1;
-  double dx2,dy2,dz2;
-  double x1,y1,z1;
-  double x2,y2,z2;
-  double sum,tmp;
-  double offset[4];
-  double R[4];
+  int gidx;
+  double xx;
   double xyz[4];
-  double *Chi0,*Chi1,*Chi2;
-  int idim=1;
+  double *Chi1,*Chi2;
   int myid;
    
   MPI_Comm_rank(MPI_COMM_WORLD, &myid);
@@ -102,7 +101,6 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
 
   /* allocation of array */
 
-  Chi0 = (double*)malloc(sizeof(double)*List_YOUSO[7]);
   Chi1 = (double*)malloc(sizeof(double)*List_YOUSO[7]);
   Chi2 = (double*)malloc(sizeof(double)*List_YOUSO[7]);
 
@@ -250,131 +248,43 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
 	    for (p3=-1; p3<=1; p3++){
 	      for (GA_AN_e=1; GA_AN_e<=atomnum_e[side]; GA_AN_e++){
 
-                if (side==0) GA_AN = GA_AN_e;
-                else         GA_AN = GA_AN_e + Latomnum + Catomnum;
+		const int GA_AN = side==0 ? GA_AN_e : GA_AN_e+Latomnum+Catomnum, wanA = WhatSpecies[GA_AN];
+		double delta[3], other[3];
 
-		wanA = WhatSpecies[GA_AN];
-		tnoA = Spe_Total_CNO[wanA];
-		rcutA = Spe_Atom_Cut1[wanA];
+		gidx = (n1-l1[0])*Ngrid2*Ngrid3 + n2*Ngrid3 + n3;
+		if (!electrode_orbitals(side,GA_AN,(int[]){direction,p2,p3},xyz,delta,Chi1)) continue;
 
-		x1 = Gxyz[GA_AN][1]
-                   + (double)direction*tv_e[side][1][1] 
-                   +        (double)p2*tv_e[side][2][1] 
-                   +        (double)p3*tv_e[side][3][1];
+		/* ElectrodeDensity_Grid. A pair with one atom in the device appears
+		   once here, so it counts for both orders of the atoms. */
 
-		y1 = Gxyz[GA_AN][2] 
-                   + (double)direction*tv_e[side][1][2] 
-                   +        (double)p2*tv_e[side][2][2] 
-                   +        (double)p3*tv_e[side][3][2];
+		for (LB_AN_e=0; LB_AN_e<=FNAN_e[side][GA_AN_e]; LB_AN_e++){
 
-		z1 = Gxyz[GA_AN][3] 
-                   + (double)direction*tv_e[side][1][3] 
-                   +        (double)p2*tv_e[side][2][3] 
-                   +        (double)p3*tv_e[side][3][3];
+		  const int GB_AN_e = natn_e[side][GA_AN_e][LB_AN_e];
+		  const int GB_AN = side==0 ? GB_AN_e : GB_AN_e+Latomnum+Catomnum;
+		  const int *image = atv_ijk_e[side][ncn_e[side][GA_AN_e][LB_AN_e]];
+		  const int tnoA = Spe_Total_CNO[wanA], tnoB = Spe_Total_CNO[WhatSpecies[GB_AN]];
 
-		dx1 = xyz[1] - x1; 
-		dy1 = xyz[2] - y1; 
-		dz1 = xyz[3] - z1; 
-		r1 = sqrt(dx1*dx1 + dy1*dy1 + dz1*dz1);
+		  if (image[1]!=0 && image[1]!=-direction) continue;
+		  if (!electrode_orbitals(side,GB_AN,(int[]){direction+image[1],p2+image[2],p3+image[3]},
+					  xyz,other,Chi2)) continue;
 
-		if (r1<=rcutA){
-
-                  /******************************
-                       ElectrodeDensity_Grid
-                  ******************************/
-
-		  Get_Orbitals(wanA,dx1,dy1,dz1,Chi1);
-
-		  for (LB_AN_e=0; LB_AN_e<=FNAN_e[side][GA_AN_e]; LB_AN_e++){
-
-		    GB_AN_e = natn_e[side][GA_AN_e][LB_AN_e];
-		    Rn_e    =  ncn_e[side][GA_AN_e][LB_AN_e];
-
-		    if (side==0) GB_AN = GB_AN_e;
-		    else         GB_AN = GB_AN_e + Latomnum + Catomnum;
-
-		    wanB = WhatSpecies[GB_AN];
-		    tnoB = Spe_Total_CNO[wanB];
-		    rcutB = Spe_Atom_Cut1[wanB];
-
-		    x2 = Gxyz[GB_AN][1]
-		      + (double)(direction+atv_ijk_e[side][Rn_e][1])*tv_e[side][1][1]
-		      + (double)(p2       +atv_ijk_e[side][Rn_e][2])*tv_e[side][2][1]
-		      + (double)(p3       +atv_ijk_e[side][Rn_e][3])*tv_e[side][3][1];
-
-		    y2 = Gxyz[GB_AN][2] 
-		      + (double)(direction+atv_ijk_e[side][Rn_e][1])*tv_e[side][1][2]
-		      + (double)(p2       +atv_ijk_e[side][Rn_e][2])*tv_e[side][2][2]
-		      + (double)(p3       +atv_ijk_e[side][Rn_e][3])*tv_e[side][3][2];
-
-		    z2 = Gxyz[GB_AN][3] 
-		      + (double)(direction+atv_ijk_e[side][Rn_e][1])*tv_e[side][1][3]
-		      + (double)(p2       +atv_ijk_e[side][Rn_e][2])*tv_e[side][2][3]
-		      + (double)(p3       +atv_ijk_e[side][Rn_e][3])*tv_e[side][3][3];
-
-		    dx2 = xyz[1] - x2;
-		    dy2 = xyz[2] - y2; 
-		    dz2 = xyz[3] - z2; 
-		    r2 = sqrt(dx2*dx2 + dy2*dy2 + dz2*dz2);
-
-		    if (r2<=rcutB){
-
-		      Get_Orbitals(wanB,dx2,dy2,dz2,Chi2);
-
-		      for (spin=0; spin<=SpinP_switch; spin++) {
-
-			if (atv_ijk_e[side][Rn_e][1]==(-direction)){
-
-			  sum = 0.0;
-			  for (i=0; i<tnoA; i++){
-			    for (j=0; j<tnoB; j++){
-                   /* revised by Y. Xiao for Noncollinear NEGF calculations */
-			    /*  sum += 2.0*DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j]; */
-                               if(spin==3){
-                                  sum -= 2.0*DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j];
-                               } else {
-                                  sum += 2.0*DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j];
-                               }
-                    /* until here by Y. Xiao for Noncollinear NEGF calculations */
-			    }
-			  }
-			}
-
-			else if (atv_ijk_e[side][Rn_e][1]==0){
-
-			  sum = 0.0;
-			  for (i=0; i<tnoA; i++){
-			    for (j=0; j<tnoB; j++){
-                     /* revised by Y. Xiao for Noncollinear NEGF calculations */
-			    /*  sum += DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j]; */
-                               if(spin==3){
-                                  sum -= DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j];
-                               } else {
-                                  sum += DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j];
-                               }
-                     /* until here by Y. Xiao for Noncollinear NEGF calculations */
-			    }
-			  }
-			}
-
-			gidx = (n1-l1[0])*Ngrid2*Ngrid3 + n2*Ngrid3 + n3; 
-			ElectrodeDensity_Grid[side][spin][gidx] += sum;
-
-		      }
-		    }
+		  for (spin=0; spin<=SpinP_switch; spin++){
+		    double sum = 0.0;
+		    for (i=0; i<tnoA; i++)
+		      for (j=0; j<tnoB; j++)
+			sum += DM_e[side][0][spin][GA_AN_e][LB_AN_e][i][j]*Chi1[i]*Chi2[j];
+		    if (image[1]!=0) sum *= 2.0;
+		    /* the last noncollinear component has the opposite sign */
+		    ElectrodeDensity_Grid[side][spin][gidx] += spin==3 ? -sum : sum;
 		  }
+		}
 
-                  /******************************
-                       ElectrodeADensity_Grid
-                  ******************************/
+		/* ElectrodeADensity_Grid */
 
-  		  xx = 0.5*log(dx1*dx1 + dy1*dy1 + dz1*dz1);
-                  gidx = (n1-l1[0])*Ngrid2*Ngrid3 + n2*Ngrid3 + n3; 
-                  ElectrodeADensity_Grid[side][gidx] += 0.5*KumoF( Spe_Num_Mesh_PAO[wanA], xx, 
-                                                            Spe_PAO_XV[wanA], Spe_PAO_RV[wanA], 
-                                                            Spe_Atomic_Den[wanA]);
-
-		} /* if (r1<=rcutA) */              
+		xx = 0.5*log(delta[0]*delta[0] + delta[1]*delta[1] + delta[2]*delta[2]);
+		ElectrodeADensity_Grid[side][gidx] += 0.5*KumoF( Spe_Num_Mesh_PAO[wanA], xx,
+							  Spe_PAO_XV[wanA], Spe_PAO_RV[wanA],
+							  Spe_Atomic_Den[wanA]);
 	      }
 	    }
 	  }
@@ -506,7 +416,6 @@ void TRAN_Set_Electrode_Grid(MPI_Comm comm1,
   transform_electrodes(dVHart_Grid_e,Ngrid2,Ngrid3);
 
   /* freeing of arrays */
-  free(Chi0);
   free(Chi1);
   free(Chi2);
 

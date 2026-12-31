@@ -35,12 +35,7 @@ int na_rows_max12,na_cols_max12;
 int my_prow12,my_pcol12;
 int bhandle12,ictxt12;
 int desc12[9];
-double ******OLPpo;
 
-void Calc_OLPpo( double ******OLPpo );
-void Allocate_Free_Electric_Polarization(int todo_flag);
-static double EP1( double ****OLP0, double ******OLPpo, double *****CDM, 
-   	           double EPol[3], double CPol[3], double EPol_BG[3] );
 
 void solve_evp_complex_( int *n2, int *MaxN, dcomplex *Hs2, int *na_rows2_1, double *a, dcomplex *Cs2, int *na_rows2_2, 
                          int *nblk2, int *mpi_comm_rows_int, int *mpi_comm_cols_int );
@@ -199,7 +194,7 @@ double Electric_Polarization_BandNonCol(
   int LOCr, LOCc, node, irow, icol;
   double mC_spin_i1,C_spin_i1;
   double *rDM11,*rDM22,*rDM12,*iDM12,*iDM11,*iDM22,*rEDM11,*rEDM22;
-  double EPol[3],CPol[3],EPol_BG[3];
+  double EPol[2][3],CPol[3],EPol_BG[3];
 
   /* for time */
   dtime(&TStime);
@@ -1257,9 +1252,7 @@ double Electric_Polarization_BandNonCol(
           calculation of the other contribution
   ****************************************************/
 
-  Allocate_Free_Electric_Polarization(1);
-  time11 += EP1(CntOLP,OLPpo,CDM, EPol, CPol, EPol_BG);
-  Allocate_Free_Electric_Polarization(2);
+  Polarization_Moments(CntOLP,CDM, EPol, CPol, EPol_BG);
 
   /****************************************************
                 show and save the results
@@ -1267,9 +1260,9 @@ double Electric_Polarization_BandNonCol(
 
   double AbsD,E_dpx,E_dpy,E_dpz,C_dpx,C_dpy,C_dpz,E_dpx_BG,E_dpy_BG,E_dpz_BG;
 
-  E_dpx = ABC[0].i - EPol[0];
-  E_dpy = ABC[1].i - EPol[1];
-  E_dpz = ABC[2].i - EPol[2];
+  E_dpx = ABC[0].i - EPol[0][0] - EPol[1][0];
+  E_dpy = ABC[1].i - EPol[0][1] - EPol[1][1];
+  E_dpz = ABC[2].i - EPol[0][2] - EPol[1][2];
 
   C_dpx = CPol[0];
   C_dpy = CPol[1];
@@ -2459,125 +2452,4 @@ void Analytic_Berry_Connection( int Nocc, int add_flag,
   free(sv);
   free(rwork);
   free(work);
-}
-
-
-double EP1( double ****OLP0, double ******OLPpo, double *****CDM, 
-            double EPol[3], double CPol[3], double EPol_BG[3] )
-{
-  int i,j,tno0,tno1,spin,Mc_AN,Gc_AN,h_AN,Gh_AN,Cwan,Hwan,Rn,l1,l2,l3;
-  double My_EPol[3];
-  double matx,maty,matz,Rx,Ry,Rz;
-  double My_CPol[3],x,y,z,charge;
-  int numprocs,myid;
-  int N2D,GN,GNs,BN,n1,n2,n3;
-  double My_E_dpx_BG,My_E_dpy_BG,My_E_dpz_BG;
-  double cden_BG;
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  Calc_OLPpo(OLPpo);
-
-  /* contribution from electronic wave functions */
-
-  My_EPol[0] = 0.0; My_EPol[1] = 0.0; My_EPol[2] = 0.0;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];    
-    Cwan = WhatSpecies[Gc_AN];
-    tno0 = Spe_Total_CNO[Cwan];
-
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-      Gh_AN = natn[Gc_AN][h_AN];
-      Rn = ncn[Gc_AN][h_AN];
-      Hwan = WhatSpecies[Gh_AN];
-      tno1 = Spe_Total_CNO[Hwan];
-
-      l1 = atv_ijk[Rn][1];
-      l2 = atv_ijk[Rn][2];
-      l3 = atv_ijk[Rn][3];
-      Rx = (double)l1*tv[1][1] + (double)l2*tv[2][1] + (double)l3*tv[3][1];
-      Ry = (double)l1*tv[1][2] + (double)l2*tv[2][2] + (double)l3*tv[3][2];
-      Rz = (double)l1*tv[1][3] + (double)l2*tv[2][3] + (double)l3*tv[3][3];
-
-      for (i=0; i<tno0; i++){
-	for (j=0; j<tno1; j++){
-
-	  matx = OLPpo[0][0][Mc_AN][h_AN][i][j] - Rx*OLP0[Mc_AN][h_AN][i][j];
-	  maty = OLPpo[1][0][Mc_AN][h_AN][i][j] - Ry*OLP0[Mc_AN][h_AN][i][j];
-	  matz = OLPpo[2][0][Mc_AN][h_AN][i][j] - Rz*OLP0[Mc_AN][h_AN][i][j];
-
-	  My_EPol[0] += (CDM[0][Mc_AN][h_AN][i][j]+CDM[1][Mc_AN][h_AN][i][j])*matx;
-	  My_EPol[1] += (CDM[0][Mc_AN][h_AN][i][j]+CDM[1][Mc_AN][h_AN][i][j])*maty;
-	  My_EPol[2] += (CDM[0][Mc_AN][h_AN][i][j]+CDM[1][Mc_AN][h_AN][i][j])*matz;
-	}
-      }
-
-    } // h_AN
-  } // Mc_AN
-
-  MPI_Barrier(mpi_comm_level1);
-  MPI_Allreduce(&My_EPol[0], &EPol[0], 3, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* contribution from core charge */
-
-  My_CPol[0] = 0.0; My_CPol[1] = 0.0; My_CPol[2] = 0.0;
-
-  for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-    Gc_AN = M2G[Mc_AN];
-    x = Gxyz[Gc_AN][1];
-    y = Gxyz[Gc_AN][2];
-    z = Gxyz[Gc_AN][3];
-
-    Cwan = WhatSpecies[Gc_AN];
-    charge = Spe_Core_Charge[Cwan];
-    My_CPol[0] += charge*x;
-    My_CPol[1] += charge*y;
-    My_CPol[2] += charge*z;
-  }
-
-  MPI_Allreduce(&My_CPol[0], &CPol[0], 3, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  /* contribution from background charge */
-
-  N2D = Ngrid1*Ngrid2;
-  GNs = ((myid*N2D+numprocs-1)/numprocs)*Ngrid3;
-
-  My_E_dpx_BG = 0.0;
-  My_E_dpy_BG = 0.0;
-  My_E_dpz_BG = 0.0; 
-
-  for (BN=0; BN<My_NumGridB_AB; BN++){
-
-    GN = BN + GNs;     
-    n1 = GN/(Ngrid2*Ngrid3);    
-    n2 = (GN - n1*Ngrid2*Ngrid3)/Ngrid3;
-    n3 = GN - n1*Ngrid2*Ngrid3 - n2*Ngrid3; 
-
-    x = (double)n1*gtv[1][1] + (double)n2*gtv[2][1]
-      + (double)n3*gtv[3][1] + Grid_Origin[1];
-    y = (double)n1*gtv[1][2] + (double)n2*gtv[2][2]
-      + (double)n3*gtv[3][2] + Grid_Origin[2];
-    z = (double)n1*gtv[1][3] + (double)n2*gtv[2][3]
-      + (double)n3*gtv[3][3] + Grid_Origin[3];
-   
-    My_E_dpx_BG += x;
-    My_E_dpy_BG += y;
-    My_E_dpz_BG += z; 
-    
-  } /* BN */
-
-  MPI_Allreduce(&My_E_dpx_BG, &EPol_BG[0], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(&My_E_dpy_BG, &EPol_BG[1], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(&My_E_dpz_BG, &EPol_BG[2], 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  cden_BG = system_charge/Cell_Volume; 
-
-  EPol_BG[0] = EPol_BG[0]*GridVol*cden_BG;
-  EPol_BG[1] = EPol_BG[1]*GridVol*cden_BG;
-  EPol_BG[2] = EPol_BG[2]*GridVol*cden_BG;
-
-  return 0.0;
 }

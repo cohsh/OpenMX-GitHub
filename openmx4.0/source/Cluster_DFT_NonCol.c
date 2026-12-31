@@ -17,7 +17,9 @@
 #include <time.h>
 #include "mpi.h"
 #include "openmx_common.h"
+#include "force_density.h"
 #include "lapack_prototypes.h"
+#include "orbital_integrals.h"
 #include <omp.h>
 
 #define  measure_time   0
@@ -41,9 +43,9 @@ static void Save_DOS_NonCol(int n, int n2, int MaxN, int *MP, double ****OLP0, d
 static void Save_LCAO_NonCol(int n, int n2, int MaxN, int *MP, double ****OLP0, dcomplex *EVec1, double *ko);
 static dcomplex Lapack_LU_Zinverse(int n, dcomplex *A);
 
-static double Calc_Oscillator_Strength( int n, int n2, int UMOmax, int Nocc[2], int *MP2,
+static double Calc_Oscillator_Strength( int UMOmax, int Nocc[2],
                                         int *ind2ind, 
-                                        dcomplex *Z0, dcomplex *A, dcomplex *Z,
+                                        dcomplex *Z0, dcomplex *Z,
 					dcomplex *Ax, dcomplex *Ay, dcomplex *Az,
 					double Utot1, double Utot2,
 					double XANES_Res[10] );
@@ -2370,10 +2372,6 @@ void Save_LCAO_NonCol(int n, int n2, int MaxN, int *MP, double ****OLP0, dcomple
 
 void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
 			int *is2, int *ie2, dcomplex *EVec1, double *ko)
-
-#define C1_ref(i,j) C1[ (n2)*(i)+(j) ]
-#define C2_ref(i,j) C2[ (n2)*(i)+(j) ]
-
 {
   int ii,jj,ia,jb,TNO1,TNO2,Rn;
   int spin,i,j,iemin,iemax,GA_AN,k,l;
@@ -2390,18 +2388,14 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
   FILE *fp1;
   MPI_Status stat;
   MPI_Request request;
-  int *is3,*ie3,*MP2;
+  int *is3,*ie3;
   int ID1;
   int SpinP_switch1,n1,MaxN1;
-  double Utot1,Utot2,Utot3;
-  double sumr,sumi,sumxr,sumxi;
-  double sumyr,sumyi,sumzr,sumzi,tmpr,tmpi;
-  double *array0;    
+  double Utot1;
+  double *array0;
   dcomplex *C1,*C2,*Z,*Ax,*Ay,*Az;
   int Cluster_HOMO1[2],Num_XANES_Out,numex;
   int *ind2ind;
-  double *****OLPmo,**XANES_Out;
-  double XANES_Res[10];
   char file1[YOUSO10];
 
   /* MPI */
@@ -2545,62 +2539,6 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
           start of calculation XANES spectrum 
   ****************************************************/
 
-  /* OLPmo: matrix for momentum operator */
-
-  OLPmo = (double*****)malloc(sizeof(double****)*3);
-  for (direction=0; direction<3; direction++){
-
-    OLPmo[direction] = (double****)malloc(sizeof(double***)*(Matomnum+1));
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      OLPmo[direction][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1));
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	OLPmo[direction][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0);
-	for (i=0; i<tno0; i++){
-	  OLPmo[direction][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1);
-	}
-      }
-    }
-  }
-
-  /* calculation of momentum matrix elements */
-
-  Calc_OLPmo(OLPmo);
-
-  /* set MP */
-
-  MP2 = (int*)malloc(sizeof(int)*(atomnum+1));
-
-  p = 0; 
-  for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-    MP2[Gc_AN] = p; 
-    Cwan = WhatSpecies[Gc_AN];
-    tno0 = Spe_Total_CNO[Cwan];
-    p += tno0;
-  }
-
   /****************************************************
      determine the KS occupied and unoccupied states 
      to be included
@@ -2627,10 +2565,7 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
 
   Num_XANES_Out = Num_Excited_States;
 
-  XANES_Out = (double**)malloc(sizeof(double*)*Num_XANES_Out);
-  for (i=0; i<Num_XANES_Out; i++){
-    XANES_Out[i] = (double*)malloc(sizeof(double)*10);
-  }
+  double (*XANES_Out)[10] = Force_Buffer(Num_XANES_Out,sizeof(*XANES_Out),1);
 
   Z = (dcomplex*)malloc(sizeof(dcomplex)*UMOmax*UMOmax);
   Ax = (dcomplex*)malloc(sizeof(dcomplex)*UMOmax*UMOmax);
@@ -2644,83 +2579,16 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
    Kohn-Sham orbitals
   **************************************************************/
 
-  for (ii=0; ii<UMOmax; ii++){
-    for (jj=0; jj<UMOmax; jj++){
-
-      sumr  = 0.0; sumi  = 0.0; 
-      sumxr = 0.0; sumxi = 0.0; 
-      sumyr = 0.0; sumyi = 0.0; 
-      sumzr = 0.0; sumzi = 0.0; 
- 
-      for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	TNO1 = Spe_Total_CNO[Cwan];
-	Anum = MP2[Gc_AN];
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Rn = ncn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  TNO2 = Spe_Total_CNO[Hwan];
-	  Bnum = MP2[Gh_AN];
-
-	  for (i=0; i<TNO1; i++){
-
-	    ia = Anum + i;
-
-	    for (j=0; j<TNO2; j++){
-
-	      jb = Bnum + j;
-
-	      tmpr = C1_ref(ii,ia  ).r*C2_ref(jj,jb  ).r + C1_ref(ii,ia  ).i*C2_ref(jj,jb  ).i
-                   + C1_ref(ii,ia+n).r*C2_ref(jj,jb+n).r + C1_ref(ii,ia+n).i*C2_ref(jj,jb+n).i;  
-
-	      tmpi = C1_ref(ii,ia  ).r*C2_ref(jj,jb  ).i - C1_ref(ii,ia  ).i*C2_ref(jj,jb  ).r
-                   + C1_ref(ii,ia+n).r*C2_ref(jj,jb+n).i - C1_ref(ii,ia+n).i*C2_ref(jj,jb+n).r;  
-
-	      sumr  += tmpr*OLP[0][Mc_AN][h_AN][i][j];
-	      sumi  += tmpi*OLP[0][Mc_AN][h_AN][i][j];
-	      sumxr += tmpr*OLPmo[0][Mc_AN][h_AN][i][j];
-	      sumxi += tmpi*OLPmo[0][Mc_AN][h_AN][i][j];
-	      sumyr += tmpr*OLPmo[1][Mc_AN][h_AN][i][j];
-	      sumyi += tmpi*OLPmo[1][Mc_AN][h_AN][i][j];
-	      sumzr += tmpr*OLPmo[2][Mc_AN][h_AN][i][j];
-	      sumzi += tmpi*OLPmo[2][Mc_AN][h_AN][i][j];
-
-	    }
-	  }
-	}
-      }
-
-      Z[ UMOmax*jj+ii].r = sumr;   Z[ UMOmax*jj+ii].i = sumi;
-      Ax[UMOmax*jj+ii].r = sumxr;  Ax[UMOmax*jj+ii].i = sumxi;
-      Ay[UMOmax*jj+ii].r = sumyr;  Ay[UMOmax*jj+ii].i = sumyi;
-      Az[UMOmax*jj+ii].r = sumzr;  Az[UMOmax*jj+ii].i = sumzi;
-
-    } /* jj */
-  } /* ii */
-
-  /* MPI communication */
-
-  MPI_Allreduce(MPI_IN_PLACE, Z,  UMOmax*UMOmax*2, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(MPI_IN_PLACE, Ax, UMOmax*UMOmax*2, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(MPI_IN_PLACE, Ay, UMOmax*UMOmax*2, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-  MPI_Allreduce(MPI_IN_PLACE, Az, UMOmax*UMOmax*2, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  state_integrals(2,1,UMOmax,(double*)C1,(double*)C2,
+                  (double*[]){(double*)Z,(double*)Ax,(double*)Ay,(double*)Az});
 
   /****************************************************
            contribution of single excitations
   ****************************************************/
 
-  /* set parameters */ 
+  /* the electron excited from the highest occupied state fills state p-1+k */
 
-  p = HOMO_XANES[0]; 
-  Num_Excited_States = UMOmax - p;
-  Utot2 = Utot;
-
-  /* loop for k */
+  for (i=0; i<UMOmax; i++) ind2ind[i] = i;
 
   for (k=myid; k<Num_Excited_States; k+=numprocs){
 
@@ -2728,29 +2596,9 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
       printf("Calc... myid=%2d %4d/%4d\n",myid,k+1,Num_Excited_States);fflush(stdout); 
     }
 
-    /* set parameters */ 
-
-    for (i=0; i<(p-1); i++){
-      ind2ind[i] = i;    
-    }
     ind2ind[p-1] = p - 1 + k;    
-
-    /*
-    if (myid==Host_ID){
-      printf("Utot1=%15.12f Utot2=%15.12f Utot3=%15.12f p+k=%2d ko[p+k]=%15.12f\n",
-	   Utot1,Utot2,Utot3,p+k,ko[p+k]);
-    }
-    */
-
-    Utot3 = Utot2 + ko[p+k] - ko[p];
-
-    Calc_Oscillator_Strength( n, n2, UMOmax, HOMO_XANES, MP2, ind2ind, C1, C2, Z, Ax, Ay, Az, Utot1, Utot3, XANES_Res );
-
-    XANES_Out[k][0] = XANES_Res[0];
-    XANES_Out[k][1] = XANES_Res[1];
-    XANES_Out[k][2] = XANES_Res[2];
-    XANES_Out[k][3] = XANES_Res[3];
-    XANES_Out[k][4] = XANES_Res[4];
+    Calc_Oscillator_Strength( UMOmax, HOMO_XANES, ind2ind, C1, Z, Ax, Ay, Az,
+                              Utot1, Utot+ko[p+k]-ko[p], XANES_Out[k] );
   }
 
   /* MPI */
@@ -2789,9 +2637,6 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
                     freeing of array
   *******************************************************/
 
-  for (i=0; i<Num_XANES_Out; i++){
-    free(XANES_Out[i]);
-  }
   free(XANES_Out);
 
   free(Z);
@@ -2799,51 +2644,12 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
   free(Ay);
   free(Az);
   free(ind2ind);
-  free(MP2);
   free(C2);
   free(C1);
 
   free(array0);
   free(is3);
   free(ie3);
-
-  for (direction=0; direction<3; direction++){
-
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	for (i=0; i<tno0; i++){
-	  free(OLPmo[direction][Mc_AN][h_AN][i]);
-	}
-	free(OLPmo[direction][Mc_AN][h_AN]);
-      }
-      free(OLPmo[direction][Mc_AN]);
-    }
-    free(OLPmo[direction]);
-  }
-  free(OLPmo);
-  OLPmo=NULL;
 }
 
 
@@ -2852,19 +2658,16 @@ void Calc_XANES_NonCol( int n, int n2, int MaxN, int *MP,
 
 
 
-double Calc_Oscillator_Strength( int n, int n2, int UMOmax, int Nocc[2], int *MP2,
+double Calc_Oscillator_Strength( int UMOmax, int Nocc[2],
                                  int *ind2ind, 
-                                 dcomplex *Z0, dcomplex *A, dcomplex *Z,
+                                 dcomplex *Z0, dcomplex *Z,
                                  dcomplex *Ax, dcomplex *Ay, dcomplex *Az,
                                  double Utot1, double Utot2,
                                  double XANES_Res[10] )
 {
-  int ii,jj,Gc_AN,spin,Cwan,Hwan,Mc_AN;
-  int i,j,k,ia,ja,ib,jb,Anum,Bnum,h_AN,Gh_AN,Rn,TNO1,TNO2;
-  double os,osx,osy,osz,p2,px2,py2,pz2;
-  double fsumr,fsumi;
-  double tmpr,tmpi;
-  dcomplex tmp,det,sum,allsum;
+  int ii,jj,i,j,k;
+  double fsumr,fsumi,tmpr,tmpi;
+  dcomplex det;
   double stime,etime;
   int numprocs,myid;
 
@@ -2905,63 +2708,24 @@ double Calc_Oscillator_Strength( int n, int n2, int UMOmax, int Nocc[2], int *MP
 
   /* calculation of Ax*(Z0^{-1*det)}, Ay*(Z0^{-1}*det), and Az*(Z0^{-1}*det) */
 
+  XANES_Res[0] = fabs(Utot1-Utot2)*27.2113845;
+  XANES_Res[1] = 0.0;
+
   for (k=0; k<3; k++){
-
-    /* set Ax, Ay, or Az */
-
-    for (ii=0; ii<Nocc[0]; ii++){
-
-      if (k==0){
-	for (jj=0; jj<Nocc[0]; jj++){
-	  j = ind2ind[jj];        
-	  A[Nocc[0]*ii+jj] = Ax[UMOmax*j+ii];
-	}
-      }
-
-      else if (k==1){
-	for (jj=0; jj<Nocc[0]; jj++){
-	  j = ind2ind[jj];        
-	  A[Nocc[0]*ii+jj] = Ay[UMOmax*j+ii];
-	}
-      }
-
-      else if (k==2){
-	for (jj=0; jj<Nocc[0]; jj++){
-	  j = ind2ind[jj];        
-	  A[Nocc[0]*ii+jj] = Az[UMOmax*j+ii];
-	}
-      }
-    } /* ii */
-
-    /* A*(Z0^{-1*det)} */
+    const dcomplex *A = k==0 ? Ax : (k==1 ? Ay : Az);
 
     fsumr = 0.0; fsumi = 0.0;
-
-    for (i=0; i<Nocc[0]; i++){
-      for (j=0; j<Nocc[0]; j++){
-	fsumr += A[Nocc[0]*i+j].r*Z0[Nocc[0]*i+j].r - A[Nocc[0]*i+j].i*Z0[Nocc[0]*i+j].i;
-	fsumi += A[Nocc[0]*i+j].r*Z0[Nocc[0]*i+j].i + A[Nocc[0]*i+j].i*Z0[Nocc[0]*i+j].r;
+    for (ii=0; ii<Nocc[0]; ii++){
+      for (jj=0; jj<Nocc[0]; jj++){
+	const dcomplex a = A[UMOmax*ind2ind[jj]+ii],z = Z0[Nocc[0]*ii+jj];
+	fsumr += a.r*z.r - a.i*z.i;
+	fsumi += a.r*z.i + a.i*z.r;
       }
     }
 
-    if      (k==0) px2 = fsumr*fsumr + fsumi*fsumi;
-    else if (k==1) py2 = fsumr*fsumr + fsumi*fsumi;
-    else if (k==2) pz2 = fsumr*fsumr + fsumi*fsumi;
-
-  } /* k */
-
-  p2 = px2 + py2 + pz2;
-
-  os  = p2/fabs(Utot1-Utot2);
-  osx = px2/fabs(Utot1-Utot2);
-  osy = py2/fabs(Utot1-Utot2);
-  osz = pz2/fabs(Utot1-Utot2);
-
-  XANES_Res[0] = fabs(Utot1-Utot2)*27.2113845;
-  XANES_Res[1] = os;
-  XANES_Res[2] = osx;
-  XANES_Res[3] = osy;
-  XANES_Res[4] = osz;
+    XANES_Res[2+k] = (fsumr*fsumr + fsumi*fsumi)/fabs(Utot1-Utot2);
+    XANES_Res[1] += XANES_Res[2+k];
+  }
 
   dtime(&etime);
   return (etime-stime);

@@ -111,9 +111,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           mixing_grid.o pulay.o DIIS_Mixing_DM.o ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o \
           Total_Energy.o eh0.o Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o \
           Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
-          Set_XC_Grid.o \
-          Get_Orbitals.o Get_dOrbitals.o Get_Cnt_Orbitals.o \
-          Get_Cnt_dOrbitals.o Gaunt.o Find_CGrids.o MD_pac.o \
+          Set_XC_Grid.o basis_functions.o orbital_integrals.o pair_blocks.o Gaunt.o Find_CGrids.o MD_pac.o \
           RestartFileDFT.o Output_CompTime.o Merge_LogFile.o Make_FracCoord.o \
           Make_InputFile_with_FinalCoord.o Output_Energy_Decomposition.o \
           Divide_Conquer.o Divide_Conquer_LNO.o Krylov.o \
@@ -156,7 +154,7 @@ OBJS    = openmx.o openmx_run.o openmx_common.o Input_std.o Inputtools.o init.o 
           TRAN_Calc_CurrentDensity.o TRAN_CDen_Main.o \
           elpa1.o solve_evp_real.o solve_evp_complex.o \
           NBO_Cluster.o NBO_Krylov.o Population_Analysis_Wannier.o Population_Analysis_Wannier2.o \
-          NabraMatrixElements.o Set_dOrbitals_Grid.o Calc_optical.o \
+          Calc_optical.o \
           Band_DFT_NonCol_Optical.o Cluster_DFT_Optical.o leakdetect.o \
           Band_DFT_Col_Optical_ScaLAPACK.o Cluster_DFT_Optical_ScaLAPACK.o \
 	  out_openmx_lpq.o \
@@ -272,7 +270,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     ADIIS_Mixing_DM.o GR_Pulay_DM.o Kerker_Mixing_Rhok.o DIIS_Mixing_Rhok.o Total_Energy.o eh0.o \
     Contract_Hamiltonian.o Contract_iHNL.o Cont_Matrix0.o Cont_Matrix1.o \
     Opt_Contraction.o Initial_CntCoes.o Initial_CntCoes2.o \
-    Set_XC_Grid.o Get_Orbitals.o Get_dOrbitals.o Get_Cnt_Orbitals.o Get_Cnt_dOrbitals.o Gaunt.o \
+    Set_XC_Grid.o basis_functions.o orbital_integrals.o pair_blocks.o Gaunt.o \
     RestartFileDFT.o Output_CompTime.o Output_Energy_Decomposition.o Merge_LogFile.o \
     Make_FracCoord.o Make_InputFile_with_FinalCoord.o QuickSort.o Eigen_PReHH.o Eigen_PHH.o \
     BroadCast_ReMatrix.o BroadCast_ComplexMatrix.o CWF2W90.o Set_OLP_Kin.o \
@@ -283,7 +281,7 @@ openmx_common.o init.o LU_inverse.o ReLU_inverse.o Find_CGrids.o readfile.o \
     Init_List_YOUSO.o outputfile1.o PrintMemory_Fix.o OutData.o init_alloc_first.o \
     File_CntCoes.o SCF2File.o Cutoff.o Voronoi_Charge.o Voronoi_Orbital_Moment.o Fuzzy_Weight.o \
     dampingF.o deri_dampingF.o Spherical_Bessel.o Generating_MP_Special_Kpt.o Generate_Wannier.o \
-    DFTDvdW_init.o DFTD3vdW_init.o neb_run.o NabraMatrixElements.o Set_dOrbitals_Grid.o \
+    DFTDvdW_init.o DFTD3vdW_init.o neb_run.o \
     Calc_optical.o Band_DFT_NonCol_Optical.o Cluster_DFT_Col_Optical.o \
     Band_DFT_Col_Optical_ScaLAPACK.o Cluster_DFT_Col_Optical_ScaLAPACK.o Set_Allocate_Atom2CPU.o \
     TRAN_Channel_Output.o: openmx_common.h
@@ -331,12 +329,16 @@ TRAN_CDen_Main.o: lapack_prototypes.h openmx_common.h tran_prototypes.h tran_var
 
 force_density.o force_kinetic.o force_grid.o neutral_projector.o force_projector.o Force.o Stress.o Total_Energy.o: force_density.h
 neutral_projector.o Set_ProExpn_VNA.o Force.o Stress.o truncation.o: neutral_projector.h force_density.h
-neutral_projector.o: lapack_prototypes.h openmx_common.h
 neutral_projector.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o grid_orbitals.o: cpu_dispatch.h
-grid_orbitals.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o: grid_orbitals.h openmx_common.h
-grid_orbitals.o: lapack_prototypes.h force_density.h
-Set_Density_Grid.o: force_density.h
-Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o OutData.o force_grid.o grid_orbitals.o: atom_grid.h
+GRID_ORBITAL_OBJECTS = grid_orbitals.o orbital_integrals.o force_grid.o Set_Hamiltonian.o Set_Density_Grid.o TRAN_CDen_Main.o
+$(GRID_ORBITAL_OBJECTS): grid_orbitals.h openmx_common.h
+grid_orbitals.o orbital_integrals.o pair_blocks.o Set_Density_Grid.o TRAN_CDen_Main.o Voronoi_Orbital_Moment.o \
+    Cluster_DFT_Col.o Cluster_DFT_NonCol.o: force_density.h
+grid_orbitals.o orbital_integrals.o neutral_projector.o: lapack_prototypes.h openmx_common.h
+Set_Aden_Grid.o Set_Density_Grid.o Set_Vpot.o OutData.o force_grid.o grid_orbitals.o Set_Orbitals_Grid.o orbital_integrals.o Voronoi_Orbital_Moment.o: atom_grid.h
+PAIR_BLOCK_OBJECTS = SCF2File.o Calc_optical.o Calc_OLPexp.o CWF2W90.o Generate_Wannier.o Voronoi_Orbital_Moment.o orbital_integrals.o
+$(PAIR_BLOCK_OBJECTS) Cluster_DFT_Col.o Cluster_DFT_NonCol.o Electric_Polarization_BandCol.o: orbital_integrals.h
+$(PAIR_BLOCK_OBJECTS) pair_blocks.o: pair_blocks.h
 Set_Vpot.o Total_Energy.o Stress.o OutData.o: grid_d_to_b.h
 OutData.o TRAN_CDen_Main.o: cube_text.h
 DFT.o Stress.o Total_Energy.o eh0.o: eh0.h force_density.h openmx_common.h
@@ -358,8 +360,10 @@ test-pulay: ../tests/pulay.c pulay.o Eigen_lapack.o
 test-cell: ../tests/md_cell.c md_cell.h openmx_common.o
 test-schedule: ../tests/md_schedule.c md_schedule.h md_velocity.h
 RADIAL_TABLES = VH_AtomF.o Dr_VH_AtomF.o KumoF.o Dr_KumoF.o VNAF.o Dr_VNAF.o PhiF.o RadialF.o RF_BesselF.o
-$(RADIAL_TABLES) Nonlocal_RadialF.o Set_Nonlocal.o TRAN_Set_Electrode_Grid.o: radial_interpolation.h
+$(RADIAL_TABLES) Nonlocal_RadialF.o Set_Nonlocal.o TRAN_Set_Electrode_Grid.o basis_functions.o: radial_interpolation.h
+basis_functions.o grid_orbitals.o Set_Orbitals_Grid.o TRAN_Set_Electrode_Grid.o Voronoi_Orbital_Moment.o: basis_functions.h
 test-radial: ../tests/radial.c $(RADIAL_TABLES) openmx_common.o
+test-basis: ../tests/basis.c basis_functions.h radial_interpolation.h libopenmx_api.a
 dampingF.o deri_dampingF.o: projector_damping.h
 test-spin: ../tests/force_spin.c force_spin.h openmx_common.h
 test-bessel: ../tests/bessel.c Spherical_Bessel.o Gauss_Legendre.o openmx_common.o
@@ -376,7 +380,7 @@ test-fft-grid: ../tests/fft_transform.c fft_lines.h tran_prototypes.h libopenmx_
 test-profile: ../tests/profile.c Output_CompTime.o openmx_profile.h
 test-band: ../tests/band.c libopenmx_api.a band_solver.h
 test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_cluster.h band_solver.h lapack_prototypes.h libopenmx_api.a
-test-lno test-pulay test-api test-fft test-force-density test-neutral-projector test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial:
+test-lno test-pulay test-api test-fft test-force-density test-neutral-projector test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial test-basis:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
 .PHONY: check
@@ -528,7 +532,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-lno test-pulay test-api test-fft test-force-density test-neutral-projector test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-lno test-pulay test-api test-fft test-force-density test-neutral-projector test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial test-basis *.o *.mod *.dbg
 
 #
 #

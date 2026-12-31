@@ -42,8 +42,9 @@ static inline void derivative_potential(int point, double *v)
 }
 
 /* Contract the gradient of the central orbitals with the neighbor orbitals
-   of one pair and the potential. The strain derivative is the negative
-   outer product with the displacement from the central atom. */
+   of one pair and the potential. The orbitals move with their atom, so the
+   derivative with respect to the atom has the opposite sign. The strain
+   derivative is the negative outer product with the displacement from it. */
 OPENMX_AVX2
 static void contract_gradient(int rank, int atom, int h, const double *gradient,
                               const double *potential, double (*offset)[3],
@@ -72,7 +73,7 @@ static void contract_gradient(int rank, int atom, int h, const double *gradient,
           double dot = 0.0;
 #pragma omp simd reduction(+:dot)
           for (int i=0; i<rows; i++) dot += orbital[axis*rows+i]*product[i];
-          local[axis] += dot*v;
+          local[axis] -= dot*v;
         }
       }
       for (int axis=0; axis<3; axis++){
@@ -98,26 +99,19 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
 
 #pragma omp parallel
   {
-    struct WORK_DORBITAL work;
-    Get_dOrbitals_init(&work);
-    double *values = Force_Buffer(orbitals, sizeof(*values), 0);
     double *matrix = grid_workspace(channels*orbitals*orbitals);
     double *block = grid_workspace((channels+1)*orbitals);
     double time1=0.0, time2=0.0, start, middle, finish;
 
     for (int atom=1; atom<=Matomnum; atom++){
-      const int global = M2G[atom], species = WhatSpecies[global], last = FNAN[global];
-      const int rows = Spe_Total_CNO[species];
+      const int global = M2G[atom], last = FNAN[global];
       if (report_times) dtime(&start);
 #pragma omp single
       terms = Force_Buffer(last+1, sizeof(*terms), 1);
+      grid_gradients(atom, gradient);
 #pragma omp for
       for (int p=0; p<GridN_Atom[global]; p++){
-        double local[3], *d = stress ? offset[p] : local, *chi[4] = {values};
-        for (int axis=0; axis<3; axis++) chi[axis+1] = gradient+(3*(size_t)p+axis)*rows;
-        atom_grid_displacement(atom,p,d);
-        if (Cnt_switch==0) Get_dOrbitals_work(species,d[0],d[1],d[2],chi,work);
-        else Get_Cnt_dOrbitals(atom,d[0],d[1],d[2],chi);
+        if (stress) atom_grid_displacement(atom, p, offset[p]);
         derivative_potential(MGridListAtom[atom][p], potential+channels*p);
       }
       if (report_times){
@@ -160,8 +154,6 @@ void Integrate_Grid_Gradient(int rank, double *stress, int report_times)
     }
     free(block);
     free(matrix);
-    free(values);
-    Get_dOrbitals_free(work);
   }
   free(offset);
   free(potential);

@@ -1,12 +1,28 @@
 /* Products of orbitals on the real space grid with blocks of matrices. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
 #include "force_density.h"
 #include "cpu_dispatch.h"
 #include "atom_grid.h"
+#include "basis_functions.h"
 #include "grid_orbitals.h"
+
+void grid_gradients(int atom, double *gradient)
+{
+  const int global = M2G[atom], species = WhatSpecies[global];
+  const int orbitals = Spe_Total_CNO[species];
+  double **contraction = Global_Cnt_kind ? CntCoes[atom] : NULL;
+#pragma omp for
+  for (int p=0; p<GridN_Atom[global]; p++){
+    double delta[3], values[orbitals], *chi[4] = {values};
+    for (int axis=0; axis<3; axis++) chi[axis+1] = gradient+(3*(size_t)p+axis)*orbitals;
+    atom_grid_displacement(atom, p, delta);
+    basis_gradients(species, contraction, delta, chi);
+  }
+}
 
 /* Both members of a pair reach the same decision about its visit. */
 GridPair *grid_pairs(int rank, int *count)
@@ -50,7 +66,7 @@ static void widen_rows(double *dest, GridOrbitals source, int first, int count)
 {
   const int orbitals = source.count;
   for (int p=first; p<first+count; p++, dest+=orbitals){
-    const Type_Orbs_Grid *row = source.values[source.indices ? source.indices[p] : p];
+    const Type_Orbs_Grid *row = grid_row(source, p);
     for (int i=0; i<orbitals; i++) dest[i] = row[i];
   }
 }
@@ -58,6 +74,21 @@ static void widen_rows(double *dest, GridOrbitals source, int first, int count)
 void pack_orbitals(double *dest, GridOrbitals source, int first, int count)
 {
   widen_rows(dest, source, first, count);
+}
+
+void integrate_rows(double *sum, int functions, PackRows pack, const void *source,
+                    GridOrbitals right, int points, double *work)
+{
+  const int block = grid_block_points(functions+right.count);
+  double *packed = work+(size_t)block*functions, one = 1.0;
+  memset(sum, 0, sizeof(*sum)*functions*right.count);
+  for (int first=0; first<points; first+=block){
+    int count = grid_block_size(first, points, block);
+    pack(work, source, first, count);
+    pack_orbitals(packed, right, first, count);
+    F77_NAME(dgemm,DGEMM)("N","T",&right.count,&functions,&count,&GridVol,packed,&right.count,
+                          work,&functions,&one,sum,&right.count);
+  }
 }
 
 void multiply_orbitals(double *result, double *matrix, int width,

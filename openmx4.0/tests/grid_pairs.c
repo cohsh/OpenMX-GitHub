@@ -7,6 +7,7 @@
 #include "../source/openmx_common.h"
 #include "../source/force_density.h"
 #include "../source/atom_grid.h"
+#include "../source/basis_functions.h"
 
 enum { Sites = 3, Length = 12, Reach = 4, Images = 2*Reach+1, Mesh = 60 };
 static const double position[] = {0.0, 1.3, 5.2, 8.9}, extent[] = {0.0, 9.0, 11.0, 7.5};
@@ -150,7 +151,7 @@ typedef struct {
 } Sums;
 
 /* Direct sums over all overlap points and orbitals of each pair. */
-static void add_pair(Sums *sums, int a, int h, struct WORK_DORBITAL work)
+static void add_pair(Sums *sums, int a, int h)
 {
   const int b = natn[a][h], rows = Spe_Total_CNO[a], cols = Spe_Total_CNO[b];
   double value[4][8], *chi[4] = {value[0],value[1],value[2],value[3]}, delta[3];
@@ -158,7 +159,7 @@ static void add_pair(Sums *sums, int a, int h, struct WORK_DORBITAL work)
     const int p = GListTAtoms1[a][h][q], point = GridListAtom[a][p];
     const Type_Orbs_Grid *left = Orbs_Grid[a][p], *right = Orbs_Grid[b][GListTAtoms2[a][h][q]];
     atom_grid_displacement(a, p, delta);
-    Get_dOrbitals_work(a, delta[0], delta[1], delta[2], chi, work);
+    basis_gradients(a, NULL, delta, chi);
     for (int k=0; k<(SpinP_switch+1)*rows*cols; k++){
       const int s = k/(rows*cols), i = k/cols%rows, j = k%cols;
       const double potential = Vxc_Grid[s][point]+(s<2 ? dVHart_Grid[point] : 0.0);
@@ -166,7 +167,7 @@ static void add_pair(Sums *sums, int a, int h, struct WORK_DORBITAL work)
       const double term = DM[0][s][a][h][i][j]*right[j];
       sums->density[s][point] += left[i]*term;
       for (int d=0; d<3; d++){
-        double pull = weight*potential*chi[d+1][i]*term;
+        double pull = -weight*potential*chi[d+1][i]*term;
         sums->force[a][d] += pull;
         for (int t=0; t<3; t++) sums->strain[3*d+t] -= delta[t]*pull;
       }
@@ -189,8 +190,6 @@ int main(int argc, char **argv)
   mpi_comm_level1 = MPI_COMM_SELF;
   srand(11);
   prepare_line();
-  struct WORK_DORBITAL work;
-  Get_dOrbitals_init(&work);
   dVHart_Grid = random_values(Length);
   Vxc_Grid = Force_Zeros(4, sizeof(double *));
   DM = Force_Zeros(1, sizeof(*DM));
@@ -210,7 +209,7 @@ int main(int argc, char **argv)
     SpinP_switch = spins[n];
     Sums direct = {{{0.0}}}, found = {{{0.0}}};
     for (int a=1; a<=Sites; a++)
-      for (int h=0; h<=FNAN[a]; h++) add_pair(&direct, a, h, work);
+      for (int h=0; h<=FNAN[a]; h++) add_pair(&direct, a, h);
     AtomGrid grid;
     atom_grid_init(&grid, SpinP_switch+1, NULL);
     atom_grid_density(&grid, 0, DM[0]);
@@ -230,7 +229,6 @@ int main(int argc, char **argv)
       failed = 1;
     }
   }
-  Get_dOrbitals_free(work);
   if (!failed) printf("Grid pair checks passed for %d and %d neighbors\n", FNAN[1], FNAN[3]);
   MPI_Finalize();
   return failed ? EXIT_FAILURE : EXIT_SUCCESS;

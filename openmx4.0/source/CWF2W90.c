@@ -21,6 +21,8 @@
 #include <sys/types.h>
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
+#include "orbital_integrals.h"
+#include "pair_blocks.h"
 #include "mpi.h"
 
 
@@ -53,10 +55,8 @@ static void representative_ijk(int i0,int j0,int k0,
 			       int ***k_op,
 			       int *i,int *j,int *k);
 
-static void Calc_OLPexp( dcomplex *****OLPexp, dcomplex **OLPexp_1D, 
-			 int *MP, int *order_GA, 
-			 int *My_NZeros, int *SP_NZeros, int *SP_Atoms);
-
+static void Calc_OLPexp( dcomplex **OLPexp_1D, int *MP, int *order_GA, 
+                         int *My_NZeros, int *SP_NZeros, int *SP_Atoms);
 
 static void Generate_win(int ***k_op, int ***k2k,
 			 double *T_KGrids1, 
@@ -77,7 +77,7 @@ static void Generate_mmn_NC(dcomplex **OLPexp_1D, int ***k_op, int ***k2k,
 			    double *T_KGrids1, double *T_KGrids2, double *T_KGrids3, 
 			    int *order_GA, int *MP);
 
-static int Get_OneD_OLPexp_Col(int set_flag, dcomplex ****RH, dcomplex *H1, int *MP, 
+static int Get_OneD_OLPexp_Col(double ****RH[2], dcomplex *H1, int *MP, 
                                int *order_GA, int *My_NZeros, int *is1, int *is2);
 
 int error_counter=0;
@@ -96,9 +96,9 @@ void CWF2W90(int ***k_op, int *T_k_op, int **T_k_ID,
              double *T_KGrids1, double *T_KGrids2, 
              double *T_KGrids3, int *MP, int *order_GA)
 {
-  int i,j,k,b,tno0,tno1,Cwan,Hwan,Gc_AN,h_AN,Gh_AN,Mc_AN;
+  int i,j,k,b;
   int *My_NZeros,*SP_NZeros,*SP_Atoms,size_OLPexp,***k2k,T_knum;
-  dcomplex *****OLPexp,**OLPexp_1D,ctmp;
+  dcomplex **OLPexp_1D;
   int numprocs,myid;
 
   /* MPI */ 
@@ -131,48 +131,11 @@ void CWF2W90(int ***k_op, int *T_k_op, int **T_k_ID,
                 allocation of arrays
   ****************************************************/
 
-  OLPexp=(dcomplex*****)malloc(sizeof(dcomplex****)*tot_bvector);
-  for (b=0; b<tot_bvector; b++){
-
-    OLPexp[b]=(dcomplex****)malloc(sizeof(dcomplex***)*(Matomnum+1));
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      OLPexp[b][Mc_AN] = (dcomplex***)malloc(sizeof(dcomplex**)*(FNAN[Gc_AN]+1));
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	OLPexp[b][Mc_AN][h_AN] = (dcomplex**)malloc(sizeof(dcomplex*)*tno0);
-	for (i=0; i<tno0; i++){
-	  OLPexp[b][Mc_AN][h_AN][i] = (dcomplex*)malloc(sizeof(dcomplex)*tno1);
-	}
-      }
-    }
-  }
-
   My_NZeros = (int*)malloc(sizeof(int)*numprocs);
   SP_NZeros = (int*)malloc(sizeof(int)*numprocs);
   SP_Atoms = (int*)malloc(sizeof(int)*numprocs);
   
-  size_OLPexp = Get_OneD_OLPexp_Col(0, OLPexp[0], &ctmp, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
+  size_OLPexp = Get_OneD_OLPexp_Col(NULL, NULL, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
 
   OLPexp_1D = (dcomplex**)malloc(sizeof(dcomplex*)*tot_bvector);
   for (b=0; b<tot_bvector; b++){
@@ -241,7 +204,7 @@ void CWF2W90(int ***k_op, int *T_k_op, int **T_k_ID,
 
   /* calculation of OLPexp */
 
-  Calc_OLPexp(OLPexp, OLPexp_1D, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);  
+  Calc_OLPexp(OLPexp_1D, MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);  
 
   if (SpinP_switch<=1){
     Generate_mmn_Col(OLPexp_1D,k_op,k2k,T_KGrids1,T_KGrids2,T_KGrids3,order_GA,MP);
@@ -375,43 +338,6 @@ void CWF2W90(int ***k_op, int *T_k_op, int **T_k_ID,
     free(k2k[i]);
   }
   free(k2k);
-
-  for (b=0; b<tot_bvector; b++){
-
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	for (i=0; i<tno0; i++){
-	  free(OLPexp[b][Mc_AN][h_AN][i]);
-	}
-	free(OLPexp[b][Mc_AN][h_AN]);
-      }
-      free(OLPexp[b][Mc_AN]);
-    }
-    free(OLPexp[b]);
-  }
-  free(OLPexp);
 
    if (Solver==2){  // Cluster
      for (i=0;i<Kspace_grid1; i++) {
@@ -1583,186 +1509,21 @@ int mirror_index(int a, int N)
 
 
 
-void Calc_OLPexp( dcomplex *****OLPexp, dcomplex **OLPexp_1D, 
-                  int *MP, int *order_GA, 
-                  int *My_NZeros, int *SP_NZeros, int *SP_Atoms)
+static void Calc_OLPexp( dcomplex **OLPexp_1D, int *MP, int *order_GA, 
+                         int *My_NZeros, int *SP_NZeros, int *SP_Atoms)
 {
-  double time0;
-  int Mc_AN,Gc_AN,Mh_AN,h_AN,Gh_AN,b,tno0,tno1;
-  int i,j,Cwan,Hwan,NO0,NO1,size_OLPexp;
-  int TNO1,TNO2,wan1,wan2,num;
-  int Rnh,spin,N,NumC[4];
-  int Nc,GNc,GRc,Nog,Nh,MN,XC_P_switch;
-  double x,y,z,mbdotr,co,si;
-  double Cxyz[4],*Tmp_Vec;
-  double *tmp_Orbs_Grid;
-  dcomplex ctmp;
-  dcomplex **ChiV;
-  dcomplex *tmp_ChiV;
-  dcomplex **tmp_OLPexp;
-  int numprocs,myid,ID,tag=999;
-  MPI_Status stat;
-  MPI_Request request;
-
-  /* MPI */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /*****************************************************
-                   allocation of arrays
-  *****************************************************/
-
-  Tmp_Vec = (double*)malloc(sizeof(double)*2*List_YOUSO[8]*List_YOUSO[7]*List_YOUSO[7]);
-
-  ChiV = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ChiV[i] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[11]);
+  for (int b=0; b<tot_bvector; b++){
+    double ****blocks[2];
+    phase_integrals(bvector[b], 0, blocks);
+    Get_OneD_OLPexp_Col(blocks, OLPexp_1D[b], MP, order_GA, My_NZeros, SP_NZeros, SP_Atoms);
+    free(blocks[0]);
+    free(blocks[1]);
   }
-
-  tmp_ChiV = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-  tmp_Orbs_Grid = (double*)malloc(sizeof(double)*List_YOUSO[7]);
-
-  tmp_OLPexp = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    tmp_OLPexp[i] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[7]);
-  }
-
-  /*****************************************************
-               matrix elements for OLPexp
-  *****************************************************/
-
-  for (b=0; b<tot_bvector; b++){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      Gc_AN = M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-      NO0 = Spe_Total_CNO[Cwan];
-
-      for (i=0; i<NO0; i++){
-	for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-
-	  GNc = GridListAtom[Mc_AN][Nc];
-	  GRc = CellListAtom[Mc_AN][Nc];
-
-	  Get_Grid_XYZ(GNc,Cxyz);
-	  x = Cxyz[1] + atv[GRc][1];
-	  y = Cxyz[2] + atv[GRc][2];
-	  z = Cxyz[3] + atv[GRc][3];
-
-	  mbdotr = -(bvector[b][0]*x + bvector[b][1]*y + bvector[b][2]*z);
-	  co = cos(mbdotr);
-	  si = sin(mbdotr);
-
-	  ChiV[i][Nc].r = co*Orbs_Grid[Mc_AN][Nc][i];
-	  ChiV[i][Nc].i = si*Orbs_Grid[Mc_AN][Nc][i];
-	}
-      }
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Mh_AN = F_G2M[Gh_AN];
-
-	Rnh = ncn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-	NO1 = Spe_Total_CNO[Hwan];
-
-	/* initialize */
-
-	for (i=0; i<NO0; i++){
-	  for (j=0; j<NO1; j++){
-	    tmp_OLPexp[i][j] = Complex(0.0,0.0);
-	  }
-	}
-
-	/* summation of non-zero elements */
-
-	for (Nog=0; Nog<NumOLG[Mc_AN][h_AN]; Nog++){
-
-	  Nc = GListTAtoms1[Mc_AN][h_AN][Nog];
-	  Nh = GListTAtoms2[Mc_AN][h_AN][Nog];
-
-	  /* store ChiV in tmp_ChiV */
-
-	  for (i=0; i<NO0; i++){
-	    tmp_ChiV[i] = ChiV[i][Nc];
-	  }
-
-	  /* store Orbs_Grid in tmp_Orbs_Grid */
-
-	  if (G2ID[Gh_AN]==myid){
-	    for (j=0; j<NO1; j++){
-	      tmp_Orbs_Grid[j] = Orbs_Grid[Mh_AN][Nh][j];
-	    }
-	  }
-	  else{
-	    for (j=0; j<NO1; j++){
-	      tmp_Orbs_Grid[j] = Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j];
-	    }
-	  }
-
-	  /* integration */
-
-	  for (i=0; i<NO0; i++){
-	    ctmp = tmp_ChiV[i];
-	    for (j=0; j<NO1; j++){
-	      tmp_OLPexp[i][j].r += ctmp.r*tmp_Orbs_Grid[j];
-	      tmp_OLPexp[i][j].i += ctmp.i*tmp_Orbs_Grid[j];
-	    }
-	  }
-
-	} // Nog
-
-	/* OLPexp */
-
-	for (i=0; i<NO0; i++){
-	  for (j=0; j<NO1; j++){
-
-	    OLPexp[b][Mc_AN][h_AN][i][j].r = tmp_OLPexp[i][j].r*GridVol;
-	    OLPexp[b][Mc_AN][h_AN][i][j].i = tmp_OLPexp[i][j].i*GridVol;
-	  }
-	}
-
-      } // h_AN
-    } // Mc_AN
-  } // b
-
-  /****************************************************
-             store OLPexp in OLPexp_1D
-  ****************************************************/
-
-  for (b=0; b<tot_bvector; b++){
-
-    size_OLPexp = Get_OneD_OLPexp_Col( 1, OLPexp[b], OLPexp_1D[b], MP, 
-                                       order_GA, My_NZeros, SP_NZeros, SP_Atoms);  
-
-  }
-
-  /****************************************************
-                    freeing of arrays:
-  ****************************************************/
-
-  free(Tmp_Vec);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ChiV[i]);
-  }
-  free(ChiV);
-
-  free(tmp_ChiV);
-  free(tmp_Orbs_Grid);
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(tmp_OLPexp[i]);
-  }
-  free(tmp_OLPexp);
-
 }
 
 
 
-int Get_OneD_OLPexp_Col(int set_flag, dcomplex ****RH, dcomplex *H1, int *MP, 
+int Get_OneD_OLPexp_Col(double ****RH[2], dcomplex *H1, int *MP, 
                         int *order_GA, int *My_NZeros, int *is1, int *is2)
 {
   int i,j,k;
@@ -1856,7 +1617,7 @@ int Get_OneD_OLPexp_Col(int set_flag, dcomplex ****RH, dcomplex *H1, int *MP,
 
   /* set H1 */
 
-  if (set_flag){
+  if (RH){
 
     for (i=0; i<tnum; i++) H1[i] = Complex(0.0,0.0);
 
@@ -1871,7 +1632,7 @@ int Get_OneD_OLPexp_Col(int set_flag, dcomplex ****RH, dcomplex *H1, int *MP,
 	tnoB = Spe_Total_CNO[wanB];
 	for (i=0; i<tnoA; i++){
 	  for (j=0; j<tnoB; j++){
-	    H1[k] = RH[MA_AN][LB_AN][i][j]; 
+	    H1[k] = Complex(RH[0][MA_AN][LB_AN][i][j],RH[1][MA_AN][LB_AN][i][j]);
             k++;
 	  }
 	}

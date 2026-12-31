@@ -51,8 +51,6 @@ void init_alloc_first()
     Vpot_Grid
     Orbs_Grid
     COrbs_Grid
-    dOrbs_Grid
-    dCOrbs_Grid
   ***********************************************/
   alloc_first[3] = 1;
 

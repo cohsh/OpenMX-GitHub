@@ -21,6 +21,8 @@
 #include "mpi.h"
 #include "openmx_common.h"
 #include "lapack_prototypes.h"
+#include "orbital_integrals.h"
+#include "pair_blocks.h"
 #include <omp.h>
  
 
@@ -63,7 +65,7 @@ int *FNAN_WP;
 int **natn_WP;
 int **ncn_WP;
 double ****OLP_WP;
-dcomplex *****OLPe;
+double ****(*OLPe)[2];   /* real and imaginary parts for each b vector */
 
 double ****fOLP;
 double *****fHks;
@@ -845,305 +847,11 @@ void Find_NN_Projectors_Basis()
 #pragma optimization_level 1
 void Calc_OLP_exp(int tot_bvector, double **bvector)
 {
-  int Mc_AN,Gc_AN,tno0,tno1;
-  int Cwan,h_AN,Gh_AN,Hwan;
-  int b,i,j,num0,num;
-  int numprocs,myid,ID;
-  int succeed_open;
-  int NO0,NO1,Nc,GNc,GRc;
-  int Mh_AN,Rnh,Nog,Nh;
-  double x,y,z;
-  double Cxyz[4];
-  double mbdotr,co,si;
-  double *vec0;
-  dcomplex **ChiV1;
-  dcomplex *****OLP_exp;
-
-  /* MPI */
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* allocation of OLP_exp */
-
-  OLP_exp = (dcomplex*****)malloc(sizeof(dcomplex****)*tot_bvector);
-  for (b=0; b<tot_bvector; b++){
-
-    OLP_exp[b] = (dcomplex****)malloc(sizeof(dcomplex***)*(Matomnum+1)); 
-
-    FNAN[0] = 0;
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = S_M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];  
-      }   
-
-      OLP_exp[b][Mc_AN] = (dcomplex***)malloc(sizeof(dcomplex**)*(FNAN[Gc_AN]+1)); 
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;  
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	} 
-        
-	OLP_exp[b][Mc_AN][h_AN] = (dcomplex**)malloc(sizeof(dcomplex*)*tno0);
-	for (i=0; i<tno0; i++){
-	  OLP_exp[b][Mc_AN][h_AN][i] = (dcomplex*)malloc(sizeof(dcomplex)*tno1); 
-          for (j=0; j<tno1; j++){
-            OLP_exp[b][Mc_AN][h_AN][i][j].r = 0.0;
-            OLP_exp[b][Mc_AN][h_AN][i][j].i = 0.0;
-	  }
-	}
-      }
-    }
+  OLPe = malloc(sizeof(*OLPe)*tot_bvector);
+  for (int b=0; b<tot_bvector; b++){
+    phase_integrals(bvector[b], 1, OLPe[b]);
+    collect_pair_blocks(2, OLPe[b]);
   }
-
-  /****************************************************
-    allocation of arrays:
-  ****************************************************/
-
-  ChiV1 = (dcomplex**)malloc(sizeof(dcomplex*)*List_YOUSO[7]);
-  for (i=0; i<List_YOUSO[7]; i++){
-    ChiV1[i] = (dcomplex*)malloc(sizeof(dcomplex)*List_YOUSO[11]);
-  }
-
-  /*****************************************************
-      calculation of matrix elements for OLP_exp
-  *****************************************************/
-
-  for (b=0; b<tot_bvector; b++){
-    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      Gc_AN = M2G[Mc_AN];    
-      Cwan = WhatSpecies[Gc_AN];
-      NO0 = Spe_Total_CNO[Cwan];
-    
-      for (i=0; i<NO0; i++){
-	for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-
-	  GNc = GridListAtom[Mc_AN][Nc];
-	  GRc = CellListAtom[Mc_AN][Nc];
-
-	  Get_Grid_XYZ(GNc,Cxyz);
-	  x = Cxyz[1] + atv[GRc][1] - Gxyz[Gc_AN][1]; 
-	  y = Cxyz[2] + atv[GRc][2] - Gxyz[Gc_AN][2]; 
-	  z = Cxyz[3] + atv[GRc][3] - Gxyz[Gc_AN][3];
-
-          mbdotr = -(bvector[b][0]*x + bvector[b][1]*y + bvector[b][2]*z);
-          co = cos(mbdotr);
-          si = sin(mbdotr);
-
-	  ChiV1[i][Nc].r = co*Orbs_Grid[Mc_AN][Nc][i];/* AITUNE */
-	  ChiV1[i][Nc].i = si*Orbs_Grid[Mc_AN][Nc][i];/* AITUNE */
-
-	}
-      }
-    
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	Gh_AN = natn[Gc_AN][h_AN];
-	Mh_AN = F_G2M[Gh_AN];
-
-	Rnh = ncn[Gc_AN][h_AN];
-	Hwan = WhatSpecies[Gh_AN];
-	NO1 = Spe_Total_CNO[Hwan];
-
-	/* integration */
-
-	for (Nog=0; Nog<NumOLG[Mc_AN][h_AN]; Nog++){
-
-	  Nc = GListTAtoms1[Mc_AN][h_AN][Nog];
-	  Nh = GListTAtoms2[Mc_AN][h_AN][Nog];
-          
-          if (G2ID[Gh_AN]==myid){
-	    for (i=0; i<NO0; i++){
-	      for (j=0; j<NO1; j++){
-		OLP_exp[b][Mc_AN][h_AN][i][j].r += ChiV1[i][Nc].r*Orbs_Grid[Mh_AN][Nh][j]*GridVol;/*AITUNE*/
-		OLP_exp[b][Mc_AN][h_AN][i][j].i += ChiV1[i][Nc].i*Orbs_Grid[Mh_AN][Nh][j]*GridVol;/*AITUNE*/
-	      }
-	    }
-	  }
-          else{
-	    for (i=0; i<NO0; i++){
-	      for (j=0; j<NO1; j++){
-		OLP_exp[b][Mc_AN][h_AN][i][j].r += ChiV1[i][Nc].r*Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j]*GridVol;/*AITUNE*/
-		OLP_exp[b][Mc_AN][h_AN][i][j].i += ChiV1[i][Nc].i*Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j]*GridVol;/*AITUNE*/
-	      }
-	    }
-          } 
-
-	}
-
-      }
-    }
-  }
-
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  for (i=0; i<List_YOUSO[7]; i++){
-    free(ChiV1[i]);
-  }
-  free(ChiV1);
- 
-  /****************************************************
-    allocation of OLPe
-  ****************************************************/
-
-  OLPe = (dcomplex*****)malloc(sizeof(dcomplex****)*tot_bvector);
-  for (b=0; b<tot_bvector; b++){
-
-    OLPe[b] = (dcomplex****)malloc(sizeof(dcomplex***)*(atomnum+1)); 
-
-    FNAN[0] = 0;
-
-    for (Gc_AN=0; Gc_AN<=atomnum; Gc_AN++){
-
-      if (Gc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];  
-      }   
-
-      OLPe[b][Gc_AN] = (dcomplex***)malloc(sizeof(dcomplex**)*(FNAN[Gc_AN]+1)); 
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Gc_AN==0){
-	  tno1 = 1;  
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	} 
-        
-	OLPe[b][Gc_AN][h_AN] = (dcomplex**)malloc(sizeof(dcomplex*)*tno0);
-	for (i=0; i<tno0; i++){
-	  OLPe[b][Gc_AN][h_AN][i] = (dcomplex*)malloc(sizeof(dcomplex)*tno1); 
-          for (j=0; j<tno1; j++){
-            OLPe[b][Gc_AN][h_AN][i][j].r = 0.0;
-            OLPe[b][Gc_AN][h_AN][i][j].i = 0.0;
-	  }
-	}
-      }
-    }
-  }
-
-  /****************************************************
-    MPI commucation of OLPe
-  ****************************************************/
-
-  num0 = 2*tot_bvector*List_YOUSO[2]*List_YOUSO[7]*List_YOUSO[7];
-  vec0 = (double*)malloc(sizeof(double)*num0);
-
-  for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-    ID = G2ID[Gc_AN];
-    Cwan = WhatSpecies[Gc_AN];
-    tno0 = Spe_Total_CNO[Cwan];  
-
-    if (myid==ID){
-
-      Mc_AN = F_G2M[Gc_AN];
-
-      num = 0;
-      for (b=0; b<tot_bvector; b++){
-	for (i=0; i<tno0; i++){
-	  for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	    Gh_AN = natn[Gc_AN][h_AN];
-	    Hwan = WhatSpecies[Gh_AN];
-	    tno1 = Spe_Total_CNO[Hwan];
-
-	    for (j=0; j<tno1; j++){
-	      vec0[num] = OLP_exp[b][Mc_AN][h_AN][i][j].r;  num++;
-	      vec0[num] = OLP_exp[b][Mc_AN][h_AN][i][j].i;  num++;
-	    }
-	  }
-	}
-      }    
-    }
-
-    MPI_Bcast(&num, 1, MPI_INT, ID, mpi_comm_level1);
-    MPI_Bcast(&vec0[0], num, MPI_DOUBLE, ID, mpi_comm_level1);
-
-    num = 0;
-    for (b=0; b<tot_bvector; b++){
-      for (i=0; i<tno0; i++){
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-
-	  for (j=0; j<tno1; j++){
-            OLPe[b][Gc_AN][h_AN][i][j].r = vec0[num];  num++;
-            OLPe[b][Gc_AN][h_AN][i][j].i = vec0[num];  num++;
-	  }
-	}
-      }
-    }    
-     
-  } /* Gc_AN */   
-
-  /****************************************************
-    freeing of arrays:
-  ****************************************************/
-
-  free(vec0);
-
-  for (b=0; b<tot_bvector; b++){
-
-    FNAN[0] = 0;
-
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = S_M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];  
-      }   
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;  
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	} 
-        
-	for (i=0; i<tno0; i++){
-	  free(OLP_exp[b][Mc_AN][h_AN][i]);
-	}
-        free(OLP_exp[b][Mc_AN][h_AN]);
-      }
-      free(OLP_exp[b][Mc_AN]);
-    }
-    free(OLP_exp[b]);
-  }
-  free(OLP_exp);
-
 }
 
 
@@ -4031,32 +3739,9 @@ void Wannier(int Solver,
 
   if (lreadMmnk==0){   
 
-    int b;
-
-    for (b=0; b<tot_bvector; b++){
-
-      FNAN[0] = 0;
-
-      for (Gc_AN=0; Gc_AN<=atomnum; Gc_AN++){
-
-	if (Gc_AN==0){
-	  Gc_AN = 0;
-	  tno0 = 1;
-	}
-	else{
-	  Cwan = WhatSpecies[Gc_AN];
-	  tno0 = Spe_Total_CNO[Cwan];  
-	}   
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-	  for (i=0; i<tno0; i++){
-	    free(OLPe[b][Gc_AN][h_AN][i]);
-	  }
-	  free(OLPe[b][Gc_AN][h_AN]);
-	}
-	free(OLPe[b][Gc_AN]);
-      }
-      free(OLPe[b]);
+    for (int b=0; b<tot_bvector; b++){
+      free(OLPe[b][0]);
+      free(OLPe[b][1]);
     }
     free(OLPe);
   }
@@ -6891,11 +6576,11 @@ void Calc_Mmnkb(int k, int kk, double k1[4], double k2[4], double b[4],
                 int bindx, int SpinP_switch, int *MP, double Sop[2], 
                 dcomplex *Wk1, dcomplex *Wk2, int fsize, int mm, int nn)
 {
+  const int components = SpinP_switch==3 ? 2 : 1;
   int ct_AN,tnoA,Anum,h_AN;
   int i1,j1,l1,l2,l3,Rnh,Gh_AN,tnoB,Bnum;
   double si1,co1,si2,co2,kRn,dkx,dky,dkz;
-  double tmp1r,tmp1i,tmp2r1,tmp2i1,tmp2r2,tmp2i2;
-  double tmp3r,tmp3i,sumr,sumi;
+  double sumr,sumi;
 
   /****************************************************
                  allocation of arrays:
@@ -6912,191 +6597,77 @@ void Calc_Mmnkb(int k, int kk, double k1[4], double k2[4], double b[4],
   wave functions  calculated at two k-points, k1 and k2
   ****************************************************/
 
-  /* collinear  */
+  sumr = 0.0;
+  sumi = 0.0;
 
-  if (SpinP_switch==0 || SpinP_switch==1){
+  for (ct_AN=1; ct_AN<=atomnum; ct_AN++){
 
-    sumr = 0.0; 
-    sumi = 0.0; 
+    tnoA = Total_NumOrbs[ct_AN];
+    Anum = MP[ct_AN];
 
-    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){ 
+    for (h_AN=0; h_AN<=FNAN[ct_AN]; h_AN++){
 
-      tnoA = Total_NumOrbs[ct_AN];
-      Anum = MP[ct_AN];
+      /* the integral with its phase for both orders of the atoms */
 
-      for (h_AN=0; h_AN<=FNAN[ct_AN]; h_AN++){
+      double forward[2] = {0.0,0.0},backward[2] = {0.0,0.0};
 
-	Rnh = ncn[ct_AN][h_AN];
-	Gh_AN = natn[ct_AN][h_AN];
-	tnoB = Total_NumOrbs[Gh_AN];
-	Bnum = MP[Gh_AN];
+      Rnh = ncn[ct_AN][h_AN];
+      Gh_AN = natn[ct_AN][h_AN];
+      tnoB = Total_NumOrbs[Gh_AN];
+      Bnum = MP[Gh_AN];
 
-	l1 = atv_ijk[Rnh][1];
-	l2 = atv_ijk[Rnh][2];
-	l3 = atv_ijk[Rnh][3];
-	      
-	/*  exp[i(k2 dot Rn - dk dot taui ) ]  */
+      l1 = atv_ijk[Rnh][1];
+      l2 = atv_ijk[Rnh][2];
+      l3 = atv_ijk[Rnh][3];
 
-	kRn = 2.0*PI*(k2[1]*(double)l1 + k2[2]*(double)l2 + k2[3]*(double)l3);
-	kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
+      /*  exp[i(k2 dot Rn - dk dot taui ) ]  */
 
-	si1 = sin(kRn);  /* Imaginary part */
-	co1 = cos(kRn);  /* Real part      */
-  	      
-	/*  exp[i(-k1 dot Rn - dk dot taui ) ]  */
+      kRn = 2.0*PI*(k2[1]*(double)l1 + k2[2]*(double)l2 + k2[3]*(double)l3);
+      kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
 
-	kRn = -2.0*PI*(k1[1]*(double)l1 + k1[2]*(double)l2 + k1[3]*(double)l3);
-	kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
+      si1 = sin(kRn);  /* Imaginary part */
+      co1 = cos(kRn);  /* Real part      */
 
-	si2 = sin(kRn);  /* Imaginary part */
-	co2 = cos(kRn);  /* Real part      */
+      /*  exp[i(-k1 dot Rn - dk dot taui ) ]  */
+
+      kRn = -2.0*PI*(k1[1]*(double)l1 + k1[2]*(double)l2 + k1[3]*(double)l3);
+      kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
+
+      si2 = sin(kRn);  /* Imaginary part */
+      co2 = cos(kRn);  /* Real part      */
+
+      for (int c=0; c<components; c++){
+	const dcomplex *A1 = Wk1+Anum+c*fsize,*A2 = Wk2+Anum+c*fsize;
+	const dcomplex *B1 = Wk1+Bnum+c*fsize,*B2 = Wk2+Bnum+c*fsize;
 
 	for (i1=0; i1<tnoA; i1++){
+
+	  /* sum_j O_ij*B2_j and sum_j O_ij*conjg(B1_j) */
+
+	  const double *Or = OLPe[bindx][0][ct_AN][h_AN][i1],*Oi = OLPe[bindx][1][ct_AN][h_AN][i1];
+	  double u[2] = {0.0,0.0},v[2] = {0.0,0.0};
+
 	  for (j1=0; j1<tnoB; j1++){
-
-	    tmp1r = Wk1[Anum+i1].r*Wk2[Bnum+j1].r
-	          + Wk1[Anum+i1].i*Wk2[Bnum+j1].i;
-	    tmp1i = Wk1[Anum+i1].r*Wk2[Bnum+j1].i
-	          - Wk1[Anum+i1].i*Wk2[Bnum+j1].r;
-
-	    tmp2r1 = co1*tmp1r - si1*tmp1i;  
-	    tmp2i1 = co1*tmp1i + si1*tmp1r; 
-
-	    tmp1r = Wk1[Bnum+j1].r*Wk2[Anum+i1].r
-	          + Wk1[Bnum+j1].i*Wk2[Anum+i1].i;
-
-	    tmp1i = Wk1[Bnum+j1].r*Wk2[Anum+i1].i
-	          - Wk1[Bnum+j1].i*Wk2[Anum+i1].r;
-
-            tmp2r2 = co2*tmp1r - si2*tmp1i;
-            tmp2i2 = co2*tmp1i + si2*tmp1r;
-
-            tmp3r = OLPe[bindx][ct_AN][h_AN][i1][j1].r;
-            tmp3i = OLPe[bindx][ct_AN][h_AN][i1][j1].i;
-
-	    /* symmetrizing */
-
-	    sumr += 0.5*(tmp2r1+tmp2r2)*tmp3r - 0.5*(tmp2i1+tmp2i2)*tmp3i;
-	    sumi += 0.5*(tmp2r1+tmp2r2)*tmp3i + 0.5*(tmp2i1+tmp2i2)*tmp3r;
-
-	    /* no symmetrizing */
-
-	    /*
-	    sumr += tmp2r1*tmp3r - tmp2i1*tmp3i;
-	    sumi += tmp2r1*tmp3i + tmp2i1*tmp3r;
-	    */
-
-	  }/* j1*/
-	}/* i1 */
-      }   
-    }       
-
-    Sop[0] = sumr;
-    Sop[1] = sumi;
-
-  } /* if (SpinP_switch==0 || SpinP_switch==1) */
-
-  /* non-collinear  */
-
-  else if (SpinP_switch==3){
-
-    sumr = 0.0; 
-    sumi = 0.0; 
-
-    for (ct_AN=1; ct_AN<=atomnum; ct_AN++){ 
-
-      tnoA = Total_NumOrbs[ct_AN];
-      Anum = MP[ct_AN];
-
-      for (h_AN=0; h_AN<=FNAN[ct_AN]; h_AN++){
-
-	Rnh = ncn[ct_AN][h_AN];
-	Gh_AN = natn[ct_AN][h_AN];
-	tnoB = Total_NumOrbs[Gh_AN];
-	Bnum = MP[Gh_AN];
-
-	l1 = atv_ijk[Rnh][1];
-	l2 = atv_ijk[Rnh][2];
-	l3 = atv_ijk[Rnh][3];
-
-	/*  exp[i(k2 dot Rn - dk dot taui ) ]  */
-
-	kRn = 2.0*PI*(k2[1]*(double)l1 + k2[2]*(double)l2 + k2[3]*(double)l3);
-	kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
-
-	si1 = sin(kRn);  /* Imaginary part */
-	co1 = cos(kRn);  /* Real part      */
-
-	/*  exp[i(-k1 dot Rn - dk dot taui ) ]  */
-
-	kRn = -2.0*PI*(k1[1]*(double)l1 + k1[2]*(double)l2 + k1[3]*(double)l3);
-	kRn -= (dkx*Gxyz[ct_AN][1] + dky*Gxyz[ct_AN][2] + dkz*Gxyz[ct_AN][3]);
-
-	si2 = sin(kRn);  /* Imaginary part */
-	co2 = cos(kRn);  /* Real part      */
-    
-	for (i1=0; i1<tnoA; i1++){
-	  for (j1=0; j1<tnoB; j1++){
-
-	    tmp1r = Wk1[Anum      +i1].r*Wk2[Bnum      +j1].r
- 	          + Wk1[Anum      +i1].i*Wk2[Bnum      +j1].i
-	          + Wk1[Anum+fsize+i1].r*Wk2[Bnum+fsize+j1].r
-	          + Wk1[Anum+fsize+i1].i*Wk2[Bnum+fsize+j1].i;
-
-	    tmp1i = Wk1[Anum      +i1].r*Wk2[Bnum      +j1].i
-	          - Wk1[Anum      +i1].i*Wk2[Bnum      +j1].r
-	          + Wk1[Anum+fsize+i1].r*Wk2[Bnum+fsize+j1].i
-	          - Wk1[Anum+fsize+i1].i*Wk2[Bnum+fsize+j1].r;
-
-	    tmp2r1 = co1*tmp1r - si1*tmp1i;
-	    tmp2i1 = co1*tmp1i + si1*tmp1r;
-
-	    tmp1r = Wk1[Bnum      +j1].r*Wk2[Anum      +i1].r
- 	          + Wk1[Bnum      +j1].i*Wk2[Anum      +i1].i
-	          + Wk1[Bnum+fsize+j1].r*Wk2[Anum+fsize+i1].r
-	          + Wk1[Bnum+fsize+j1].i*Wk2[Anum+fsize+i1].i;
-
-	    tmp1i = Wk1[Bnum      +j1].r*Wk2[Anum      +i1].i
- 	          - Wk1[Bnum      +j1].i*Wk2[Anum      +i1].r
-	          + Wk1[Bnum+fsize+j1].r*Wk2[Anum+fsize+i1].i
-	          - Wk1[Bnum+fsize+j1].i*Wk2[Anum+fsize+i1].r;
-
-	    tmp2r2 = co2*tmp1r - si2*tmp1i;
-	    tmp2i2 = co2*tmp1i + si2*tmp1r;
-
-	    tmp3r = OLPe[bindx][ct_AN][h_AN][i1][j1].r;
-	    tmp3i = OLPe[bindx][ct_AN][h_AN][i1][j1].i;
-
-	    /* symmetrizing */
-
-	    sumr += 0.5*(tmp2r1+tmp2r2)*tmp3r - 0.5*(tmp2i1+tmp2i2)*tmp3i;
-	    sumi += 0.5*(tmp2r1+tmp2r2)*tmp3i + 0.5*(tmp2i1+tmp2i2)*tmp3r;
-
-	    /* no symmetrizing */
-
-	    /*
-	    sumr += tmp2r1*tmp3r - tmp2i1*tmp3i;
-	    sumi += tmp2r1*tmp3i + tmp2i1*tmp3r;
-	    */
-
-
-	    /*
-        if (k==99 && bindx==9 && mm==1 && nn==0){
-
-    printf("bindx=%2d ct_AN=%2d h_AN=%2d i1=%2d j1=%2d tmp2r1=%15.12f tmp2i1=%15.12f tmp3r=%15.12f tmp3i=%15.12f sumr=%15.12f sumi=%15.12f\n",
-	   bindx,ct_AN,h_AN,i1,j1,tmp2r1,tmp2i1,tmp3r,tmp3i,sumr,sumi); 
-	}
-	    */
-
+	    u[0] += Or[j1]*B2[j1].r - Oi[j1]*B2[j1].i;
+	    u[1] += Or[j1]*B2[j1].i + Oi[j1]*B2[j1].r;
+	    v[0] += Or[j1]*B1[j1].r + Oi[j1]*B1[j1].i;
+	    v[1] += Oi[j1]*B1[j1].r - Or[j1]*B1[j1].i;
 	  }
+
+	  forward[0]  += A1[i1].r*u[0] + A1[i1].i*u[1];
+	  forward[1]  += A1[i1].r*u[1] - A1[i1].i*u[0];
+	  backward[0] += A2[i1].r*v[0] - A2[i1].i*v[1];
+	  backward[1] += A2[i1].r*v[1] + A2[i1].i*v[0];
 	}
-      }   
-    }       
+      }
 
-    Sop[0] = sumr;
-    Sop[1] = sumi;
+      sumr += 0.5*(co1*forward[0] - si1*forward[1] + co2*backward[0] - si2*backward[1]);
+      sumi += 0.5*(co1*forward[1] + si1*forward[0] + co2*backward[1] + si2*backward[0]);
+    }
+  }
 
-  } /* else if (SpinP_switch==3) */
+  Sop[0] = sumr;
+  Sop[1] = sumi;
 
 }  
 

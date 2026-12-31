@@ -7,6 +7,8 @@
 #include "cube_text.h"
 #include "fft_grid.h"
 #include "fft_lines.h"
+#include "force_density.h"
+#include "grid_orbitals.h"
 #include "lapack_prototypes.h"
 #include "tran_prototypes.h"
 #include "tran_variables.h"
@@ -15,65 +17,54 @@
 
 
 
-static void TRAN_Calc_Orb2Real(int NUM_c, int *MP, double **JOrb, double *JReal, dcomplex *SCC)
+/* Add sum_ij matrix_ij f_i(r) chi_j(r) for the functions f of an atom and the
+   orbitals of its neighbors in the same cell along the current. The table has a
+   row for each point of the atom. Restrict the points to the home cell on request. */
+static void add_products(int rank, int atom, const int *MP, double **matrix, double sign,
+                         const double *functions, int stride, int home, double *field)
+{
+  const int global = M2G[atom], rows = Spe_Total_CNO[WhatSpecies[global]];
+
+  for (int h = 0; h <= FNAN[global]; h++){
+    if (atv_ijk[ncn[global][h]][1] != 0) continue;
+    const int neighbor = natn[global][h], cols = Spe_Total_CNO[WhatSpecies[neighbor]];
+    const GridOrbitals orbitals = grid_neighbor(rank, atom, h, 0, cols);
+
+    for (int p = 0; p < NumOLG[atom][h]; p++){
+      const int point = GListTAtoms1[atom][h][p];
+      if (home && atv_ijk[CellListAtom[atom][point]][1] != 0) continue;
+      const double *left = functions + (size_t)stride*point;
+      const Type_Orbs_Grid *right = grid_row(orbitals, p);
+      double sum = 0.0;
+      for (int i = 0; i < rows; i++)
+        for (int j = 0; j < cols; j++)
+          sum += matrix[MP[global] + i - 1][MP[neighbor] + j - 1] * left[i] * right[j];
+      field[GridListAtom[atom][point]] += sign*sum;
+    }
+  }
+}
+
+/* Orbital values of an atom at all of its points in double precision. */
+static void local_orbitals(int atom, double *chi)
+{
+  const int global = M2G[atom];
+  const GridOrbitals orbitals = {Orbs_Grid[atom], NULL, Spe_Total_CNO[WhatSpecies[global]]};
+  pack_orbitals(chi, orbitals, 0, GridN_Atom[global]);
+}
+
+static void TRAN_Calc_Orb2Real(int *MP, double **JOrb, double *JReal)
 {
   int myid;
-  int Mc_AN, Gc_AN;
-  int h_AN, Gh_AN, Mh_AN, Rnh;
-  int Nog, Nc, Nh;
-  int i, j, GN, Rn;
-
   MPI_Comm_rank(mpi_comm_level1, &myid);
 
-  for (Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++){
+  double *chi = Force_Buffer(Max_GridN_Atom, List_YOUSO[7]*sizeof(*chi), 0);
 
-    Gc_AN = M2G[Mc_AN];
+  for (int Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++){
+    local_orbitals(Mc_AN, chi);
+    add_products(myid, Mc_AN, MP, JOrb, 1.0, chi, Spe_Total_CNO[WhatSpecies[M2G[Mc_AN]]], 0, JReal);
+  }
+  free(chi);
 
-    for (h_AN = 0; h_AN <= FNAN[Gc_AN]; h_AN++){
-
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-      Rnh = ncn[Gc_AN][h_AN];
-
-      if (atv_ijk[Rnh][1] != 0) continue;
-
-      for (Nog = 0; Nog < NumOLG[Mc_AN][h_AN]; Nog++){
-
-        Nc = GListTAtoms1[Mc_AN][h_AN][Nog];
-        Nh = GListTAtoms2[Mc_AN][h_AN][Nog];
-        GN = GridListAtom[Mc_AN][Nc];
-
-        Rn = CellListAtom[Mc_AN][Nc];
-
-        if (G2ID[Gh_AN] == myid){
-          for (i = 0; i < Spe_Total_CNO[WhatSpecies[Gc_AN]]; i++){
-            for (j = 0; j < Spe_Total_CNO[WhatSpecies[Gh_AN]]; j++){
-
-              JReal[GN] += JOrb[MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                * Orbs_Grid[Mc_AN][Nc][i] * Orbs_Grid[Mh_AN][Nh][j];/* AITUNE */
-
-              /*if (atv_ijk[Rn][1] == 0) JReal[GN] += SumJ0;*/
-
-            }/*for (j = 0; j < NO1; j++)*/
-          }/*for (i = 0; i < NO0; i++)*/
-        }/*if (G2ID[Gh_AN] == myid)*/
-        else{
-          for (i = 0; i < Spe_Total_CNO[WhatSpecies[Gc_AN]]; i++){
-            for (j = 0; j < Spe_Total_CNO[WhatSpecies[Gh_AN]]; j++){
-
-              JReal[GN] += JOrb[MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                * Orbs_Grid[Mc_AN][Nc][i] * Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j];/* AITUNE */
-
-              /*if (atv_ijk[Rn][1] == 0) JReal[GN] += SumJ0;*/
-
-            } /*for (j = 0; j < NO1; j++)*/
-          } /*for (i = 0; i < NO0; i++)*/
-        } /*if (G2ID[Gh_AN] != myid)*/
-
-      } /*for (Nog = 0; Nog < NumOLG[Mc_AN][h_AN]; Nog++)*/
-    } /*for (h_AN = 0; h_AN <= FNAN[Gc_AN]; h_AN++)*/
-  } /*for (Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++)*/
- 
   MPI_Allreduce(MPI_IN_PLACE, JReal, TNumGrid, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
 
 } /*static void TRAN_Calc_Orb2Real*/
@@ -85,17 +76,12 @@ static void TRAN_Calc_Orb2Real(int NUM_c, int *MP, double **JOrb, double *JReal,
 static void TRAN_Current_dOrb(int NUM_c, int *MP, double ***JSym, double **JASym, double **JReal)
 {
   int myid;
-  int Mc_AN, Gc_AN;
-  int h_AN, Gh_AN, Mh_AN, Rnh;
-  int Nog, Nc, Nh;
-  int i, j, GN, Rn;
+  int i, j, GN;
   int iaxis;
-  double x, y, z, Cxyz[4];
-  double **dorbs0, tmp[3];
+  double tmp[3];
+  double *chi = Force_Buffer(Max_GridN_Atom, List_YOUSO[7]*sizeof(*chi), 0);
+  double *gradient = Force_Buffer(Max_GridN_Atom, 3*List_YOUSO[7]*sizeof(*gradient), 0);
 
-  dorbs0 = (double**)malloc(sizeof(double*) * 4);
-  for (iaxis = 0; iaxis < 4; iaxis++)
-    dorbs0[iaxis] = (double*)malloc(sizeof(double)*List_YOUSO[7]);
   /*
   Resiprocal fractiona coordinate -> Cartecian
   */
@@ -110,67 +96,21 @@ static void TRAN_Current_dOrb(int NUM_c, int *MP, double ***JSym, double **JASym
 
   MPI_Comm_rank(mpi_comm_level1, &myid);
 
-  for (Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++){
+  for (int Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++){
+    const int NO0 = Spe_Total_CNO[WhatSpecies[M2G[Mc_AN]]];
 
-    Gc_AN = M2G[Mc_AN];
+    local_orbitals(Mc_AN, chi);
+#pragma omp parallel
+    grid_gradients(Mc_AN, gradient);
 
-    for (h_AN = 0; h_AN <= FNAN[Gc_AN]; h_AN++){
+    for (iaxis = 0; iaxis < 3; iaxis++){
+      add_products(myid, Mc_AN, MP, JSym[iaxis], 1.0, chi, NO0, 1, JReal[iaxis]);
+      add_products(myid, Mc_AN, MP, JASym, -1.0, gradient + iaxis*NO0, 3*NO0, 1, JReal[iaxis]);
+    }
+  }
+  free(chi);
+  free(gradient);
 
-      Gh_AN = natn[Gc_AN][h_AN];
-      Mh_AN = F_G2M[Gh_AN];
-      Rnh = ncn[Gc_AN][h_AN];
-
-      if (atv_ijk[Rnh][1] != 0) continue;
-
-      for (Nog = 0; Nog < NumOLG[Mc_AN][h_AN]; Nog++){
-
-        Nc = GListTAtoms1[Mc_AN][h_AN][Nog];
-        Nh = GListTAtoms2[Mc_AN][h_AN][Nog];
-        GN = GridListAtom[Mc_AN][Nc];
-
-        Rn = CellListAtom[Mc_AN][Nc];
-        if (atv_ijk[Rn][1] != 0) continue;
-
-        Get_Grid_XYZ(GN, Cxyz);
-       /*
-        Get derivatve at GN1, species Cwan1
-        */
-        x = Cxyz[1] + atv[Rn][1] - Gxyz[Gc_AN][1];
-        y = Cxyz[2] + atv[Rn][2] - Gxyz[Gc_AN][2];
-        z = Cxyz[3] + atv[Rn][3] - Gxyz[Gc_AN][3];
-
-        Get_dOrbitals(WhatSpecies[Gc_AN], x, y, z, dorbs0);
-
-        if (G2ID[Gh_AN] == myid){
-          for (iaxis = 0; iaxis < 3; iaxis++){
-            for (i = 0; i < Spe_Total_CNO[WhatSpecies[Gc_AN]]; i++){
-              for (j = 0; j < Spe_Total_CNO[WhatSpecies[Gh_AN]]; j++){
-                 JReal[iaxis][GN] +=
-                  + JASym[MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                  * dorbs0[iaxis + 1][i] * Orbs_Grid[Mh_AN][Nh][j]
-                  + JSym[iaxis][MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                  * Orbs_Grid[Mc_AN][Nc][i] * Orbs_Grid[Mh_AN][Nh][j];/* AITUNE */
-              }/*for (j = 0; j < NO1; j++)*/
-            }/*for (i = 0; i < NO0; i++)*/
-          }/*(iaxis = 0; iaxis < 3; iaxis++)*/
-        }/*if (G2ID[Gh_AN] == myid)*/
-        else{
-          for (iaxis = 0; iaxis < 3; iaxis++){
-            for (i = 0; i < Spe_Total_CNO[WhatSpecies[Gc_AN]]; i++){
-              for (j = 0; j < Spe_Total_CNO[WhatSpecies[Gh_AN]]; j++){
-                JReal[iaxis][GN] +=
-                  + JASym[MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                  * dorbs0[iaxis + 1][i] * Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j]
-                  + JSym[iaxis][MP[Gc_AN] + i - 1][MP[Gh_AN] + j - 1]
-                  * Orbs_Grid[Mc_AN][Nc][i] * Orbs_Grid_FNAN[Mc_AN][h_AN][Nog][j];/* AITUNE */
-              } /*for (j = 0; j < NO1; j++)*/
-            } /*for (i = 0; i < NO0; i++)*/
-          }/*(iaxis = 0; iaxis < 3; iaxis++)*/
-        } /*if (G2ID[Gh_AN] != myid)*/
-
-      } /*for (Nog = 0; Nog < NumOLG[Mc_AN][h_AN]; Nog++)*/
-    } /*for (h_AN = 0; h_AN <= FNAN[Gc_AN]; h_AN++)*/
-  } /*for (Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++)*/
   /*
   Cartecian -> Fractional coordinate
   */
@@ -185,8 +125,6 @@ static void TRAN_Current_dOrb(int NUM_c, int *MP, double ***JSym, double **JASym
   for (iaxis = 0; iaxis < 3; iaxis++)
     MPI_Allreduce(MPI_IN_PLACE, JReal[iaxis], TNumGrid, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
 
-  for (iaxis = 0; iaxis < 4; iaxis++) free(dorbs0[iaxis]);
-  free(dorbs0);
 } /*static void TRAN_Current_dOrb*/
 
 
@@ -891,10 +829,10 @@ void TRAN_CDen_Main(
       }
     }
 
-    TRAN_Calc_Orb2Real(NUM_c, MP, Rho[ispin], RRho, SCC);
+    TRAN_Calc_Orb2Real(MP, Rho[ispin], RRho);
 
-    TRAN_Calc_Orb2Real(NUM_c, MP, Jmat[ispin][0], RJmat[0], SCC);
-    TRAN_Calc_Orb2Real(NUM_c, MP, Jmat[ispin][1], RJmat[1], SCC);
+    TRAN_Calc_Orb2Real(MP, Jmat[ispin][0], RJmat[0]);
+    TRAN_Calc_Orb2Real(MP, Jmat[ispin][1], RJmat[1]);
 
     TRAN_Current_dOrb(NUM_c, MP, JLocSym[ispin], JLocASym[ispin], CDensity[ispin]);
     TRAN_Current_NonLoc(RRho, CDensity[ispin]);

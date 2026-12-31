@@ -24,32 +24,25 @@
 #include "grid_device.h"
 #include "openmx_profile.h"
 
-/* Integrate the potential for one pair and all spin channels. The sum has
-   a row of neighbor orbitals for each spin and central orbital. */
-OPENMX_AVX2
-static void integrate_pair(int atom, GridOrbitals left, GridOrbitals right,
-                           int points, double *work, double *sum)
-{
-  const int spins = SpinP_switch+1, *grid = MGridListAtom[atom];
-  int cols = right.count, width = spins*left.count;
-  const int block = grid_block_points(width+cols);
-  double *packed = work+(size_t)block*width, one = 1.0;
-  for (int k=0; k<width*cols; k++) sum[k] = 0.0;
+/* Orbitals of the central atom of a pair and the grid points of the potential. */
+struct potential_rows {
+  GridOrbitals center;
+  const int *grid;
+};
 
-  for (int first=0; first<points; first+=block){
-    int count = grid_block_size(first, points, block);
-    double *row = work;
-    for (int p=first; p<first+count; p++){
-      const int point = left.indices[p];
-      const Type_Orbs_Grid *values = left.values[point];
-      for (int spin=0; spin<spins; spin++, row+=left.count){
-        const double weight = GridVol*Vpot_Grid[spin][grid[point]];
-        for (int i=0; i<left.count; i++) row[i] = weight*values[i];
-      }
+/* Each point has the orbitals times the potential of one spin after another. */
+OPENMX_AVX2
+static void pack_potential(double *dest, const void *source, int first, int count)
+{
+  const struct potential_rows *rows = source;
+  const int orbitals = rows->center.count, spins = SpinP_switch+1;
+  for (int p=first; p<first+count; p++){
+    const int point = rows->center.indices[p];
+    const Type_Orbs_Grid *values = rows->center.values[point];
+    for (int spin=0; spin<spins; spin++, dest+=orbitals){
+      const double potential = Vpot_Grid[spin][rows->grid[point]];
+      for (int i=0; i<orbitals; i++) dest[i] = potential*values[i];
     }
-    pack_orbitals(packed, right, first, count);
-    F77_NAME(dgemm,DGEMM)("N","T",&cols,&width,&count,&one,packed,&cols,
-                          work,&width,&one,sum,&cols);
   }
 }
 
@@ -73,7 +66,8 @@ static void integrate_potential(int rank, const int *orbitals, SpinBlocks matrix
       const int atom = pair.atom, h = pair.h, global = M2G[atom];
       GridOrbitals left = grid_center(atom, h, 0, orbitals[WhatSpecies[global]]);
       GridOrbitals right = grid_neighbor(rank, atom, h, 0, orbitals[WhatSpecies[natn[global][h]]]);
-      integrate_pair(atom, left, right, NumOLG[atom][h], work, sum);
+      integrate_rows(sum, spins*left.count, pack_potential,
+                     &(struct potential_rows){left, MGridListAtom[atom]}, right, NumOLG[atom][h], work);
 
       const double *value = sum;
       for (int spin=0; spin<spins; spin++)

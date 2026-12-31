@@ -38,6 +38,11 @@ This target requires the numerical libraries but no PAO or VPS data.
   On the first momentum interval a PAO uses the continuation of the
   second segment. A nonlocal projector uses a reflected neighbor. The
   test uses unequal cubic slopes to distinguish these conventions.
+- `test-basis` compares basis functions up to g with harmonics from the
+  complex representation of the integral code. It also checks gradients of
+  primitive and contracted functions against central differences.
+  Forces and momentum matrices use the same gradients. It covers the finite
+  slope of a p function at the nucleus and points beyond the cutoff.
 - `test-spin` checks the antisymmetry, cyclic commutators and squared
   norms of the angular generators for s, p, d and f projectors. It also
   tests cancellation between the two angular channels.

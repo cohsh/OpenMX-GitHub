@@ -18,7 +18,9 @@
 #include "openmx_common.h"
 #include "band_solver.h"
 #include "fft_grid.h"
+#include "force_density.h"
 #include "lapack_prototypes.h"
+#include "orbital_integrals.h"
 #include <omp.h>
 #include <fftw3.h> 
  
@@ -36,13 +38,6 @@ void elpa_solve_evp_real_2stage_double_impl_( int *n1, int *n2, double *Cs, int 
 static void Patch2Full_Cluster(double ****RH, double *H, int *MP);
 
 static double Lapack_LU_Dinverse(int n, double *A);
-static double Calc_Oscillator_Strength( int n, int UMOmax, int Nocc[2], int *MP,
-                                        int **ind2ind, 
-					double **Z0, double **A, double **Z, 
-					double **Ax, double **Ay, double **Az,
-					double Utot1, double Utot2,
-					double XANES_Res[10] );
-
 static void Calc_XANES_Col( int n, int MaxN, int myid1, 
 			    double **ko,
 			    double *****nh, 
@@ -2500,6 +2495,144 @@ void Save_LCAO_Col( int n, int MaxN, int myid1, int *is2, int *ie2,
 
 
 
+static double Calc_Oscillator_Strength( int UMOmax, int Nocc[2],
+                                 int **ind2ind, 
+                                 double **Z0, double **A, double **Z,
+                                 double **Ax, double **Ay, double **Az,
+                                 double Utot1, double Utot2,
+                                 double XANES_Res[10] )
+{
+  int ii,jj,Gc_AN,spin,Cwan,Hwan,Mc_AN;
+  int i,j,k,ia,ja,ib,jb,Anum,Bnum,h_AN,Gh_AN,Rn,TNO1,TNO2;
+  double tmp,det[2],alldet,sum,allsum,allsumx,allsumy,allsumz;
+  double os,osx,osy,osz,p2,px2,py2,pz2,px,py,pz;
+  double fsum,fsumx,fsumy,fsumz,sumx,sumy,sumz;
+  double stime,etime;
+  int numprocs,myid;
+
+  dtime(&stime);
+  
+  /* MPI */
+
+  MPI_Comm_size(mpi_comm_level1,&numprocs);
+  MPI_Comm_rank(mpi_comm_level1,&myid);
+
+  /* set Z0 which is an overlap matrix of two Slater determinants */
+
+  for (spin=0; spin<=SpinP_switch; spin++){
+    for (jj=0; jj<Nocc[spin]; jj++){
+
+      j = ind2ind[spin][jj];        
+      for (ii=0; ii<Nocc[spin]; ii++){
+        Z0[spin][Nocc[spin]*jj+ii] = Z[spin][UMOmax*j+ii];
+      }
+    }
+  }  
+
+  /* calculation of the inverse Z0 */
+
+  for (spin=0; spin<=SpinP_switch; spin++){
+    det[spin] = Lapack_LU_Dinverse(Nocc[spin], Z0[spin]);
+  }
+
+  /* calculation of Z0^{-1} * det */
+
+  alldet = det[0]*det[1];
+
+  for (spin=0; spin<=SpinP_switch; spin++){
+
+    for (i=0; i<Nocc[spin]; i++){
+      for (j=0; j<Nocc[spin]; j++){
+
+        tmp = Z0[spin][Nocc[spin]*j+i]; 
+        Z0[spin][Nocc[spin]*j+i] = tmp*alldet;
+      }  
+    } 
+  }
+
+  /* calculation of Ax*(Z^{-1*det)}, Ay*(Z^{-1}*det), and Az*(Z^{-1}*det) */
+
+  for (k=0; k<3; k++){
+
+    /* set Ax, Ay, or Az */
+
+    for (spin=0; spin<=SpinP_switch; spin++){
+      for (ii=0; ii<Nocc[spin]; ii++){
+
+        if (k==0){
+          for (jj=0; jj<Nocc[spin]; jj++){
+   	    j = ind2ind[spin][jj];
+	    A[spin][Nocc[spin]*ii+jj] = Ax[spin][UMOmax*j+ii];
+	  }
+	}
+
+        else if (k==1){
+          for (jj=0; jj<Nocc[spin]; jj++){
+   	    j = ind2ind[spin][jj];
+	    A[spin][Nocc[spin]*ii+jj] = Ay[spin][UMOmax*j+ii];
+	  }
+	}
+
+        else if (k==2){
+          for (jj=0; jj<Nocc[spin]; jj++){
+   	    j = ind2ind[spin][jj];
+	    A[spin][Nocc[spin]*ii+jj] = Az[spin][UMOmax*j+ii];
+	  }
+	}
+
+      } /* ii */
+    } /* spin */
+
+    /* A*(Z0^{-1*det)} */
+
+    fsum = 0.0;
+    for (spin=0; spin<=SpinP_switch; spin++){
+      for (i=0; i<Nocc[spin]; i++){
+	for (j=0; j<Nocc[spin]; j++){
+	  fsum += A[spin][Nocc[spin]*i+j]*Z0[spin][Nocc[spin]*i+j];
+	}
+      }
+    }
+
+    if      (k==0){ px = fsum; px2 = fsum*fsum; }
+    else if (k==1){ py = fsum; py2 = fsum*fsum; }
+    else if (k==2){ pz = fsum; pz2 = fsum*fsum; }
+  
+  } /* k */
+
+  p2 = px2 + py2 + pz2;
+
+  XANES_Res[0] = fabs(Utot1-Utot2)*eV2Hartree;
+  XANES_Res[1] = px;
+  XANES_Res[2] = py;
+  XANES_Res[3] = pz;
+
+  /*
+  p2 = px2 + py2 + pz2;
+  os = p2/fabs(Utot1-Utot2);
+  osx = px2/fabs(Utot1-Utot2);
+  osy = py2/fabs(Utot1-Utot2);
+  osz = pz2/fabs(Utot1-Utot2);
+
+  XANES_Res[0] = fabs(Utot1-Utot2)*27.2113845;
+  XANES_Res[1] = os;
+  XANES_Res[2] = osx;
+  XANES_Res[3] = osy;
+  XANES_Res[4] = osz;
+  */
+
+  /*
+  if (myid==Host_ID){
+    printf(" TE (eV): %10.5f  os: %8.4f  x y z: %8.4f %8.4f %8.4f\n",
+             fabs(Utot1-Utot2)*27.2113845,os,osx,osy,osz);
+  }
+  */
+
+  dtime(&etime);
+  return (etime-stime);
+}
+
+
 void Calc_XANES_Col( int n, int MaxN, int myid1, 
 		     double **ko,
 		     double *****nh, 
@@ -2544,16 +2677,13 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
   MPI_Status stat;
   MPI_Request request;
   double *array0;    
-  int *is3,*ie3,*MP2;
+  int *is3,*ie3;
   int numprocs3,ID1;
 
   int SpinP_switch1,n1,MaxN1;
-  double Utot1,Utot2,Utot3;
-  double **C1,**C2,**Z,**Ax,**Ay,**Az;
+  double Utot1;
+  double **C1,**C2;
   int Cluster_HOMO1[2],Num_XANES_Out;
-  int **ind2ind;
-  double *****OLPmo,**XANES_Out;
-  double XANES_Res[10];
   char file1[YOUSO10];
 
   /* MPI */
@@ -2711,62 +2841,6 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
           start of calculation XANES spectrum 
   ****************************************************/
 
-  /* OLPmo: matrix for momentum operator */
-
-  OLPmo = (double*****)malloc(sizeof(double****)*3);
-  for (direction=0; direction<3; direction++){
-
-    OLPmo[direction] = (double****)malloc(sizeof(double***)*(Matomnum+1));
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      OLPmo[direction][Mc_AN] = (double***)malloc(sizeof(double**)*(FNAN[Gc_AN]+1));
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	OLPmo[direction][Mc_AN][h_AN] = (double**)malloc(sizeof(double*)*tno0);
-	for (i=0; i<tno0; i++){
-	  OLPmo[direction][Mc_AN][h_AN][i] = (double*)malloc(sizeof(double)*tno1);
-	}
-      }
-    }
-  }
-
-  /* calculation of momentum matrix elements */
-
-  Calc_OLPmo(OLPmo);
-
-  /* set MP */
-
-  MP2 = (int*)malloc(sizeof(int)*(atomnum+1));
-
-  p = 0; 
-  for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-
-    MP2[Gc_AN] = p; 
-    Cwan = WhatSpecies[Gc_AN];
-    tno0 = Spe_Total_CNO[Cwan];
-    p += tno0;
-  }
-
   /* find spinstate and set parameters */
 
   if      ( strcmp(Core_Hole_Orbital,"s")==0 ){
@@ -2821,106 +2895,30 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
   Num_Excited_States = UMOmax - p;
   Num_Occupied_States = p - OMOmin;
 
-  if (xanes_single_flag==1)  Num_XANES_Out = Num_Excited_States;
+  Num_XANES_Out = 0;
+  if (xanes_single_flag==1)  Num_XANES_Out+= Num_Excited_States;
   if (xanes_double0_flag==1) Num_XANES_Out+= Num_Excited_States*(Num_Excited_States-1)*Num_Occupied_States;
   if (xanes_double1_flag==1) Num_XANES_Out+= Num_Excited_States*Num_Excited_States*Num_Occupied_States;
 
   /* allocation of arrays */
 
-  XANES_Out = (double**)malloc(sizeof(double*)*Num_XANES_Out);
-  for (i=0; i<Num_XANES_Out; i++){
-    XANES_Out[i] = (double*)malloc(sizeof(double)*10);
-  }
-
-  Z = (double**)malloc(sizeof(double*)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Z[spin] = (double*)malloc(sizeof(double)*UMOmax*UMOmax);
-  }
-
-  Ax = (double**)malloc(sizeof(double*)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Ax[spin] = (double*)malloc(sizeof(double)*UMOmax*UMOmax);
-  }
-
-  Ay = (double**)malloc(sizeof(double*)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Ay[spin] = (double*)malloc(sizeof(double)*UMOmax*UMOmax);
-  }
-
-  Az = (double**)malloc(sizeof(double*)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    Az[spin] = (double*)malloc(sizeof(double)*UMOmax*UMOmax);
-  }
-
-  ind2ind = (int**)malloc(sizeof(int*)*(SpinP_switch+1));
-  for (spin=0; spin<=SpinP_switch; spin++){
-    ind2ind[spin] = (int*)malloc(sizeof(int)*UMOmax);
-  }
+  double (*XANES_Out)[10] = Force_Buffer(Num_XANES_Out,sizeof(*XANES_Out),1);
+  int *states = Force_Buffer(2*UMOmax,sizeof(*states),0);
+  int *ind2ind[2] = {states,states+UMOmax};
 
   /**************************************************************
    calculations of the overlap, px, py, and pz matrices between 
    Kohn-Sham orbitals
   **************************************************************/
 
+  const size_t square = (size_t)UMOmax*UMOmax;
+  double *elements = Force_Buffer(8*square,sizeof(*elements),0),*M[4][2];
+
   for (spin=0; spin<=SpinP_switch; spin++){
-    for (ii=0; ii<UMOmax; ii++){
-      for (jj=0; jj<UMOmax; jj++){
-
-	sum = 0.0; 
-	sumx = 0.0;
-	sumy = 0.0;
-	sumz = 0.0;
- 
-        for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-  	  Gc_AN = M2G[Mc_AN];
-          Cwan = WhatSpecies[Gc_AN];
-          TNO1 = Spe_Total_CNO[Cwan];
-          Anum = MP2[Gc_AN];
-
-          for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	    Gh_AN = natn[Gc_AN][h_AN];
-            Hwan = WhatSpecies[Gh_AN];
-            TNO2 = Spe_Total_CNO[Hwan];
-            Bnum = MP2[Gh_AN];
-
-            for (i=0; i<TNO1; i++){
-
-              ia = Anum + i;
-
-              for (j=0; j<TNO2; j++){
-
-                jb = Bnum + j;
-
-  	   	tmp = C1[spin][n*ii+ia]*C2[spin][n*jj+jb];
-
-                sum  += tmp*OLP[0][Mc_AN][h_AN][i][j];
-                sumx += tmp*OLPmo[0][Mc_AN][h_AN][i][j];
-                sumy += tmp*OLPmo[1][Mc_AN][h_AN][i][j];
-                sumz += tmp*OLPmo[2][Mc_AN][h_AN][i][j];
-
-	      }
-	    }
-	  }
-	} /* Mc_AN */
-  
-        Z[spin][UMOmax*jj+ii]  = sum;
-        Ax[spin][UMOmax*jj+ii] = sumx;
-        Ay[spin][UMOmax*jj+ii] = sumy;
-        Az[spin][UMOmax*jj+ii] = sumz;
-
-      } /* jj */
-    } /* ii */
-
-    /* MPI communication of sum and store to Z */
-
-    MPI_Allreduce(MPI_IN_PLACE,  &Z[spin][0], UMOmax*UMOmax, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    MPI_Allreduce(MPI_IN_PLACE, &Ax[spin][0], UMOmax*UMOmax, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    MPI_Allreduce(MPI_IN_PLACE, &Ay[spin][0], UMOmax*UMOmax, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    MPI_Allreduce(MPI_IN_PLACE, &Az[spin][0], UMOmax*UMOmax, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-
-  } /* spin */  
+    double *parts[4];
+    for (k=0; k<4; k++) parts[k] = M[k][spin] = elements+(2*k+spin)*square;
+    state_integrals(1,0,UMOmax,C1[spin],C2[spin],parts);
+  }
 
   /****************************************************
            contribution of single excitations
@@ -2928,46 +2926,20 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
 
   if (xanes_single_flag==1){
 
-    /* set parameters */ 
- 
-    for (i=0; i<UMOmax; i++){
-      ind2ind[spin1][i] = i;
-    }
+    /* the electron excited from the highest occupied state of spin0 fills state p-1+k */
 
-    p = HOMO_XANES[spin0]; 
-    Num_Excited_States = UMOmax - p;
-    Utot2 = Utot;
-
-    /* loop for k */
+    p = HOMO_XANES[spin0];
+    for (i=0; i<UMOmax; i++) ind2ind[spin0][i] = ind2ind[spin1][i] = i;
 
     for (k=myid; k<Num_Excited_States; k+=numprocs){
 
       if (myid==Host_ID){
         printf("Calc... myid=%2d %4d/%4d\n",myid,k+1,Num_Excited_States);fflush(stdout); 
       }
- 
-       /* set parameters */ 
- 
-      for (i=0; i<(p-1); i++){
-         ind2ind[spin0][i] = i;    
-      }
+
       ind2ind[spin0][p-1] = p - 1 + k;
-
-      /*
-      if (myid==Host_ID){
-        printf("Utot1=%15.12f Utot2=%15.12f Utot3=%15.12f spin0=%2d spin1=%2d p+k=%2d ko[spin0][p+k]=%15.12f\n",
-                Utot1,Utot2,Utot3,spin0,spin1,p+k,ko[spin0][p+k]);
-      }
-      */
-
-      Utot3 = Utot2 + ko[spin0][p+k] - ko[spin0][p];
-
-      Calc_Oscillator_Strength( n, UMOmax, HOMO_XANES, MP2, ind2ind, C1, C2, Z, Ax, Ay, Az, Utot1, Utot3, XANES_Res );
-
-      XANES_Out[k][0] = XANES_Res[0];
-      XANES_Out[k][1] = XANES_Res[1];
-      XANES_Out[k][2] = XANES_Res[2];
-      XANES_Out[k][3] = XANES_Res[3];
+      Calc_Oscillator_Strength( UMOmax, HOMO_XANES, ind2ind, C1, C2, M[0], M[1], M[2], M[3],
+                                Utot1, Utot+ko[spin0][p+k]-ko[spin0][p], XANES_Out[k] );
     }
   }
   
@@ -3009,37 +2981,9 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
                     freeing of array
   *******************************************************/
 
-  for (i=0; i<Num_XANES_Out; i++){
-    free(XANES_Out[i]);
-  }
   free(XANES_Out);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    free(Z[spin]);
-  }
-  free(Z);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    free(Ax[spin]);
-  }
-  free(Ax);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    free(Ay[spin]);
-  }
-  free(Ay);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    free(Az[spin]);
-  }
-  free(Az);
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    free(ind2ind[spin]);
-  }
-  free(ind2ind);
-
-  free(MP2);
+  free(elements);
+  free(states);
 
   for (spin=0; spin<=SpinP_switch; spin++){
     free(C2[spin]);
@@ -3054,190 +2998,7 @@ void Calc_XANES_Col( int n, int MaxN, int myid1,
   free(array0);
   free(is3);
   free(ie3);
-
-  for (direction=0; direction<3; direction++){
-
-    FNAN[0] = 0;
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-	Gc_AN = 0;
-	tno0 = 1;
-      }
-      else{
-	Gc_AN = M2G[Mc_AN];
-	Cwan = WhatSpecies[Gc_AN];
-	tno0 = Spe_Total_CNO[Cwan];
-      }
-
-      for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	if (Mc_AN==0){
-	  tno1 = 1;
-	}
-	else{
-	  Gh_AN = natn[Gc_AN][h_AN];
-	  Hwan = WhatSpecies[Gh_AN];
-	  tno1 = Spe_Total_CNO[Hwan];
-	}
-
-	for (i=0; i<tno0; i++){
-	  free(OLPmo[direction][Mc_AN][h_AN][i]);
-	}
-	free(OLPmo[direction][Mc_AN][h_AN]);
-      }
-      free(OLPmo[direction][Mc_AN]);
-    }
-    free(OLPmo[direction]);
-  }
-  free(OLPmo);
-  OLPmo=NULL;
 }
-
-
-
-
-
-
-
-double Calc_Oscillator_Strength( int n, int UMOmax, int Nocc[2], int *MP,
-                                 int **ind2ind, 
-                                 double **Z0, double **A, double **Z,
-                                 double **Ax, double **Ay, double **Az,
-                                 double Utot1, double Utot2,
-                                 double XANES_Res[10] )
-{
-  int ii,jj,Gc_AN,spin,Cwan,Hwan,Mc_AN;
-  int i,j,k,ia,ja,ib,jb,Anum,Bnum,h_AN,Gh_AN,Rn,TNO1,TNO2;
-  double tmp,det[2],alldet,sum,allsum,allsumx,allsumy,allsumz;
-  double os,osx,osy,osz,p2,px2,py2,pz2,px,py,pz;
-  double fsum,fsumx,fsumy,fsumz,sumx,sumy,sumz;
-  double stime,etime;
-  int numprocs,myid;
-
-  dtime(&stime);
-  
-  /* MPI */
-
-  MPI_Comm_size(mpi_comm_level1,&numprocs);
-  MPI_Comm_rank(mpi_comm_level1,&myid);
-
-  /* set Z0 which is an overlap matrix of two Slater determinants */
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    for (jj=0; jj<Nocc[spin]; jj++){
-
-      j = ind2ind[spin][jj];        
-      for (ii=0; ii<Nocc[spin]; ii++){
-        Z0[spin][Nocc[spin]*jj+ii] = Z[spin][UMOmax*j+ii];
-      }
-    }
-  }  
-
-  /* calculation of the inverse Z0 */
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-    det[spin] = Lapack_LU_Dinverse(Nocc[spin], Z0[spin]);
-  }
-
-  /* calculation of Z0^{-1} * det */
-
-  alldet = det[0]*det[1];
-
-  for (spin=0; spin<=SpinP_switch; spin++){
-
-    for (i=0; i<Nocc[spin]; i++){
-      for (j=0; j<Nocc[spin]; j++){
-
-        tmp = Z0[spin][Nocc[spin]*j+i]; 
-        Z0[spin][Nocc[spin]*j+i] = tmp*alldet;
-      }  
-    } 
-  }
-
-  /* calculation of Ax*(Z^{-1*det)}, Ay*(Z^{-1}*det), and Az*(Z^{-1}*det) */
-
-  for (k=0; k<3; k++){
-
-    /* set Ax, Ay, or Az */
-
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (ii=0; ii<Nocc[spin]; ii++){
-
-        if (k==0){
-          for (jj=0; jj<Nocc[spin]; jj++){
-   	    j = ind2ind[spin][jj];
-	    A[spin][Nocc[spin]*ii+jj] = Ax[spin][UMOmax*j+ii];
-	  }
-	}
-
-        else if (k==1){
-          for (jj=0; jj<Nocc[spin]; jj++){
-   	    j = ind2ind[spin][jj];
-	    A[spin][Nocc[spin]*ii+jj] = Ay[spin][UMOmax*j+ii];
-	  }
-	}
-
-        else if (k==2){
-          for (jj=0; jj<Nocc[spin]; jj++){
-   	    j = ind2ind[spin][jj];
-	    A[spin][Nocc[spin]*ii+jj] = Az[spin][UMOmax*j+ii];
-	  }
-	}
-
-      } /* ii */
-    } /* spin */
-
-    /* A*(Z0^{-1*det)} */
-
-    fsum = 0.0;
-    for (spin=0; spin<=SpinP_switch; spin++){
-      for (i=0; i<Nocc[spin]; i++){
-	for (j=0; j<Nocc[spin]; j++){
-	  fsum += A[spin][Nocc[spin]*i+j]*Z0[spin][Nocc[spin]*i+j];
-	}
-      }
-    }
-
-    if      (k==0){ px = fsum; px2 = fsum*fsum; }
-    else if (k==1){ py = fsum; py2 = fsum*fsum; }
-    else if (k==2){ pz = fsum; pz2 = fsum*fsum; }
-  
-  } /* k */
-
-  p2 = px2 + py2 + pz2;
-
-  XANES_Res[0] = fabs(Utot1-Utot2)*eV2Hartree;
-  XANES_Res[1] = px;
-  XANES_Res[2] = py;
-  XANES_Res[3] = pz;
-
-  /*
-  p2 = px2 + py2 + pz2;
-  os = p2/fabs(Utot1-Utot2);
-  osx = px2/fabs(Utot1-Utot2);
-  osy = py2/fabs(Utot1-Utot2);
-  osz = pz2/fabs(Utot1-Utot2);
-
-  XANES_Res[0] = fabs(Utot1-Utot2)*27.2113845;
-  XANES_Res[1] = os;
-  XANES_Res[2] = osx;
-  XANES_Res[3] = osy;
-  XANES_Res[4] = osz;
-  */
-
-  /*
-  if (myid==Host_ID){
-    printf(" TE (eV): %10.5f  os: %8.4f  x y z: %8.4f %8.4f %8.4f\n",
-             fabs(Utot1-Utot2)*27.2113845,os,osx,osy,osz);
-  }
-  */
-
-  dtime(&etime);
-  return (etime-stime);
-}
-
-
 
 
 double Lapack_LU_Dinverse(int n, double *A)

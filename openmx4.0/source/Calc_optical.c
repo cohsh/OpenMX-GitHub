@@ -26,6 +26,8 @@
 #include <math.h>
 #include "openmx_common.h"
 #include "mpi.h"
+#include "orbital_integrals.h"
+#include "pair_blocks.h"
 
 int i,j,k,l,d=3,total_spins;
 int CDDF_freq_grid_total_number;
@@ -50,20 +52,54 @@ void Set_MPIworld_for_optical(int myid_for_MPIWD2,int numprocs_for_MPIWD2){
   numprocs2 = numprocs_for_MPIWD2;
 }
 
+/* Collect <i|d/dr|j> of all atoms on every rank. */
+void Calc_NabraMatrixElements()
+{
+  gradient_integrals(MME_allorb);
+  collect_pair_blocks(3, MME_allorb);
+}
+
 void Free_optical_1(){
-  int Gc_AN,h_AN,tno0;
-  for (Gc_AN=1; Gc_AN<=atomnum; Gc_AN++){
-    if (Gc_AN==0){ Gc_AN = 0; tno0 = 1; }else{ tno0 = Spe_Total_CNO[ WhatSpecies[Gc_AN] ]; }
-    for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-      for (k=0; k<tno0; k++){
-        for (l=0; l< Spe_Total_CNO[ WhatSpecies[ natn[Gc_AN][h_AN] ] ] ; l++) free(MME_allorb[Gc_AN][h_AN][k][l]);
-        free(MME_allorb[Gc_AN][h_AN][k]);
-      }
-      free(MME_allorb[Gc_AN][h_AN]);
-    }
-    free(MME_allorb[Gc_AN]);
+  for (int axis=0; axis<3; axis++) free(MME_allorb[axis]);
+}
+
+/* Collect the Hamiltonian, the overlap and <i|r|j> relative to the atom of i
+   on every rank. */
+void Calc_OLP_r(int rank)
+{
+  for (int s=0; s<=SpinP_switch; s++)
+    H_all[s] = gather_pair_blocks(Cnt_switch ? CntH[s] : H[s]);
+  for (int s=0; SpinP_switch==3 && s<3; s++) iH_all[s] = gather_pair_blocks(iHNL[s]);
+  OLP_all = gather_pair_blocks(Cnt_switch ? CntOLP[0] : OLP[0]);
+
+  position_integrals(1, OLPpo_all);
+  collect_pair_blocks(3, OLPpo_all);
+  if (rank==Host_ID){
+    printf(" Collected the H, S and position matrix elements.\n");
+    fflush(stdout);
   }
-  free(MME_allorb);
+}
+
+void free_OLP_r()
+{
+  for (int s=0; s<=SpinP_switch; s++) free(H_all[s]);
+  for (int s=0; SpinP_switch==3 && s<3; s++) free(iH_all[s]);
+  free(OLP_all);
+  for (int axis=0; axis<3; axis++) free(OLPpo_all[axis]);
+}
+
+/* Add the products of the Hamiltonian, overlap and position matrices with a
+   coefficient. The first two also carry the translation of the neighbor. */
+static void add_matrix_products(dcomplex *sum, int atom, int h, int i, int j, dcomplex hamiltonian,
+                                const dcomplex *translated, dcomplex value)
+{
+  const double overlap = OLP_all[atom][h][i][j];
+  for (int axis=0; axis<3; axis++){
+    const double position = OLPpo_all[axis][atom][h][i][j]+Gxyz[atom][axis+1]*overlap;
+    sum[axis] = Cadd( sum[axis], Cmul( hamiltonian, translated[axis] ) );
+    sum[3+axis] = Cadd( sum[3+axis], RCmul( overlap, translated[axis] ) );
+    sum[6+axis] = Cadd( sum[6+axis], RCmul( position, value ) );
+  }
 }
 
 void Free_optical_2(int n){
@@ -781,21 +817,12 @@ void Calc_band_optical_col_1( double kx,double ky,double kz,int spin_index,int n
 
             /* step (2) */
             if (CDDF_approach==0){
-              MME_x_cuj_x_pf[0] = Cadd( MME_x_cuj_x_pf[0], RCmul( MME_allorb[Gc_AN][h_AN][k][o][0], cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[1] = Cadd( MME_x_cuj_x_pf[1], RCmul( MME_allorb[Gc_AN][h_AN][k][o][1], cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[2] = Cadd( MME_x_cuj_x_pf[2], RCmul( MME_allorb[Gc_AN][h_AN][k][o][2], cuj_x_pf ) ) ;
+              MME_x_cuj_x_pf[0] = Cadd( MME_x_cuj_x_pf[0], RCmul( MME_allorb[0][Gc_AN][h_AN][k][o], cuj_x_pf ) ) ;
+              MME_x_cuj_x_pf[1] = Cadd( MME_x_cuj_x_pf[1], RCmul( MME_allorb[1][Gc_AN][h_AN][k][o], cuj_x_pf ) ) ;
+              MME_x_cuj_x_pf[2] = Cadd( MME_x_cuj_x_pf[2], RCmul( MME_allorb[2][Gc_AN][h_AN][k][o], cuj_x_pf ) ) ;
             }else if (CDDF_approach==1){
-              double H_matrix_element =   H_all[spin_index][Gc_AN][h_AN][k][o];
-              double S_matrix_element = OLP_all[Gc_AN][h_AN][k][o];
-              MME_x_cuj_x_pf[0] = Cadd( MME_x_cuj_x_pf[0], RCmul( H_matrix_element, cuj_x_pfR[0]) ) ;
-              MME_x_cuj_x_pf[1] = Cadd( MME_x_cuj_x_pf[1], RCmul( H_matrix_element, cuj_x_pfR[1]) ) ;
-              MME_x_cuj_x_pf[2] = Cadd( MME_x_cuj_x_pf[2], RCmul( H_matrix_element, cuj_x_pfR[2]) ) ;
-              MME_x_cuj_x_pf[3] = Cadd( MME_x_cuj_x_pf[3], RCmul( S_matrix_element, cuj_x_pfR[0]) ) ;
-              MME_x_cuj_x_pf[4] = Cadd( MME_x_cuj_x_pf[4], RCmul( S_matrix_element, cuj_x_pfR[1]) ) ;
-              MME_x_cuj_x_pf[5] = Cadd( MME_x_cuj_x_pf[5], RCmul( S_matrix_element, cuj_x_pfR[2]) ) ;
-              MME_x_cuj_x_pf[6] = Cadd( MME_x_cuj_x_pf[6], RCmul( OLPpox_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][1]*S_matrix_element, cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[7] = Cadd( MME_x_cuj_x_pf[7], RCmul( OLPpoy_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][2]*S_matrix_element, cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[8] = Cadd( MME_x_cuj_x_pf[8], RCmul( OLPpoz_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][3]*S_matrix_element, cuj_x_pf ) ) ;
+              dcomplex hamiltonian = Complex( H_all[spin_index][Gc_AN][h_AN][k][o], 0.0 );
+              add_matrix_products( MME_x_cuj_x_pf, Gc_AN, h_AN, k, o, hamiltonian, cuj_x_pfR, cuj_x_pf );
             }
           } /* 8th loop for orbital index o of atom j */
 
@@ -1044,16 +1071,7 @@ void Calc_band_optical_noncol_1(double kx,double ky,double kz,int n,double* EIGE
                 H_matrix_element = Conjg( Complex( H_all[2][Gc_AN][h_AN][k][o] , H_all[3][Gc_AN][h_AN][k][o] + iH_all[2][Gc_AN][h_AN][k][o] ) );
               }
 
-              double S_matrix_element = OLP_all[Gc_AN][h_AN][k][o];
-              MME_x_cuj_x_pf[0] = Cadd( MME_x_cuj_x_pf[0],  Cmul( H_matrix_element, cuj_x_pfR[0]) ) ;
-              MME_x_cuj_x_pf[1] = Cadd( MME_x_cuj_x_pf[1],  Cmul( H_matrix_element, cuj_x_pfR[1]) ) ;
-              MME_x_cuj_x_pf[2] = Cadd( MME_x_cuj_x_pf[2],  Cmul( H_matrix_element, cuj_x_pfR[2]) ) ;
-              MME_x_cuj_x_pf[3] = Cadd( MME_x_cuj_x_pf[3], RCmul( S_matrix_element, cuj_x_pfR[0]) ) ;
-              MME_x_cuj_x_pf[4] = Cadd( MME_x_cuj_x_pf[4], RCmul( S_matrix_element, cuj_x_pfR[1]) ) ;
-              MME_x_cuj_x_pf[5] = Cadd( MME_x_cuj_x_pf[5], RCmul( S_matrix_element, cuj_x_pfR[2]) ) ;
-              MME_x_cuj_x_pf[6] = Cadd( MME_x_cuj_x_pf[6], RCmul( OLPpox_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][1]*S_matrix_element, cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[7] = Cadd( MME_x_cuj_x_pf[7], RCmul( OLPpoy_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][2]*S_matrix_element, cuj_x_pf ) ) ;
-              MME_x_cuj_x_pf[8] = Cadd( MME_x_cuj_x_pf[8], RCmul( OLPpoz_all[Gc_AN][h_AN][k][o]+Gxyz[Gc_AN][3]*S_matrix_element, cuj_x_pf ) ) ;
+              add_matrix_products( MME_x_cuj_x_pf, Gc_AN, h_AN, k, o, H_matrix_element, cuj_x_pfR, cuj_x_pf );
             } /* 8th loop for orbital index o of atom j */
 
             MME_x_cui_x_cuj_x_pf[0] = Cadd( MME_x_cui_x_cuj_x_pf[0], Cmul( conjg_lcao_coef, MME_x_cuj_x_pf[0] ) );

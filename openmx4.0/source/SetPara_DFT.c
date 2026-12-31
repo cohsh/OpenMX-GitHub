@@ -27,7 +27,6 @@ static void Read_PAO(int spe, char *file);
 static void Read_VPS(int spe, char *file);
 static void ReadPara_DFT();
 static void Set_BasisPara();
-static void Set_Comp2Real();
 static void Check_InitDensity();
 static double V_Hart_atom(int Gensi, double R);
 static double Int_phi0_phi1( double *phi0, double *phi1,
@@ -1919,7 +1918,7 @@ void Set_BasisPara()
 }
 
 
-void Set_Comp2Real()
+void Set_Comp2Real(void)
 {
   int i,j,L;
 

@@ -354,10 +354,7 @@ double DFT(int MD_iter, int Cnt_Now)
                           set grid for NEGF
 	*****************************************************/
 
-	TRAN_Set_Electrode_Grid(mpi_comm_level1, 
-                                &TRAN_Poisson_flag2,                                
-				Grid_Origin, tv, Left_tv, Right_tv, gtv,
-				Ngrid1, Ngrid2, Ngrid3);
+	TRAN_Set_Electrode_Grid(&TRAN_Poisson_flag2);
 
 	/* revised by Y. Xiao for Noncollinear NEGF calculations */
 	if (SpinP_switch<2) {
@@ -384,13 +381,6 @@ double DFT(int MD_iter, int Cnt_Now)
       } /* end of if (Solver==4) */
 
       time10 += Set_Orbitals_Grid(Cnt_kind);
-
-      /* YTL-start */
-      if (CDDF_on == 1){
-        time10 += Set_dOrbitals_Grid(Cnt_kind);
-        Global_Cnt_kind = Cnt_kind;
-      }
-      /* YTL-end */
 
       /******************************************************
                         read restart files
@@ -2796,7 +2786,7 @@ double Calc_optical_conductivities_dielectric_functions(
   if (myid0==Host_ID) printf("\n<Optical calculations start>\n");
 
   if (SpinP_switch==3) CDDF_approach=1; /* for non-collinear case */
-  if (CDDF_approach==1) Calc_OLP_r(1,myid0); /* calculate OLPpox = <a|r|b> */
+  if (CDDF_approach==1) Calc_OLP_r(myid0); /* <a|r|b> */
   /* YTL-New-end */
 
   switch (Solver) {
@@ -2840,7 +2830,7 @@ double Calc_optical_conductivities_dielectric_functions(
 
   if (myid0==Host_ID) printf("<Optical calculations end, time=%7.5f (s)>\n",Etime_CDDF-Stime_CDDF);
   /* YTL-New-start */
-  if (CDDF_approach==1) free_OLP_r(); /* free OLPpox = <a|r|b> */
+  if (CDDF_approach==1) free_OLP_r();
   /* YTL-New-end */
   return (Etime_CDDF-Stime_CDDF);
 }
