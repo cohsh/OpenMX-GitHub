@@ -23,11 +23,13 @@ td { white-space: nowrap; }
 
 ## Benchmark results
 
+No direct standard measurement is available for the current CPU sources.
+
 ### AMD EPYC 7763 64-Core Processor
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-standard-1e4474665cec.json)
+**standard v1 · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-standard-1e4474665cec.json)
 
 <div tabindex="0" markdown="1">
 
@@ -107,7 +109,7 @@ td { white-space: nowrap; }
 
 <div tabindex="0" markdown="1">
 
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| System | Upstream (s) | Earlier build (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Methane | 3.269 | 2.258 | 1.448× | 499.55 | 193.00 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 2.1e-11 | 3e-12 | Pass |
 | Cdia | 11.476 | 4.302 | 2.668× | 625.61 | 232.35 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
@@ -118,11 +120,11 @@ td { white-space: nowrap; }
 
 2 sockets, 128 physical cores, 251.2 GiB · C and Fortran Intel LLVM 2022.2.1 · Intel MPI 2021.12 · OpenMP libiomp5 2022.2.1 · ScaLAPACK MKL 2024.1 · MKL 2024.1 · ELPA 2018.05.001 · [Environment](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/environments/01ccb9d062687767acecd4cb0e07cdb04c9ca8a041912d417e1b54525c5029fd.json)
 
-**large v1 · subset** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-45e18006d5c5.json)
+**large v1 · subset · Previous build (current version unmeasured)** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [cca5cd1](https://github.com/cohsh/OpenMX-GitHub/commit/cca5cd1a554ca73617ba19f4ded865afb98065c8) · 2026-12-30 · [Record](https://github.com/cohsh/OpenMX-GitHub/blob/develop/benchmarks/history/2026-12-30-large-45e18006d5c5.json)
 
 <div tabindex="0" markdown="1">
 
-| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| System | Upstream (s) | Earlier build (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | C · DC | 300.666 | 99.335 | 3.027× | 6293.01 | 4306.13 | 216 | 864 | 1 | 8 | 1×1×1 | 70×70×70 | 7.05e-12 | 1.2e-11 | Pass |
 
