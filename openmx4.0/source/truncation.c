@@ -41,6 +41,25 @@ static void Set_up_for_DCLNO();
 
 int TFNAN,TFNAN2,TSNAN,TSNAN2;
 
+/* The orbitals at consecutive grid points of one atom share one block. */
+static Type_Orbs_Grid **orbital_rows(size_t points, size_t orbitals, size_t *total)
+{
+  size_t values = points*orbitals;
+  Type_Orbs_Grid **rows = malloc(sizeof(*rows)*(points ? points : 1));
+  Type_Orbs_Grid *data = malloc(sizeof(*data)*(values ? values : 1));
+  if (!rows || !data) MPI_Abort(mpi_comm_level1, EXIT_FAILURE);
+  rows[0] = data;
+  for (size_t p=1; p<points; p++) rows[p] = data+p*orbitals;
+  if (total) *total += values;
+  return rows;
+}
+
+static void release_orbital_rows(Type_Orbs_Grid **rows)
+{
+  if (rows) free(rows[0]);
+  free(rows);
+}
+
 
 
 
@@ -51,8 +70,8 @@ double truncation(int MD_iter,int UCell_flag)
   int tno0,tno1,tno2,Cwan,Hwan,N,so,spin;
   int num,wanA,wanB,Gi,NO1;
   int Anum,Bnum,fan,csize,NUM;
-  int size_Orbs_Grid=0,size_COrbs_Grid=0;
-  int size_Orbs_Grid_FNAN=0;
+  size_t size_Orbs_Grid=0,size_COrbs_Grid=0;
+  size_t size_Orbs_Grid_FNAN=0;
   int size_H0=0,size_CntH0=0,size_H=0,size_CntH=0;
   int size_HNL=0,size_HisH1=0,size_HisH2=0;
   int size_iHNL=0,size_iHNL0=0,size_iCntHNL=0;
@@ -3176,75 +3195,36 @@ double truncation(int MD_iter,int UCell_flag)
 
     /* Orbs_Grid */
     size_Orbs_Grid = 0;
-    Orbs_Grid = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(Matomnum+1)); 
-    Orbs_Grid[0] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*1); 
-    Orbs_Grid[0][0] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*1); 
+    Orbs_Grid = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(Matomnum+1));
+    Orbs_Grid[0] = orbital_rows(0,0,NULL);
     for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
       Gc_AN = F_M2G[Mc_AN];
-      Cwan = WhatSpecies[Gc_AN];
-      /* AITUNE */
-      Orbs_Grid[Mc_AN] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*GridN_Atom[Gc_AN]); 
-      int Nc;
-      for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-        Orbs_Grid[Mc_AN][Nc] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*Spe_Total_NO[Cwan]); 
-	size_Orbs_Grid += Spe_Total_NO[Cwan];
-      }
-      /* AITUNE */
+      Orbs_Grid[Mc_AN] = orbital_rows(GridN_Atom[Gc_AN],Spe_Total_NO[WhatSpecies[Gc_AN]],&size_Orbs_Grid);
     }
 
     /* COrbs_Grid */
     size_COrbs_Grid = 0;
     if (Cnt_switch!=0){
-      COrbs_Grid = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(Matomnum+MatomnumF+1)); 
-      COrbs_Grid[0] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*1); 
-      COrbs_Grid[0][0] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*1); 
+      COrbs_Grid = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(Matomnum+MatomnumF+1));
+      COrbs_Grid[0] = orbital_rows(0,0,NULL);
       for (Mc_AN=1; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
         Gc_AN = F_M2G[Mc_AN];
-        Cwan = WhatSpecies[Gc_AN];
-        COrbs_Grid[Mc_AN] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*Spe_Total_CNO[Cwan]); 
-        for (i=0; i<Spe_Total_CNO[Cwan]; i++){
-          COrbs_Grid[Mc_AN][i] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*GridN_Atom[Gc_AN]); 
-          size_COrbs_Grid += GridN_Atom[Gc_AN];
-        }
+        COrbs_Grid[Mc_AN] = orbital_rows(GridN_Atom[Gc_AN],Spe_Total_CNO[WhatSpecies[Gc_AN]],&size_COrbs_Grid);
       }
     }
 
     /* Orbs_Grid_FNAN */
     size_Orbs_Grid_FNAN = 0;
-    Orbs_Grid_FNAN = (Type_Orbs_Grid****)malloc(sizeof(Type_Orbs_Grid***)*(Matomnum+1)); 
-    Orbs_Grid_FNAN[0] = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*1); 
-    Orbs_Grid_FNAN[0][0] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*1); 
-    Orbs_Grid_FNAN[0][0][0] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*1); 
-
+    Orbs_Grid_FNAN = (Type_Orbs_Grid****)malloc(sizeof(Type_Orbs_Grid***)*(Matomnum+1));
+    Orbs_Grid_FNAN[0] = NULL;
     for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
-
-      Gc_AN = M2G[Mc_AN];    
-      Orbs_Grid_FNAN[Mc_AN] = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(FNAN[Gc_AN]+1)); 
-
+      Gc_AN = M2G[Mc_AN];
+      Orbs_Grid_FNAN[Mc_AN] = (Type_Orbs_Grid***)malloc(sizeof(Type_Orbs_Grid**)*(FNAN[Gc_AN]+1));
       for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
         Gh_AN = natn[Gc_AN][h_AN];
-
-        if (G2ID[Gh_AN]!=myid){
-
-	  Hwan = WhatSpecies[Gh_AN];
-          NO1 = Spe_Total_NO[Hwan];
-
-          /* AITUNE */
-	  Orbs_Grid_FNAN[Mc_AN][h_AN] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*(NumOLG[Mc_AN][h_AN]+1)); 
-	  int Nc;
-	  for (Nc=0; Nc<(NumOLG[Mc_AN][h_AN]+1); Nc++){
-	    Orbs_Grid_FNAN[Mc_AN][h_AN][Nc] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*NO1); 
-	    size_Orbs_Grid_FNAN += NO1;
-	  }
-          /* AITUNE */
-	}
-
-        else {
-          Orbs_Grid_FNAN[Mc_AN][h_AN] = (Type_Orbs_Grid**)malloc(sizeof(Type_Orbs_Grid*)*1); 
-          Orbs_Grid_FNAN[Mc_AN][h_AN][0] = (Type_Orbs_Grid*)malloc(sizeof(Type_Orbs_Grid)*1); 
-          size_Orbs_Grid_FNAN += 1;
-        }
+        /* The orbitals of local neighbors stay in Orbs_Grid. */
+        Orbs_Grid_FNAN[Mc_AN][h_AN] = G2ID[Gh_AN]==myid ? NULL :
+          orbital_rows(NumOLG[Mc_AN][h_AN],Spe_Total_NO[WhatSpecies[Gh_AN]],&size_Orbs_Grid_FNAN);
       }
     }
 
@@ -5772,7 +5752,7 @@ static void release_fields(double **fields, int channels)
 void Free_Grid_Fields(int myid)
 {
   Free_Grid_FFT();
-  int i,h_AN,Gh_AN,tno,Cwan,num,Nc,Gc_AN,Mc_AN;
+  int h_AN,Mc_AN;
   if (alloc_first[3]==0){
     int channels = SpinP_switch==3 ? 4 : 2;
 
@@ -5843,76 +5823,20 @@ void Free_Grid_Fields(int myid)
 
     /* Orbs_Grid */
 
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-      if (Mc_AN==0){
-        Gc_AN = 0;
-        num = 1;
-      }
-      else{
-        Gc_AN = F_M2G[Mc_AN];
-        num = GridN_Atom[Gc_AN];
-      }
-
-      for (Nc=0; Nc<num; Nc++){
-        free(Orbs_Grid[Mc_AN][Nc]);
-      }
-      free(Orbs_Grid[Mc_AN]); 
-    }
-    free(Orbs_Grid); 
+    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++) release_orbital_rows(Orbs_Grid[Mc_AN]);
+    free(Orbs_Grid);
 
     /* COrbs_Grid */
 
     if (Cnt_switch!=0){
-      for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++){
-        if (Mc_AN==0){
-          tno = 1;
-          Gc_AN = 0;
-        }
-        else{
-          Gc_AN = F_M2G[Mc_AN];
-          Cwan = WhatSpecies[Gc_AN];
-          tno = Spe_Total_CNO[Cwan];
-        }
-
-        for (i=0; i<tno; i++){
-          free(COrbs_Grid[Mc_AN][i]); 
-        }
-        free(COrbs_Grid[Mc_AN]); 
-      }
+      for (Mc_AN=0; Mc_AN<=(Matomnum+MatomnumF); Mc_AN++) release_orbital_rows(COrbs_Grid[Mc_AN]);
       free(COrbs_Grid);
     }
 
     /* Orbs_Grid_FNAN */
 
-    for (Mc_AN=0; Mc_AN<=Matomnum; Mc_AN++){
-
-      if (Mc_AN==0){
-        free(Orbs_Grid_FNAN[0][0][0]);
-        free(Orbs_Grid_FNAN[0][0]);
-      }
-      else{
-
-	Gc_AN = M2G[Mc_AN];    
-
-	for (h_AN=0; h_AN<=FNAN[Gc_AN]; h_AN++){
-
-	  Gh_AN = natn[Gc_AN][h_AN];
-
-	  if (G2ID[Gh_AN]!=myid){
-            num = NumOLG[Mc_AN][h_AN] + 1;  
-	  }
-	  else {
-            num = 1;
-	  }
-
-	  for (Nc=0; Nc<num; Nc++){
-	    free(Orbs_Grid_FNAN[Mc_AN][h_AN][Nc]);
-	  }
-	  free(Orbs_Grid_FNAN[Mc_AN][h_AN]);
-
-	} /* h_AN */
-      } /* else */
-
+    for (Mc_AN=1; Mc_AN<=Matomnum; Mc_AN++){
+      for (h_AN=0; h_AN<=FNAN[M2G[Mc_AN]]; h_AN++) release_orbital_rows(Orbs_Grid_FNAN[Mc_AN][h_AN]);
       free(Orbs_Grid_FNAN[Mc_AN]);
     }
     free(Orbs_Grid_FNAN);

@@ -3,29 +3,28 @@
 
 #include <stddef.h>
 
-/* Orbitals of one atom at the overlap points of a pair. Contracted
-   orbitals are indexed by orbital and then point. Ordinary orbitals use
-   point-major storage. Received rows follow overlap order. */
+/* Orbitals of one atom at the overlap points of a pair. The table has a
+   row for each point. The rows of a remote neighbor follow overlap order. */
 typedef struct {
   Type_Orbs_Grid **values;
   const int *indices;
-  int contracted, count;
+  int count;
 } GridOrbitals;
 
 static inline GridOrbitals grid_center(int atom, int h, int contracted, int count)
 {
   return (GridOrbitals){contracted ? COrbs_Grid[atom] : Orbs_Grid[atom],
-                        GListTAtoms1[atom][h], contracted, count};
+                        GListTAtoms1[atom][h], count};
 }
 
 static inline GridOrbitals grid_neighbor(int rank, int atom, int h, int contracted, int count)
 {
   int neighbor = natn[M2G[atom]][h];
   if (!contracted && G2ID[neighbor]!=rank)
-    return (GridOrbitals){Orbs_Grid_FNAN[atom][h], NULL, 0, count};
+    return (GridOrbitals){Orbs_Grid_FNAN[atom][h], NULL, count};
   int other = F_G2M[neighbor];
   return (GridOrbitals){contracted ? COrbs_Grid[other] : Orbs_Grid[other],
-                        GListTAtoms2[atom][h], contracted, count};
+                        GListTAtoms2[atom][h], count};
 }
 
 /* A visit of one atom pair. The reverse pair has the same overlap points

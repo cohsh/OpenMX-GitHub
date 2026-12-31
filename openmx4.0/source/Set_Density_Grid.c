@@ -290,24 +290,43 @@ void atom_grid_density(AtomGrid *grid, int contracted, double *****cdm)
   free(start);
 }
 
+/* Send the contracted orbitals of the local atoms to their first neighbors. */
+static void exchange_orbitals(int ranks, int rank)
+{
+  int capacity = 0, pending = 0;
+  for (int r=0; r<ranks; r++) capacity += F_Snd_Num[r]+F_Rcv_Num[r];
+  MPI_Request *requests = Force_Buffer(capacity, sizeof(*requests), 0);
+  for (int r=0; r<ranks; r++){
+    if (r==rank) continue;
+    for (int sending=0; sending<2; sending++){
+      const int atoms = sending ? F_Snd_Num[r] : F_Rcv_Num[r];
+      for (int n=0; n<atoms; n++){
+        const int global = sending ? Snd_GAN[r][n] : Rcv_GAN[r][n];
+        const int count = GridN_Atom[global]*Spe_Total_CNO[WhatSpecies[global]];
+        if (sending)
+          MPI_Isend(COrbs_Grid[Snd_MAN[r][n]][0], count, MPI_Type_Orbs_Grid, r, n,
+                    mpi_comm_level1, &requests[pending++]);
+        else
+          MPI_Irecv(COrbs_Grid[F_TopMAN[r]+n][0], count, MPI_Type_Orbs_Grid, r, n,
+                    mpi_comm_level1, &requests[pending++]);
+      }
+    }
+  }
+  MPI_Waitall(pending, requests, MPI_STATUSES_IGNORE);
+  free(requests);
+}
+
 double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, double **Density_Grid_B0)
 {
   static int firsttime=1;
-  int al,L0,Mul0,M0,p,size1,size2;
+  int al,L0,Mul0,M0,p;
   int Gc_AN,Mc_AN,BN,Nc;
-  int Cwan,NO0,i,j,k,n;
-  int Max_Size,My_Max;
+  int Cwan,j;
   double tmp0;
   double TStime,TEtime;
-  double *tmp_array;
-  double *tmp_array2;
-  int *Snd_Size,*Rcv_Size;
-  int numprocs,myid,tag=999,ID,IDS,IDR;
+  int numprocs,myid;
   double Stime_atom, Etime_atom;
   double time0,time1,time2;
-
-  MPI_Status stat;
-  MPI_Request request;
 
   /* MPI */
   MPI_Comm_size(mpi_comm_level1,&numprocs);
@@ -348,7 +367,7 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
 	        tmp0 += CntCoes[Mc_AN][al][p]*Orbs_Grid[Mc_AN][Nc][j];/* AITUNE */
 	      }
 
-	      COrbs_Grid[Mc_AN][al][Nc] = (Type_Orbs_Grid)tmp0;
+	      COrbs_Grid[Mc_AN][Nc][al] = (Type_Orbs_Grid)tmp0;
 	    }
 	  }
         }
@@ -358,138 +377,7 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
       time_per_atom[Gc_AN] += Etime_atom - Stime_atom;
     }
 
-    /**********************************************
-     MPI:
-
-     COrbs_Grid    
-    ***********************************************/
-
-    /* allocation of arrays  */
-    Snd_Size = (int*)malloc(sizeof(int)*numprocs); 
-    Rcv_Size = (int*)malloc(sizeof(int)*numprocs); 
-
-    /* find data size for sending and receiving */
-
-    My_Max = -10000;
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-        /*  sending size */
-        if (F_Snd_Num[IDS]!=0){
-          /* find data size */ 
-          size1 = 0; 
-          for (n=0; n<F_Snd_Num[IDS]; n++){
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN];
-            size1 += GridN_Atom[Gc_AN]*Spe_Total_CNO[Cwan];
-          }
-
-          Snd_Size[IDS] = size1;
-          MPI_Isend(&size1, 1, MPI_INT, IDS, tag, mpi_comm_level1, &request);
-        }
-        else{
-          Snd_Size[IDS] = 0;
-        }
-
-        /* receiving size */
-        if (F_Rcv_Num[IDR]!=0){
-          MPI_Recv(&size2, 1, MPI_INT, IDR, tag, mpi_comm_level1, &stat);
-          Rcv_Size[IDR] = size2;
-        }
-        else{
-          Rcv_Size[IDR] = 0;
-        }
-        if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-      } 
-      else{
-        Snd_Size[IDS] = 0;
-        Rcv_Size[IDR] = 0;
-      }
-
-      if (My_Max<Snd_Size[IDS]) My_Max = Snd_Size[IDS];
-      if (My_Max<Rcv_Size[IDR]) My_Max = Rcv_Size[IDR];
-
-    }  
-
-    MPI_Allreduce(&My_Max, &Max_Size, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
-    /* allocation of arrays */ 
-    tmp_array  = (double*)malloc(sizeof(double)*Max_Size);
-    tmp_array2 = (double*)malloc(sizeof(double)*Max_Size);
-
-    /* send and receive COrbs_Grid */
-
-    for (ID=0; ID<numprocs; ID++){
-
-      IDS = (myid + ID) % numprocs;
-      IDR = (myid - ID + numprocs) % numprocs;
-
-      if (ID!=0){
-
-        /* sending of data */ 
-
-        if (F_Snd_Num[IDS]!=0){
-
-          /* find data size */
-          size1 = Snd_Size[IDS];
-
-          /* multidimentional array to vector array */
-          k = 0; 
-          for (n=0; n<F_Snd_Num[IDS]; n++){
-            Mc_AN = Snd_MAN[IDS][n];
-            Gc_AN = Snd_GAN[IDS][n];
-            Cwan = WhatSpecies[Gc_AN];
-            NO0 = Spe_Total_CNO[Cwan]; 
-            for (i=0; i<NO0; i++){
-              for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-                tmp_array[k] = COrbs_Grid[Mc_AN][i][Nc];
-                k++;
-              }          
-            }
-          } 
-
-          /* MPI_Isend */
-          MPI_Isend(&tmp_array[0], size1, MPI_DOUBLE, IDS,
-                    tag, mpi_comm_level1, &request);
-        }
-
-        /* receiving of block data */
-
-        if (F_Rcv_Num[IDR]!=0){
-
-          /* find data size */
-          size2 = Rcv_Size[IDR]; 
-
-          /* MPI_Recv */
-          MPI_Recv(&tmp_array2[0], size2, MPI_DOUBLE, IDR, tag, mpi_comm_level1, &stat);
-
-          k = 0;
-          Mc_AN = F_TopMAN[IDR] - 1;
-          for (n=0; n<F_Rcv_Num[IDR]; n++){
-            Mc_AN++;
-            Gc_AN = Rcv_GAN[IDR][n];
-            Cwan = WhatSpecies[Gc_AN];
-            NO0 = Spe_Total_CNO[Cwan]; 
-
-            for (i=0; i<NO0; i++){
-              for (Nc=0; Nc<GridN_Atom[Gc_AN]; Nc++){
-                COrbs_Grid[Mc_AN][i][Nc] = tmp_array2[k];
-                k++;
-              }          
-            }
-          }
-        }
-        if (F_Snd_Num[IDS]!=0) MPI_Wait(&request,&stat);
-      } 
-    }  
-
-    /* freeing of arrays  */
-    free(tmp_array);
-    free(tmp_array2);
-    free(Snd_Size);
-    free(Rcv_Size);
+    exchange_orbitals(numprocs, myid);
   }
 
   /**********************************************

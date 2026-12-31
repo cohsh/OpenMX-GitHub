@@ -1288,8 +1288,8 @@ Type_Orbs_Grid ***Orbs_Grid;
  Type_Orbs_Grid ***COrbs_Grid;
   values of contrated basis orbitals on grids
   size: COrbs_Grid[Matomnum+MatomnumF+1]
-                  [Spe_Total_NO[Cwan]]
                   [GridN_Atom[Gc_AN]]
+                  [Spe_Total_CNO[Cwan]]
   allocation: allocate in truncation.c
   free:       call as Free_Arrays(0) in openmx.c
 *******************************************************/

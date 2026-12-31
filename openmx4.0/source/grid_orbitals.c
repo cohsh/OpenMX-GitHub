@@ -58,14 +58,8 @@ static void widen_rows(double *dest, GridOrbitals source, int first, int count)
 {
   const int orbitals = source.count;
   for (int p=first; p<first+count; p++, dest+=orbitals){
-    const int point = source.indices ? source.indices[p] : p;
-    if (source.contracted){
-      for (int i=0; i<orbitals; i++) dest[i] = source.values[i][point];
-    }
-    else {
-      const Type_Orbs_Grid *row = source.values[point];
-      for (int i=0; i<orbitals; i++) dest[i] = row[i];
-    }
+    const Type_Orbs_Grid *row = source.values[source.indices ? source.indices[p] : p];
+    for (int i=0; i<orbitals; i++) dest[i] = row[i];
   }
 }
 
