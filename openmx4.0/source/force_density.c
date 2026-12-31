@@ -27,6 +27,17 @@ void *Force_Buffer(size_t count, size_t size, int clear)
   return p;
 }
 
+double *Aligned_Buffer(size_t count)
+{
+  const size_t line = 64/sizeof(double);
+  void *p = NULL;
+  if (posix_memalign(&p, 64, (count+line-1)/line*64)){
+    fprintf(stderr, "Cannot allocate matrix workspace.\n");
+    abort();
+  }
+  return p;
+}
+
 void Force_Components(double **x, double **y, double **z)
 {
   size_t n = (size_t)Matomnum+1;
@@ -92,21 +103,38 @@ SpinOrbitalBlock Pair_Transforms(size_t integrals, int rows, int cols)
   return Spin_Orbitals_Sized(4*integrals, rows, cols, 0);
 }
 
+void Exchange_Buffer(double *data, int send, int to, int recv, int from)
+{
+  MPI_Status status;
+  int actual;
+  MPI_Sendrecv(data, send, MPI_DOUBLE, send ? to : MPI_PROC_NULL, 999,
+               data+send, recv, MPI_DOUBLE, recv ? from : MPI_PROC_NULL, 999,
+               mpi_comm_level1, &status);
+  MPI_Get_count(&status, MPI_DOUBLE, &actual);
+  if (actual!=recv) matrix_failure("unexpected receive length");
+}
+
+/* Owned rows travel to the ranks of the neighboring atoms. Contributions
+   to received rows return to the owner along the reverse path. */
+enum BlockRows { OwnedRows, ReceivedRows };
+enum BlockCopy { PackBlocks, StoreBlocks, AddBlocks };
+
 /* Traverse the same component, atom, neighbor and orbital order when
    counting, packing and unpacking. Select the receive map by the
    requested neighborhood, independently of the allocated capacity. */
-static int transfer(double *****matrix, int channels, const int *orbitals,
-                    int peer, int sending, double *buffer, enum AtomShell shell)
+static int transfer(double *****matrix, int channels, const int *orbitals, int peer,
+                    enum BlockRows side, enum BlockCopy copy, double *buffer, enum AtomShell shell)
 {
-  int atoms = sending ? F_Snd_Num[peer] : F_Rcv_Num[peer];
-  if (shell==SecondShell) atoms += sending ? S_Snd_Num[peer] : S_Rcv_Num[peer];
+  const int owned = side==OwnedRows;
+  int atoms = owned ? F_Snd_Num[peer] : F_Rcv_Num[peer];
+  if (shell==SecondShell) atoms += owned ? S_Snd_Num[peer] : S_Rcv_Num[peer];
   if (!atoms) return 0;
   const int *first = shell==SecondShell ? S_TopMAN : F_TopMAN;
   int count = 0;
   for (int s=0; s<channels; s++){
     for (int n=0; n<atoms; n++){
-      int a = sending ? Snd_MAN[peer][n] : first[peer]+n;
-      int g = sending ? Snd_GAN[peer][n] : Rcv_GAN[peer][n];
+      int a = owned ? Snd_MAN[peer][n] : first[peer]+n;
+      int g = owned ? Snd_GAN[peer][n] : Rcv_GAN[peer][n];
       int rows = orbitals[WhatSpecies[g]];
       for (int h=0; h<=FNAN[g]; h++){
         int cols = orbitals[WhatSpecies[natn[g][h]]];
@@ -116,8 +144,9 @@ static int transfer(double *****matrix, int channels, const int *orbitals,
           for (int i=0; i<rows; i++){
             double *row = matrix[s][a][h][i];
             double *data = buffer+count+i*cols;
-            if (sending) memcpy(data, row, sizeof(double)*cols);
-            else memcpy(row, data, sizeof(double)*cols);
+            if (copy==PackBlocks) memcpy(data, row, sizeof(double)*cols);
+            else if (copy==StoreBlocks) memcpy(row, data, sizeof(double)*cols);
+            else for (int j=0; j<cols; j++) row[j] += data[j];
           }
         }
         count += rows*cols;
@@ -127,57 +156,133 @@ static int transfer(double *****matrix, int channels, const int *orbitals,
   return count;
 }
 
-void Exchange_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
-                          enum AtomShell shell)
+static void exchange(double *****matrix, int channels, const int *orbitals,
+                     enum AtomShell shell, enum BlockRows sent)
 {
+  const enum BlockRows received = sent==OwnedRows ? ReceivedRows : OwnedRows;
+  const enum BlockCopy unpack = sent==OwnedRows ? StoreBlocks : AddBlocks;
   int rank, size;
   MPI_Comm_rank(mpi_comm_level1, &rank);
   MPI_Comm_size(mpi_comm_level1, &size);
   for (int step=1; step<size; step++){
     int to = (rank+step)%size;
     int from = (rank-step+size)%size;
-    int send = transfer(matrix, channels, orbitals, to, 1, NULL, shell);
-    int recv = transfer(matrix, channels, orbitals, from, 0, NULL, shell);
+    int send = transfer(matrix, channels, orbitals, to, sent, PackBlocks, NULL, shell);
+    int recv = transfer(matrix, channels, orbitals, from, received, unpack, NULL, shell);
     if (!send && !recv) continue;
     double *buf = Force_Buffer((size_t)send+recv, sizeof(double), 0);
-    if (send) transfer(matrix, channels, orbitals, to, 1, buf, shell);
-    MPI_Status status;
-    MPI_Sendrecv(buf, send, MPI_DOUBLE, send ? to : MPI_PROC_NULL, 999,
-                 buf+send, recv, MPI_DOUBLE, recv ? from : MPI_PROC_NULL, 999,
-                 mpi_comm_level1, &status);
-    if (recv){
-      int actual;
-      MPI_Get_count(&status, MPI_DOUBLE, &actual);
-      if (actual!=recv) matrix_failure("unexpected receive length");
-      transfer(matrix, channels, orbitals, from, 0, buf+send, shell);
-    }
+    if (send) transfer(matrix, channels, orbitals, to, sent, PackBlocks, buf, shell);
+    Exchange_Buffer(buf, send, to, recv, from);
+    if (recv) transfer(matrix, channels, orbitals, from, received, unpack, buf+send, shell);
     free(buf);
   }
 }
 
-static double *****with_neighbors(double *****local, int channels, const char *label)
+void Exchange_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
+                          enum AtomShell shell)
+{
+  exchange(matrix, channels, orbitals, shell, OwnedRows);
+}
+
+void Collect_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
+                         enum AtomShell shell)
+{
+  exchange(matrix, channels, orbitals, shell, ReceivedRows);
+}
+
+/* Zeroed blocks from the given atom to the last one of the first shell. */
+static size_t allocate_rows(double ****matrix, int first, const int *orbitals)
+{
+  size_t elements = 0;
+  for (int a=first; a<=Matomnum+MatomnumF; a++){
+    int g = F_M2G[a];
+    int rows = orbitals[WhatSpecies[g]];
+    matrix[a] = Force_Zeros((size_t)FNAN[g]+1, sizeof(*matrix[a]));
+    for (int h=0; h<=FNAN[g]; h++){
+      int cols = orbitals[WhatSpecies[natn[g][h]]];
+      if (rows<=0 || cols<=0 || rows>INT_MAX/cols) matrix_failure("invalid orbital dimensions");
+      double **block = Force_Zeros(rows, sizeof(*block));
+      block[0] = Force_Zeros((size_t)rows*cols, sizeof(double));
+      for (int i=1; i<rows; i++) block[i] = block[0]+i*cols;
+      matrix[a][h] = block;
+      elements += (size_t)rows*cols;
+    }
+  }
+  return elements;
+}
+
+static void free_rows(double *****matrix, int channels, int first)
+{
+  if (!matrix) return;
+  for (int s=0; s<channels; s++){
+    for (int a=first; a<=Matomnum+MatomnumF; a++){
+      for (int h=0; h<=FNAN[F_M2G[a]]; h++){
+        free(matrix[s][a][h][0]);
+        free(matrix[s][a][h]);
+      }
+      free(matrix[s][a]);
+    }
+    free(matrix[s]);
+  }
+  free(matrix);
+}
+
+double *****Add_Neighbor_Rows(double *****local, int channels, const int *orbitals,
+                              const char *label)
 {
   double *****matrix = Force_Zeros(channels, sizeof(*matrix));
   size_t elements = 0;
   for (int s=0; s<channels; s++){
     matrix[s] = Force_Zeros((size_t)Matomnum+MatomnumF+1, sizeof(*matrix[s]));
     for (int a=1; a<=Matomnum; a++) matrix[s][a] = local[s][a];
-    for (int a=Matomnum+1; a<=Matomnum+MatomnumF; a++){
-      int g = F_M2G[a];
-      int rows = Spe_Total_CNO[WhatSpecies[g]];
-      matrix[s][a] = Force_Zeros((size_t)FNAN[g]+1, sizeof(*matrix[s][a]));
+    elements += allocate_rows(matrix[s], Matomnum+1, orbitals);
+  }
+  if (label) PrintMemory((char *)label, elements*sizeof(double), NULL);
+  return matrix;
+}
+
+void Free_Neighbor_Rows(double *****matrix, int channels)
+{
+  free_rows(matrix, channels, Matomnum+1);
+}
+
+/* The transpose of the contraction applied to the integrals. */
+double *****Primitive_Density(double *****density, int channels)
+{
+  double *****matrix = Force_Zeros(channels, sizeof(*matrix));
+  for (int s=0; s<channels; s++){
+    matrix[s] = Force_Zeros((size_t)Matomnum+MatomnumF+1, sizeof(*matrix[s]));
+    allocate_rows(matrix[s], 1, Spe_Total_NO);
+#pragma omp parallel for schedule(static)
+    for (int a=1; a<=Matomnum; a++){
+      int g = M2G[a], left = WhatSpecies[g];
       for (int h=0; h<=FNAN[g]; h++){
-        int cols = Spe_Total_CNO[WhatSpecies[natn[g][h]]];
-        if (rows<=0 || cols<=0 || rows>INT_MAX/cols) matrix_failure("invalid orbital dimensions");
-        double **block = Force_Zeros(rows, sizeof(*block));
-        block[0] = Force_Zeros((size_t)rows*cols, sizeof(double));
-        for (int i=1; i<rows; i++) block[i] = block[0]+i*cols;
-        matrix[s][a][h] = block;
-        elements += (size_t)rows*cols;
+        int other = natn[g][h], b = F_G2M[other], right = WhatSpecies[other];
+        for (int i=0; i<Spe_Total_CNO[left]; i++){
+          for (int p=0; p<Spe_Specified_Num[left][i]; p++){
+            double *row = matrix[s][a][h][Spe_Trans_Orbital[left][i][p]];
+            for (int j=0; j<Spe_Total_CNO[right]; j++){
+              double value = CntCoes[a][i][p]*density[s][a][h][i][j];
+              for (int q=0; q<Spe_Specified_Num[right][j]; q++)
+                row[Spe_Trans_Orbital[right][j][q]] += value*CntCoes[b][j][q];
+            }
+          }
+        }
       }
     }
   }
-  if (label) PrintMemory((char *)label, elements*sizeof(double), NULL);
+  Exchange_Atom_Matrix(matrix, channels, Spe_Total_NO, FirstShell);
+  return matrix;
+}
+
+void Free_Primitive_Density(double *****matrix, int channels)
+{
+  free_rows(matrix, channels, 1);
+}
+
+static double *****with_neighbors(double *****local, int channels, const char *label)
+{
+  double *****matrix = Add_Neighbor_Rows(local, channels, Spe_Total_CNO, label);
   Exchange_Atom_Matrix(matrix, channels, Spe_Total_CNO, FirstShell);
   return matrix;
 }
@@ -192,26 +297,10 @@ ForceDensity Prepare_Force_Density(double *****local, int constraint, int report
   return result;
 }
 
-static void release(double *****matrix, int channels)
-{
-  if (!matrix) return;
-  for (int s=0; s<channels; s++){
-    for (int a=Matomnum+1; a<=Matomnum+MatomnumF; a++){
-      for (int h=0; h<=FNAN[F_M2G[a]]; h++){
-        free(matrix[s][a][h][0]);
-        free(matrix[s][a][h]);
-      }
-      free(matrix[s][a]);
-    }
-    free(matrix[s]);
-  }
-  free(matrix);
-}
-
 void Free_Force_Density(ForceDensity density)
 {
-  release(density.real, SpinP_switch+1);
-  release(density.imag, 2);
+  Free_Neighbor_Rows(density.real, SpinP_switch+1);
+  Free_Neighbor_Rows(density.imag, 2);
 }
 
 void Prepare_Force_Overlap(double *****kinetic, double *****overlap)

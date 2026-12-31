@@ -50,6 +50,26 @@ static int verify(double *****view, Fixture *f, int channels, int offset)
   return 0;
 }
 
+/* The rows of a received atom start at zero, so the first collection
+   leaves the owner unchanged. Returning a copy of the owned rows
+   must double them once per receiving rank. */
+static int check_collection(Fixture *f, const int *orbitals, int atom)
+{
+  double *****rows = Add_Neighbor_Rows(f->channel, 4, orbitals, NULL);
+  Collect_Atom_Matrix(rows, 4, orbitals, FirstShell);
+  Exchange_Atom_Matrix(rows, 4, orbitals, FirstShell);
+  int failed = verify(rows, f, 4, 0);
+  Collect_Atom_Matrix(rows, 4, orbitals, FirstShell);
+  Free_Neighbor_Rows(rows, 4);
+  for (int k=0; k<32; k++){
+    int c = k/8, h = k/4%2, i = k/2%2, j = k%2;
+    double value = element(atom, c, h, i, j);
+    int used = i<orbitals[WhatSpecies[atom]] && j<orbitals[WhatSpecies[natn[atom][h]]];
+    if (f->data[c][h][i][j]!=(used && MatomnumF ? 2.0*value : value)) failed = 1;
+  }
+  return failed;
+}
+
 /* Two active workers in a larger allocation. Keep the incoming tensor
    and the scalar prefactor when reducing all nine components. */
 static int check_stress(void)
@@ -207,6 +227,7 @@ int main(int argc, char **argv)
     }
     Free_Force_Density(view);
   }
+  failed |= check_collection(&real, counts, rank+1);
   failed |= check_eh0();
   MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, mpi_comm_level1);
   if (!rank && !failed) printf("Force density checks passed on %d ranks\n", ranks);

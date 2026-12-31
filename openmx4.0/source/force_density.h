@@ -3,11 +3,26 @@
 
 #include <omp.h>
 
+/* The outgoing part of the buffer precedes the incoming one. */
+void Exchange_Buffer(double *data, int send, int to, int recv, int from);
+
 /* Force derivatives use the first shell. Local eigensolvers also need
    the buffer atoms whose received rows begin at S_TopMAN. */
 enum AtomShell { FirstShell, SecondShell };
 void Exchange_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
                           enum AtomShell shell);
+/* Add the contributions to received rows at the owner of each atom. */
+void Collect_Atom_Matrix(double *****matrix, int channels, const int *orbitals,
+                         enum AtomShell shell);
+
+/* Share the owned rows and allocate zeroed rows for the first shell. */
+double *****Add_Neighbor_Rows(double *****local, int channels, const int *orbitals,
+                              const char *label);
+void Free_Neighbor_Rows(double *****matrix, int channels);
+
+/* Contracted density in the primitive basis, including received rows. */
+double *****Primitive_Density(double *****density, int channels);
+void Free_Primitive_Density(double *****matrix, int channels);
 
 /* Half-open ranges use the actual team, even with dynamic teams. */
 typedef struct {
@@ -40,6 +55,9 @@ static inline void *Force_Zeros(size_t count, size_t size)
 {
   return Force_Buffer(count, size, 1);
 }
+
+/* Operands on cache lines keep the rounding of library products fixed. */
+double *Aligned_Buffer(size_t count);
 
 /* The first Cartesian component owns the storage for all three. */
 void Force_Components(double **x, double **y, double **z);

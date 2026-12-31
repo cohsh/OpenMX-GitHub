@@ -167,7 +167,8 @@ caller, then checks every received block on a directed ring with unequal
 orbital counts. Use more than two ranks to separate the source from
 the destination. The cases include real and imaginary spin channels.
 The spinor case invalidates one entry per received channel before
-exchanging the same atoms through the second-shell map.
+exchanging the same atoms through the second-shell map. Contributions
+to received rows must return to their owner exactly once.
 
 For an end-to-end check, run this from the repository root in a
 single-rank environment. Use a new output directory. Omit `--baseline`
