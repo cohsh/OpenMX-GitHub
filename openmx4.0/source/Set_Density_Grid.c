@@ -209,17 +209,18 @@ void atom_grid_free(AtomGrid *grid)
   free(grid->data);
 }
 
-/* Contract the density at the points of every local atom. Each tile of
-   points belongs to one thread, so neither the number of threads nor the
-   schedule changes the order of the additions. */
-static void contract_grid(int rank, int contracted, double *****cdm, AtomGrid *grid)
+/* Each tile of points belongs to one thread, so neither the number of
+   threads nor the schedule changes the order of the additions. */
+void atom_grid_density(AtomGrid *grid, int contracted, double *****cdm)
 {
-#ifdef OPENMX_CUDA_GRID
-  if (grid_device_density(cdm,grid->data)) return;
-#endif
   const int channels = grid->fields;
+#ifdef OPENMX_CUDA_GRID
+  if (channels==SpinP_switch+1 && grid_device_density(cdm,grid->data)) return;
+#endif
   const size_t size = List_YOUSO[7], stride = channels*size*size;
   int visits, largest = 0, *start = Force_Buffer((size_t)Matomnum+2, sizeof(*start), 1);
+  int rank;
+  MPI_Comm_rank(mpi_comm_level1, &rank);
   GridPair *pairs = grid_pairs(rank, &visits);
   for (int v=0; v<visits; v++) start[pairs[v].atom+1]++;
   for (int atom=1; atom<=Matomnum; atom++){
@@ -497,7 +498,7 @@ double Set_Density_Grid(int Cnt_kind, int Calc_CntOrbital_ON, double *****CDM, d
     
   dtime(&time1);
 
-  contract_grid(myid,Cnt_kind==0 && Cnt_switch==1,CDM,&grid);
+  atom_grid_density(&grid, Cnt_kind==0 && Cnt_switch==1, CDM);
 
   dtime(&time2);
   if(myid==0 && measure_time){

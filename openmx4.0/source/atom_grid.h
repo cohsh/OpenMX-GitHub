@@ -16,6 +16,9 @@ void atom_grid_sum(AtomGrid *grid, double **target, int all_images);
 void atom_grid_free(AtomGrid *grid);
 void atom_grid_distribute_density(void);
 
+/* Contract the density matrix of each field at the points of the atoms. */
+void atom_grid_density(AtomGrid *grid, int contracted, double *****cdm);
+
 enum AtomGridField { AtomicDensity, NeutralPotential };
 void atom_grid_sample(AtomGrid *grid, enum AtomGridField field);
 
