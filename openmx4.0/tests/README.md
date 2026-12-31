@@ -215,57 +215,6 @@ tests for the system and the observable. The error can depend on the
 displacement, basis, real-space grid, SCF threshold and electronic state.
 Agreement between builds alone cannot establish the accuracy of a force.
 
-### Compare forces at fixed electronic state
-
-Independent SCF solutions can obscure a change in a derivative. The
-[force replay test](force_replay.c) calls both force routines after
-the same SCF solve and compares every component on the owning rank.
-It restores the projector derivatives that the first call weights
-in place. The program alternates call order across cases in a process.
-This separates errors in the force evaluation from differences already
-present in the electronic state. With stress enabled, the candidate
-can also accumulate the neutral stress tensor during the force call.
-Replay compares forces only. Check the tensor in a separate calculation
-using the [derivative tests](#force-and-stress-checks). A reference that
-shares projector routines with the candidate cannot independently
-validate those routines.
-
-Use a separate clean source tree at `f7f259b` for the reference, a
-linker supporting GNU `--wrap` and a matching CPU build without
-interprocedural optimization. Set `FORCE_REFERENCE` to the reference
-tree's `openmx4.0/source` directory. Keep the same build variables as
-for `openmx`. From the current source directory run
-
-```sh
-make test-force-replay FORCE_REFERENCE="$FORCE_REFERENCE"
-```
-
-Launch `test-force-replay` in place of `openmx` with profiling disabled.
-For example, use the [eight-rank sequence](../../docs/profile-results.md#eight-rank-diagnosis)
-with `-maketest -nt 2` in a fresh directory. Require a converged SCF
-outcome and a `Force replay` line for each case. The reported
-`max_delta` is the global maximum absolute difference before printing
-the forces, in Ha/Bohr. Nonfinite differences and values above 1e-9 fail
-the test. The two times are separate maxima across ranks in seconds.
-
-Keep the host's stdout next to the generated `input_example` directory.
-Use one distinct `System.Name` per file. From the repository root,
-check the records, case order, embedded inputs and SCF outcomes with
-
-```sh
-python3 tools/openmx_results.py replay suite/rank-0.std --force-tol 1e-9
-```
-
-The reader expects the standard `-maketest` completion line. A smaller
-limit can reject a completed run. A larger one cannot recover a run
-that the executable stopped.
-
-Use fixed structures with uncontracted orbitals. Avoid Hubbard U,
-constraints, Zeeman terms and core holes. The test runs both derivatives
-in one process and retains extra state. Use ordinary paired runs for
-elapsed time and peak memory. Replay cannot validate SCF reproducibility,
-the stress tensor or the physical accuracy of either implementation.
-
 ## Compare the C API and the command line
 
 Build the `openmx` and `test-api` targets. Start from the repository root

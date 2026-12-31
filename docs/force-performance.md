@@ -138,7 +138,7 @@ absolute accuracy threshold was imposed on that column.
 
 ### Fixed-density replay
 
-For the same candidate, link [the replay test](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
+For the same candidate, link [the replay test of that revision](https://github.com/cohsh/OpenMX-GitHub/blob/a5ebec1c724152a314a45787a464b636382b949e/openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
 against the earlier force implementation at `f7f259b`. Run each
 standard v1 input separately with one rank and three threads. The
 two-atom inputs then give the two atoms different numbers of workers.

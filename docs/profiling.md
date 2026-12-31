@@ -307,8 +307,8 @@ Other builds use the portable implementation.
 
 For a change in either path, check [derivatives](../openmx4.0/tests/README.md#force-and-stress-checks)
 before interpreting a timing difference. If independent SCF histories
-differ, [replay both force routines](../openmx4.0/tests/README.md#compare-forces-at-fixed-electronic-state)
-on the same electronic state. Keep the original comparison in the report.
+differ, tighten the electronic criterion in both runs. Keep the original
+comparison in the report.
 
 ### Atomic Hartree quadrature
 

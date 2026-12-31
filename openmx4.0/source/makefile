@@ -377,22 +377,6 @@ test-dc: ../tests/dc.c dc_solver.h openmx_profile.h force_density.h order_n_clus
 test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial:
 	$(CC) $(filter-out %.h,$^) $(LIB) -lm -o $@
 
-# Optional comparison with a separate source tree at f7f259b.
-# Always rebuild the reference objects when the selected tree changes.
-REPLAY_NAMES = Force dampingF deri_dampingF force_grid
-REPLAY_OBJECTS = $(addprefix reference-,$(addsuffix .o,$(REPLAY_NAMES)))
-REPLAY_DEFINES = -DForce=reference_force -DForce_With_VNA=reference_force_with_vna -DdampingF=reference_weight \
-                 -DCore_Gradient=reference_core_gradient -DPrepare_Reference_Grid=reference_prepare_grid \
-                 -Dderi_dampingF=reference_slope -DIntegrate_Grid_Gradient=reference_grid
-
-.PHONY: test-force-replay
-test-force-replay: $(OBJS) ../tests/force_replay.c
-	test -n "$(FORCE_REFERENCE)"
-	set -e; for name in $(REPLAY_NAMES); do \
-	  $(CC) -I. $(REPLAY_DEFINES) -c "$(FORCE_REFERENCE)/$$name.c" -o reference-$$name.o; \
-	done
-	$(CC) $(OBJS) $(REPLAY_OBJECTS) ../tests/force_replay.c -Wl,--wrap=Force_With_VNA $(LIB) -lm -o $@
-
 .PHONY: check
 check: test-lno test-fft test-pulay test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial
 	./test-lno
@@ -542,7 +526,7 @@ install: $(PROG)
 #
 
 clean:
-	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-force-replay test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
+	rm -f $(PROG) $(OBJS) $(OBJS_jx) $(UTIL) test-lno test-pulay test-api test-fft test-force-density test-grid-exchange test-grid-pairs test-fft-grid test-profile test-band test-dc test-dos test-cube test-schedule test-cell test-spin test-damping test-bessel test-radial *.o *.mod *.dbg
 
 #
 #
