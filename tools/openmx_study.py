@@ -150,7 +150,7 @@ def summarize(output, plan, directory):
     return summary
 
 
-def stage_profile(runs, *, kernels=False):
+def stage_profile(runs, *, kernels=False, proposals=(), attempted=()):
     """Pair each maximum-rank interval with the wall time of that same run."""
     require(runs and runs[0].get("scf_samples") and
             all(row["scf_samples"] == runs[0]["scf_samples"] for row in runs),
@@ -168,16 +168,46 @@ def stage_profile(runs, *, kernels=False):
             omitted.append(name)
         else:
             stages[name] = samples
+    timed = [row for row in proposals if row["stage"] in stages]
     result = catalog.benchmark_toolkit().api.profile(
-        wall_seconds=[row["wall_seconds"] for row in runs], stages=stages)
-    return dict(result, omitted=omitted, scf_samples=runs[0]["scf_samples"])
+        wall_seconds=[row["wall_seconds"] for row in runs], stages=stages,
+        proposals=timed, attempted=attempted)
+    return dict(result, omitted=omitted, scf_samples=runs[0]["scf_samples"],
+                unmeasured=[row["id"] for row in proposals if row not in timed])
 
 
-def profile_study(directory, side, kernels=False, reuse_upstream=None):
+def hypotheses(path):
+    """Read planned one-stage changes. The toolkit checks each one it ranks."""
+    if path is None:
+        return [], []
+    plan = catalog.read_json(path)
+    proposals, attempted = plan.get("proposals"), plan.get("attempted", [])
+    require(isinstance(proposals, list) and isinstance(attempted, list) and all(
+        isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("id", "stage"))
+        for row in proposals), "expected proposals with an ID and a stage, and attempted IDs")
+    return proposals, attempted
+
+
+def rank_proposals(cases):
+    """Order each change by its estimated effect on the summed median wall time."""
+    total = sum(case["wall_seconds"]["median"] for case in cases.values() if "ranked" in case)
+    rows, saved = {}, {}
+    for key, case in cases.items():
+        for row in case.get("ranked", ()):
+            rows.setdefault(row["id"], dict(row, cases={}))["cases"][key] = row["estimated_speedup"]
+            saved[row["id"]] = (saved.get(row["id"], 0) +
+                                case["wall_seconds"]["median"]*(1-1/row["estimated_speedup"]))
+    for name, row in rows.items():
+        row["estimated_speedup"] = total/(total-saved[name])
+    return sorted(rows.values(), key=lambda row: (-row["estimated_speedup"], row["id"]))
+
+
+def profile_study(directory, side, kernels=False, reuse_upstream=None, proposals=None):
     """Replay complete numerical evidence before attributing time to a stage."""
     from openmx_suite import load, measured_folders
 
     require(side in archive.SIDES, "unknown measurement side")
+    proposals, attempted = hypotheses(proposals)
     output, records, plan = load(directory, reuse_upstream)
     cases = {}
     status = output["status"]
@@ -187,11 +217,14 @@ def profile_study(directory, side, kernels=False, reuse_upstream=None):
             continue
         paths = measured_folders(directory/key, plan["protocol"], side)
         try:
-            cases[key] = stage_profile([records[path] for path in paths], kernels=kernels)
+            cases[key] = stage_profile([records[path] for path in paths], kernels=kernels,
+                                       proposals=proposals, attempted=attempted)
         except ValueError as exc:
             status = "incomplete"
             cases[key] = dict(reason=str(exc))
-    return dict(status=status, side=side, kernels=kernels, diagnostic_only=True, cases=cases)
+    ranked = rank_proposals(cases)
+    return dict(status=status, side=side, kernels=kernels, diagnostic_only=True, cases=cases,
+                ranked=ranked, next_candidate=ranked[0]["id"] if ranked else None)
 
 
 def analyze(directories, reuse_upstream=None):

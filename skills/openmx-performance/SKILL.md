@@ -79,7 +79,8 @@ Start with [the saved study](../../docs/benchmarks.md#profile-a-saved-study)
 and `python3 tools/openmx_suite.py profile STUDY`. Inspect the dominant
 timer, the spread in its wall fraction and the omitted timers before
 choosing a kernel. Reuse the same command with `--kernels` for detailed
-counters. Avoid adding overlapping fractions.
+counters. Avoid adding overlapping fractions. Pass the planned changes
+with `--proposals` to order them by their estimated effect on the set.
 
 Use [detailed profiling](../../docs/profiling.md#capture-a-detailed-profile)
 in this fork. For official archives use the available time table and

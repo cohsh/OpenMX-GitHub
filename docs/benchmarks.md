@@ -469,6 +469,23 @@ missing or zero interval omits that timer from the ranking. A failed
 comparison or unavailable ranking carries a reason. The compact public
 records lack the individual stage samples needed for this calculation.
 
+To choose the next change, list each planned one-stage change in a JSON
+file and pass it with `--proposals`.
+
+```json
+{"proposals": [{"id": "pair-grid", "stage": "Set_Hamiltonian",
+                "method": "visit each atom pair once", "stage_speedup": 1.5}],
+ "attempted": []}
+```
+
+Each proposal has exactly these four fields and an expected speedup of
+its stage above one. The toolkit estimates the effect on every case that
+measured the stage and lists the other proposals as `unmeasured`. The
+top-level `ranked` list orders the proposals by the estimated effect on
+the summed median wall time of the profiled cases. The estimates assume
+that the timed stage lies on the critical path. Use them only to order
+experiments, never as a result.
+
 ## Record the builds
 
 Use clean source trees at the two public revisions and the same

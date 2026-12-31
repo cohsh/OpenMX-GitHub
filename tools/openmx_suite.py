@@ -441,6 +441,8 @@ def command():
         if action == "profile":
             sub.add_argument("--side", choices=benchmark.SIDES, default="candidate")
             sub.add_argument("--kernels", action="store_true", help="rank detailed kernel counters")
+            sub.add_argument("--proposals", type=Path, metavar="JSON",
+                             help="rank planned one-stage changes by their estimated effect")
     args = parser.parse_args()
     try:
         if args.action == "source-id":
@@ -464,7 +466,8 @@ def command():
             report = analyze(args.studies, args.reuse_upstream)
         elif args.action == "profile":
             from openmx_study import profile_study
-            report = profile_study(args.directory, args.side, args.kernels, args.reuse_upstream)
+            report = profile_study(args.directory, args.side, args.kernels, args.reuse_upstream,
+                                   args.proposals)
         elif args.action == "compare":
             report = compare(args.directory, args.other)
         else:

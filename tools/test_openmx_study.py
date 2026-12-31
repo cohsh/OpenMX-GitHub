@@ -1,5 +1,8 @@
 """Verify selection, separation of controls and attribution of solver costs."""
 
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +23,32 @@ class StudyTests(unittest.TestCase):
         runs[1]["scf_samples"] = [8]
         with self.assertRaisesRegex(ValueError, "SCF work"):
             study.stage_profile(runs)
+
+    def test_proposals_rank_by_summed_wall_time(self):
+        def runs(wall, force):
+            return [dict(wall_seconds=wall, scf_samples=[7],
+                         stages={"DFT": dict(max_seconds=wall), "Force": dict(max_seconds=force),
+                                 "Poisson": dict(max_seconds=1)}) for _ in range(2)]
+        plans = [dict(id="p", stage="Poisson", method="reuse", stage_speedup=2),
+                 dict(id="f", stage="Force", method="pairs", stage_speedup=2),
+                 dict(id="x", stage="Mixing", method="work arrays", stage_speedup=3)]
+        small = study.stage_profile(runs(4, 2), proposals=plans)
+        large = study.stage_profile(runs(10, 1), proposals=plans, attempted=["p"])
+        self.assertEqual([row["id"] for row in small["ranked"]], ["f", "p"])
+        self.assertEqual(small["unmeasured"], ["x"])
+        self.assertEqual([row["id"] for row in large["ranked"]], ["f"])
+        ranked = study.rank_proposals(dict(small=small, large=large, failed=dict(reason="scf")))
+        self.assertEqual([(row["id"], list(row["cases"])) for row in ranked],
+                         [("f", ["small", "large"]), ("p", ["small"])])
+        self.assertAlmostEqual(ranked[0]["estimated_speedup"], 14/12.5)
+        self.assertAlmostEqual(ranked[1]["estimated_speedup"], 14/13.5)
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"plan.json"
+            path.write_text(json.dumps(dict(proposals=plans, attempted=["p"])), encoding="utf-8")
+            self.assertEqual(study.hypotheses(path), (plans, ["p"]))
+            path.write_text(json.dumps(dict(proposals=[dict(id="p")])), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "expected proposals"):
+                study.hypotheses(path)
 
     def test_focus(self):
         standard = [dict(version="v1", set="standard", case=None)]
