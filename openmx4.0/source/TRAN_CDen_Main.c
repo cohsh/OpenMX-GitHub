@@ -567,261 +567,84 @@ static void Print_CubeTitle_CDensity(FILE *fp, int ispin)
   Print_CubeCell(fp, 1, 1, 1);
 } /* static void Print_CubeTitle_CDensity */
 
-static void Print_CubeCData_CDensity(
-  FILE *fp,
-  double *data)
+/* Open the file of one component of the current and announce it.  Its name
+   carries kind and the extension; owner and axis complete the message. */
+static FILE *open_current(int ispin, const char *owner, const char *kind, const char *axis,
+                          const char *extension, const char *mode)
 {
-  cube_print(fp, data, NULL, CubeCopy, (long)Ngrid1*Ngrid2, Ngrid3, 1);
-} /* static void Print_CubeCData_MO */
-
-static void TRAN_Current_OutPutCube(double ***CDensity, int TRAN_OffDiagonalCurrent)
-{
-  int fd, ispin, igrid;
+  static const struct { const char *file, *part, *label, *note; } component[4] = {
+    {"curden",   "",   "Charge-current density",       ""},
+    {"scurden",  "",   "Spin-current density",         ""},
+    {"odcurden", "_r", "Off-diagonal current density", " (real)"},
+    {"odcurden", "_i", "Off-diagonal current density", " (imaginal)"}
+  };
+  char path[YOUSO10];
   FILE *fp;
-  int myid;
-  char file1[YOUSO10], Out_Extention[YOUSO10], write_mode[YOUSO10];
+
+  snprintf(path, sizeof(path), "%s%s.%s%s%s%s", filepath, filename,
+           component[ispin].file, kind, component[ispin].part, extension);
+  printf("  %s%s%s%s: %s\n", owner, component[ispin].label, axis, component[ispin].note, path);
+  if ((fp = fopen(path, mode)) == NULL) printf("Failure of saving CurrentDensity\n");
+  return fp;
+} /* static FILE *open_current */
+
+static void TRAN_Current_OutPutCube(double ***CDensity, int components)
+{
+  int ispin, igrid, myid;
+  FILE *fp;
   double length_tv1;
   double *CDensity0;
-  char buf[fp_bsize];          /* setvbuf */
+
+  MPI_Comm_rank(mpi_comm_level1, &myid);
+  if (myid != Host_ID) return;
 
   length_tv1 = length_gtv[1] * Ngrid1;
   CDensity0 = (double*)malloc(sizeof(double)*(TNumGrid));
 
-  MPI_Comm_rank(mpi_comm_level1, &myid);
+  for (ispin = 0; ispin < components; ispin++){
 
-  if (myid == Host_ID){
+    fp = open_current(ispin, "", "1", " along a-axis",
+                      OutData_bin_flag ? ".cube.bin" : ".cube", OutData_bin_flag ? "wb" : "w");
+    if (fp == NULL) continue;
 
-    if (OutData_bin_flag){
-      sprintf(Out_Extention, ".cube.bin");
-      sprintf(write_mode, "wb");
-    } /*if (OutData_bin_flag)*/
-    else{
-      sprintf(Out_Extention, ".cube");
-      sprintf(write_mode, "w");
-    }
+    for (igrid = 0; igrid < TNumGrid; igrid++)
+      CDensity0[igrid] = CDensity[ispin][0][igrid] / length_tv1;
 
-    for (ispin = 0; ispin < SpinP_switch + 1; ispin++){
-
-      if (ispin == 0) {
-        sprintf(file1, "%s%s.curden1%s", filepath, filename, Out_Extention);
-        printf("  Charge-current density along a-axis: %s\n", file1);
-      }
-      else if (ispin == 1) {
-        sprintf(file1, "%s%s.scurden1%s", filepath, filename, Out_Extention);
-        printf("  Spin-current density along a-axis: %s\n", file1);
-      }
-      else if (ispin == 2 && TRAN_OffDiagonalCurrent == 1) {
-        sprintf(file1, "%s%s.odcurden1_r%s", filepath, filename, Out_Extention);
-        printf("  Off-diagonal current density along a-axis (real): %s\n", file1);
-      }
-      else if (ispin == 3 && TRAN_OffDiagonalCurrent == 1) {
-        sprintf(file1, "%s%s.odcurden1_i%s", filepath, filename, Out_Extention);
-        printf("  Off-diagonal current density along a-axis (imaginal): %s\n", file1);
-      }
-
-      if ((fp = fopen(file1, write_mode)) != NULL){
-
-#ifdef xt3
-        setvbuf(fp, buf, _IOFBF, fp_bsize);  /* setvbuf */
-#endif
-
-        for (igrid = 0; igrid < TNumGrid; igrid++) 
-          CDensity0[igrid] = CDensity[ispin][0][igrid] / length_tv1;
-
-        Print_CubeTitle_CDensity(fp, ispin);
-        if (OutData_bin_flag){
-          fwrite(CDensity0, sizeof(double), Ngrid1 * Ngrid2 * Ngrid3, fp);
-        }
-        else{
-          Print_CubeCData_CDensity(fp, CDensity0);
-          fd = fileno(fp);
-          fsync(fd);
-        }
-
-        fclose(fp);
-
-      } /*if ((fp = fopen(file1, write_mode)) != NULL)*/
-      else{
-        printf("Failure of saving CurrentDensity\n");
-      }
-    } /*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
-  } /* if (myid == Host_ID) */
+    Print_CubeTitle_CDensity(fp, ispin);
+    if (OutData_bin_flag) fwrite(CDensity0, sizeof(double), TNumGrid, fp);
+    else cube_print(fp, CDensity0, NULL, CubeCopy, (long)Ngrid1*Ngrid2, Ngrid3, 1);
+    fclose(fp);
+  } /*for (ispin = 0; ispin < components; ispin++)*/
 
   free(CDensity0);
 
 } /*static void TRAN_Current_OutPutCube*/
 
 static void Print_VectorData_CDensity(
-  double **CDensity, int ispin, int numcur, int *curindx, 
-  int TRAN_OffDiagonalCurrent)
+  double **CDensity, int ispin, int numcur, int *curindx)
 {
   FILE *fp;
-  int i, j, k, GN;
+  int i, myid;
   double Cxyz[4];
-  int myid;
-  char file1[YOUSO10];
 
   MPI_Comm_rank(mpi_comm_level1, &myid);
+  if (myid != Host_ID) return;
 
-  if (myid == Host_ID){
-    
-    if (ispin == 0) {
-      sprintf(file1, "%s%s.curden.xsf", filepath, filename);
-      printf("  Charge-current density: %s\n", file1);
-    }
-    else if (ispin == 1) {
-      sprintf(file1, "%s%s.scurden.xsf", filepath, filename);
-      printf("  Spin-current density: %s\n", file1);
-    }
-    else if (ispin == 2 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_r.xsf", filepath, filename);
-      printf("  Off-diagonal current density (real): %s\n", file1);
-    }
-    else if (ispin == 3 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_i.xsf", filepath, filename);
-      printf("  Off-diagonal current density (imaginal): %s\n", file1);
-    }
+  fp = open_current(ispin, "", "", "",
+                    OutData_bin_flag ? ".xsf.bin" : ".xsf", OutData_bin_flag ? "wb" : "w");
+  if (fp == NULL) return;
 
-    if ((fp = fopen(file1, "w")) != NULL){
-      fprintf(fp, "CRYSTAL\n");
-      fprintf(fp, "PRIMVEC\n");
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-
-      fprintf(fp, "PRIMCOORD\n");
-      fprintf(fp, "%4d 1\n", atomnum + numcur);
-
-      for (k = 1; k <= atomnum; k++){
-        i = WhatSpecies[k];
-        j = Spe_WhatAtom[i];
-        fprintf(fp, "%s   %8.5f  %8.5f  %8.5f   0.0 0.0 0.0\n",
-          Atom_Symbol[j],
-          Gxyz[k][1] * BohrR,
-          Gxyz[k][2] * BohrR,
-          Gxyz[k][3] * BohrR);
-      }
-
-    /****************************************************
-    fprintf vector data
-    ****************************************************/
-
-      for (i = 0; i < numcur; i++){
-        GN = curindx[i];
-        Get_Grid_XYZ(GN, Cxyz);
-        fprintf(fp, "X %13.3E %13.3E %13.3E %13.3E %13.3E %13.3E\n",
-          BohrR*Cxyz[1], BohrR*Cxyz[2], BohrR*Cxyz[3],
-          CDensity[0][GN], CDensity[1][GN], CDensity[2][GN]);
-      }
-
-      fclose(fp);
-    } /*if ((fp = fopen(file1, "w")) != NULL)*/
-    else{
-      printf("Failure of saving CurrentDensity\n");
-    }
-  } /*if (myid == Host_ID)*/
+  Print_VectorHead(fp, OutData_bin_flag, numcur);
+  Print_VectorAtoms(fp);
+  for (i = 0; i < numcur; i++){
+    const int GN = curindx[i];
+    Get_Grid_XYZ(GN, Cxyz);
+    Print_VectorPoint(fp, Cxyz + 1, CDensity[0][GN], CDensity[1][GN], CDensity[2][GN]);
+  }
+  fclose(fp);
 } /*static void Print_VectorData_CDensity*/
 
-static void Print_VectorData_CDensity_bin(
-  double **CDensity, int ispin, int numcur, int *curindx,
-  int TRAN_OffDiagonalCurrent)
-{
-  FILE *fp;
-  int i, j, k, n;
-  int GN;
-  double Cxyz[4], tv0[4][4];
-  int myid;
-  char file1[YOUSO10];
-  char clist[300];
-  double *dlist;
-
-  MPI_Comm_rank(mpi_comm_level1, &myid);
-
-  if (myid == Host_ID){
-
-    if (ispin == 0) {
-      sprintf(file1, "%s%s.curden.xsf.bin", filepath, filename);
-      printf("  Charge-current density: %s\n", file1);
-    }
-    else if (ispin == 1) {
-      sprintf(file1, "%s%s.scurden.xsf.bin", filepath, filename);
-      printf("  Spin-current density: %s\n", file1);
-    }
-    else if (ispin == 2 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_r.xsf.bin", filepath, filename);
-      printf("  Off-diagonal current density (real): %s\n", file1);
-    }
-    else if (ispin == 3 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_i.xsf.bin", filepath, filename);
-      printf("  Off-diagonal current density (imaginal): %s\n", file1);
-    }
-
-    if ((fp = fopen(file1, "wb")) != NULL){
-
-      sprintf(clist, "CRYSTAL\n");
-      fwrite(clist, sizeof(char), 200, fp);
-      sprintf(clist, "PRIMVEC\n");
-      fwrite(clist, sizeof(char), 200, fp);
-
-      for (i = 1; i <= 3; i++){
-        for (j = 1; j <= 3; j++){
-          tv0[i][j] = BohrR*tv[i][j];
-        }
-      }
-
-      fwrite(&tv0[1][1], sizeof(double), 3, fp);
-      fwrite(&tv0[2][1], sizeof(double), 3, fp);
-      fwrite(&tv0[3][1], sizeof(double), 3, fp);
-
-      fwrite(&atomnum, sizeof(int), 1, fp);
-      fwrite(&numcur, sizeof(int), 1, fp);
-
-      for (k = 1; k <= atomnum; k++){
-        i = WhatSpecies[k];
-        j = Spe_WhatAtom[i];
-
-        fwrite(Atom_Symbol[j], sizeof(char), 4, fp);
-
-        Cxyz[1] = Gxyz[k][1] * BohrR;
-        Cxyz[2] = Gxyz[k][2] * BohrR;
-        Cxyz[3] = Gxyz[k][3] * BohrR;
-
-        fwrite(&Cxyz[1], sizeof(double), 3, fp);
-      }
-
-      /****************************************************
-      fprintf vector data
-      ****************************************************/
-
-      dlist = (double*)malloc(sizeof(double)*My_NumGridB_AB * 6);
-
-      n = 0;
-      for (i = 0; i < numcur; i++){
-        GN = curindx[i];
-        Get_Grid_XYZ(GN, Cxyz);
-
-        dlist[n] = BohrR*Cxyz[1];
-        dlist[n + 1] = BohrR*Cxyz[2];
-        dlist[n + 2] = BohrR*Cxyz[3];
-        dlist[n + 3] = CDensity[0][GN];
-        dlist[n + 4] = CDensity[1][GN];
-        dlist[n + 5] = CDensity[2][GN];
-
-        n += 6;
-      } /* for (i1 = 0; i1 < Ngrid1; i1 += 4)*/
-      fwrite(dlist, sizeof(double), n, fp);
-
-      fclose(fp);
-      free(dlist);
-    } /*if ((fp = fopen(file1, "wb")) != NULL)*/
-    else{
-      printf("Failure of saving CurrentDensity\n");
-    }
-  } /*if (myid == Host_ID)*/
-} /*static void Print_VectorData_CDensity_bin*/
-
-static void TRAN_Current_OutputVector(double ***CDensity, 
-  int TRAN_OffDiagonalCurrent)
+static void TRAN_Current_OutputVector(double ***CDensity, int components)
 {
   int ispin, i, iaxis, numcur, i1, i2, i3, GN, interval;
   int *curindx;
@@ -830,7 +653,7 @@ static void TRAN_Current_OutputVector(double ***CDensity,
   interval = 4;
   curindx = (int*)malloc(sizeof(int)*TNumGrid);
 
-  for (ispin = 0; ispin < SpinP_switch + 1; ispin++){
+  for (ispin = 0; ispin < components; ispin++){
     /*
     Fractional coord. -> Cartecian
     */
@@ -879,59 +702,26 @@ static void TRAN_Current_OutputVector(double ***CDensity,
       }
     }
 
-    if (OutData_bin_flag){
-      Print_VectorData_CDensity_bin(CDensity[ispin], ispin, numcur, curindx,
-        TRAN_OffDiagonalCurrent);
-    }
-    else{
-      Print_VectorData_CDensity(CDensity[ispin], ispin, numcur, curindx,
-        TRAN_OffDiagonalCurrent);
-    }
-  } /*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
+    Print_VectorData_CDensity(CDensity[ispin], ispin, numcur, curindx);
+  } /*for (ispin = 0; ispin < components; ispin++)*/
 
   free(curindx);
 
 } /*static void TRAN_Current_OutputVector*/
 
-static void Print_Voronoi_CDensity(
-  double **VCurrent, int ispin,
-  int TRAN_OffDiagonalCurrent)
+static void Print_Voronoi_CDensity(double (*VCurrent)[3], int ispin)
 {
   FILE *fp;
   int i, j, k;
   int myid;
-  char file1[YOUSO10];
 
   MPI_Comm_rank(mpi_comm_level1, &myid);
 
   if (myid == Host_ID) {
 
-    if (ispin == 0) {
-      sprintf(file1, "%s%s.curden_atom.xsf", filepath, filename);
-      printf("  Voronoi Charge-current density: %s\n", file1);
-    }
-    else if (ispin == 1) {
-      sprintf(file1, "%s%s.scurden_atom.xsf", filepath, filename);
-      printf("  Voronoi Spin-current density: %s\n", file1);
-    }
-    else if (ispin == 2 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_atom_r.xsf", filepath, filename);
-      printf("  Voronoi Off-diagonal current density (real): %s\n", file1);
-    }
-    else if (ispin == 3 && TRAN_OffDiagonalCurrent == 1) {
-      sprintf(file1, "%s%s.odcurden_atom_i.xsf", filepath, filename);
-      printf("  Voronoi Off-diagonal current density (imaginal): %s\n", file1);
-    }
+    if ((fp = open_current(ispin, "Voronoi ", "_atom", "", ".xsf", "w")) != NULL) {
 
-    if ((fp = fopen(file1, "w")) != NULL) {
-      fprintf(fp, "CRYSTAL\n");
-      fprintf(fp, "PRIMVEC\n");
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[1][1], BohrR*tv[1][2], BohrR*tv[1][3]);
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[2][1], BohrR*tv[2][2], BohrR*tv[2][3]);
-      fprintf(fp, " %10.6f %10.6f %10.6f\n", BohrR*tv[3][1], BohrR*tv[3][2], BohrR*tv[3][3]);
-
-      fprintf(fp, "PRIMCOORD\n");
-      fprintf(fp, "%4d 1\n", atomnum);
+      Print_VectorHead(fp, 0, 0);
 
       for (k = 1; k <= atomnum; k++) {
         i = WhatSpecies[k];
@@ -943,31 +733,19 @@ static void Print_Voronoi_CDensity(
       }
 
       fclose(fp);
-    } /*if ((fp = fopen(file1, "w")) != NULL)*/
-    else {
-      printf("Failure of saving CurrentDensity\n");
     }
   } /*if (myid == Host_ID)*/
 } /*static void Print_Voronoi_CDensity*/
 
-static void TRAN_Voronoi_CDEN(double ***CDensity,
-  int TRAN_OffDiagonalCurrent)
+static void TRAN_Voronoi_CDEN(double ***CDensity, int components)
 {
   int Mc_AN, Gc_AN, Nog, GNc, GRc, ispin, iaxis;
   double Cxyz[4], x, y, z, FuzzyW;
-  double ***VCurrent, *Voronoi_Vol;
 
-  VCurrent = (double***)malloc(sizeof(double**) * (SpinP_switch + 1));
-  for (ispin = 0; ispin < SpinP_switch + 1; ispin++) {
-    VCurrent[ispin] = (double**)malloc(sizeof(double*)*(atomnum + 1));
-    for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++) {
-      VCurrent[ispin][Gc_AN] = (double*)malloc(sizeof(double) * 3);
-      for (iaxis = 0; iaxis < 3; iaxis++) VCurrent[ispin][Gc_AN][iaxis] = 0.0;
-    }/*for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++)*/
-  }/*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
-
-  Voronoi_Vol = (double*)malloc(sizeof(double)*(atomnum + 1));
-  for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++) Voronoi_Vol[Gc_AN] = 0.0;
+  /* The atoms of each component follow those of the previous one. */
+  const int stride = atomnum + 1;
+  double (*VCurrent)[3] = calloc((size_t)components*stride, sizeof(*VCurrent));
+  double *Voronoi_Vol = calloc(stride, sizeof(double));
 
   for (Mc_AN = 1; Mc_AN <= Matomnum; Mc_AN++) {
 
@@ -986,11 +764,11 @@ static void TRAN_Voronoi_CDEN(double ***CDensity,
       z = Cxyz[3] + atv[GRc][3];
       FuzzyW = Fuzzy_Weight(Gc_AN, Mc_AN, 0, x, y, z);
 
-      for (ispin = 0; ispin < SpinP_switch + 1; ispin++) {
+      for (ispin = 0; ispin < components; ispin++) {
         for (iaxis = 0; iaxis < 3; iaxis++) {
-          VCurrent[ispin][Gc_AN][iaxis] += FuzzyW * CDensity[ispin][iaxis][GNc] * GridVol;
+          VCurrent[ispin*stride + Gc_AN][iaxis] += FuzzyW * CDensity[ispin][iaxis][GNc] * GridVol;
         }/*for (iaxis = 0; iaxis < 3; iaxis++)*/
-      }/*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
+      }/*for (ispin = 0; ispin < components; ispin++)*/
 
       Voronoi_Vol[Gc_AN] += FuzzyW*GridVol*BohrR*BohrR*BohrR;
 
@@ -998,31 +776,20 @@ static void TRAN_Voronoi_CDEN(double ***CDensity,
 
   } /* Mc_AN */
 
-  for (ispin = 0; ispin < SpinP_switch + 1; ispin++) {
-    for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++) {
-      MPI_Allreduce(MPI_IN_PLACE, VCurrent[ispin][Gc_AN], 3, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
-    }/*for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++)*/
-  }/*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
-  MPI_Allreduce(MPI_IN_PLACE, Voronoi_Vol, atomnum + 1, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  MPI_Allreduce(MPI_IN_PLACE, VCurrent, 3*components*stride, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
+  MPI_Allreduce(MPI_IN_PLACE, Voronoi_Vol, stride, MPI_DOUBLE, MPI_SUM, mpi_comm_level1);
 
-  for (ispin = 0; ispin < SpinP_switch + 1; ispin++) {
+  for (ispin = 0; ispin < components; ispin++) {
     for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++) {
       for (iaxis = 0; iaxis < 3; iaxis++) 
-        VCurrent[ispin][Gc_AN][iaxis] /= Voronoi_Vol[Gc_AN];
+        VCurrent[ispin*stride + Gc_AN][iaxis] /= Voronoi_Vol[Gc_AN];
     }/*for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++)*/
 
-    Print_Voronoi_CDensity(VCurrent[ispin], ispin, TRAN_OffDiagonalCurrent);
+    Print_Voronoi_CDensity(VCurrent + ispin*stride, ispin);
 
-  }/*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
+  }/*for (ispin = 0; ispin < components; ispin++)*/
 
-  for (ispin = 0; ispin < SpinP_switch + 1; ispin++) {
-    for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++) {
-      free(VCurrent[ispin][Gc_AN]);
-    }/*for (Gc_AN = 1; Gc_AN < atomnum + 1; Gc_AN++)*/
-    free(VCurrent[ispin]);
-  }/*for (ispin = 0; ispin < SpinP_switch + 1; ispin++)*/
   free(VCurrent);
-
   free(Voronoi_Vol);
 
 }/*void TRAN_Voronoi_CDEN*/
@@ -1140,10 +907,12 @@ void TRAN_CDen_Main(
   /*
   */
   if (myid == Host_ID) printf("\nOutput: Currentdensity [a.u.]\n");
+  /* The off-diagonal components follow the charge and spin currents on request. */
+  const int components = SpinP_switch == 3 && TRAN_OffDiagonalCurrent != 1 ? 2 : SpinP_switch + 1;
   TRAN_Current_Spin(CDensity);
-  TRAN_Current_OutPutCube(CDensity, TRAN_OffDiagonalCurrent);
-  TRAN_Current_OutputVector(CDensity, TRAN_OffDiagonalCurrent);
-  TRAN_Voronoi_CDEN(CDensity, TRAN_OffDiagonalCurrent);
+  TRAN_Current_OutPutCube(CDensity, components);
+  TRAN_Current_OutputVector(CDensity, components);
+  TRAN_Voronoi_CDEN(CDensity, components);
   TRAN_Output_AveCdensity(CDensity);
   /*
   */
