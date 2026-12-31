@@ -133,6 +133,15 @@ uses both spin components even without polarization. The subsequent
 nonmagnetic update copies the first component to the second. Verify the
 two partial core densities separately in the halo.
 
+## Contraction of grid orbitals
+
+Build `make -C openmx4.0/source test-grid-pairs` and run it on one MPI
+rank after changing the density or the force integral on the grid. The
+test compares the density, the forces and the strain derivative with
+direct sums for each spin treatment. Three atoms with one, four and eight
+orbitals overlap on a periodic line and with their own images. Unequal
+counts expose rows of a product that are read from the wrong position.
+
 ## Distributed FFT checks
 
 The optional `test-fft-grid` target uses direct Fourier sums on grids

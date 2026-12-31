@@ -81,6 +81,9 @@ the active branch, array dimensions and any missing or nonfinite values.
 - For distributed grids, identify the contiguous axis and local extent
   before reusing a buffer. Trace reads after each FFT. A disposable input
   at one call site may be a retained history at another.
+- Compute the position of each row from its index around an `omp simd`
+  loop. Do not advance a pointer by the length of the loop: icx 2022.2.1
+  drops that update for some lengths at `-O1` and above.
 - Exercise the failing path and an unaffected path with the
   [regression guide](../../openmx4.0/tests/README.md). Check affected
   build targets and links. Follow the [contribution guide](../../CONTRIBUTING.md)
