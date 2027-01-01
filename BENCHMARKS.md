@@ -4,7 +4,41 @@ Measurements for this unofficial fork of [OpenMX](https://www.openmx-square.org/
 
 ## Direct comparisons with upstream 4.0.1
 
-No direct standard measurement is available for the current CPU sources.
+### Intel(R) Xeon(R) CPU Max 9480
+
+2 sockets, 112 physical cores, 124.8 GiB · C Intel LLVM 2023.2.0 · Fortran unknown unknown · MPI unknown · OpenMP libiomp5 unknown · ScaLAPACK MKL unknown · MKL unknown · ELPA 2018.05.001 · [Environment](benchmarks/environments/464159eb3edeeb7e91ec8de8690ebddd911e23a62db68f7421db0f5c1131d4c3.json)
+
+**standard v1** · Upstream 4.0.1 [a4a8d49](https://github.com/cohsh/OpenMX-GitHub/commit/a4a8d4981d53e807b11a252d766d53c5f704ccf8) → Fork [5689faa](https://github.com/cohsh/OpenMX-GitHub/commit/5689faa28c828e2d99b300ffc6e2cf10bbae9c38) · 2027-01-01 · [Record](benchmarks/history/2027-01-01-standard-945ad3f25861.json)
+
+| System | Upstream (s) | Dev. (s) | Speedup | RSS ref. (MiB) | RSS dev. (MiB) | Atoms | Orbitals | MPI ranks | OpenMP threads | k grid | FFT grid | ΔE (Ha) | ΔF (Ha/Bohr) | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Methane | 5.699 | 3.023 | 1.885× | 532.38 | 224.89 | 5 | 8 | 1 | 4 | 1×1×1 | 64×64×64 | 4.55e-10 | 9.9e-11 | Pass |
+| Cdia | 29.853 | 5.521 | 5.408× | 659.39 | 259.49 | 2 | 26 | 1 | 4 | 1×1×2 | 16×16×16 | 0 | 1e-12 | Pass |
+| GaAs · SOC | 25.683 | 5.501 | 4.669× | 986.48 | 331.49 | 2 | 26 | 1 | 4 | 3×3×3 | 24×24×24 | 6e-12 | 8e-12 | Pass |
+| BCC Fe | 25.913 | 5.577 | 4.647× | 937.90 | 404.44 | 1 | 22 | 1 | 4 | 5×5×5 | 27×27×27 | 6e-12 | 1e-12 | Pass |
+
+<details>
+<summary>SCF iterations, numerical checks and timings</summary>
+
+1 warm-up and 3 measured pairs.
+
+| System | MPI × OMP | SCF samples per pair | RSS change | Max Δσ (Ha/Bohr³) | Max ΔM (μB) | Max site ΔM (μB) | Timing |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Methane | 1 × 4 | 13/13, 13/13, 13/13 | -57.76% | — | 0 | 0 | faster |
+| Cdia | 1 × 4 | 11/11, 11/11, 11/11 | -60.65% | 0 | 0 | 0 | faster |
+| GaAs · SOC | 1 × 4 | 15/15, 15/15, 15/15 | -66.40% | — | 0 | 0 | faster |
+| BCC Fe | 1 × 4 | 19/19, 19/19, 19/19 | -56.88% | — | 0 | 0 | faster |
+
+Median seconds, reference → development. Stage maxima can overlap.
+
+| System | MPI × OMP | DFT / SCF sample | DFT | Diagonalization | Hamiltonian | Density FFT | Poisson | Force | Stress |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Methane | 1 × 4 | 0.069 → 0.028 | 0.900 → 0.362 | 0.018 → 0.017 | 0.269 → 0.097 | 0.000 → 0.000 | 0.177 → 0.119 | 0.018 → 0.016 | — → — |
+| Cdia | 1 × 4 | 2.409 → 0.270 | 26.497 → 2.971 | 0.113 → 0.028 | 0.230 → 0.035 | 0.007 → 0.006 | 0.001 → 0.001 | 11.263 → 0.337 | — → 0.409 |
+| GaAs · SOC | 1 × 4 | 1.393 → 0.189 | 20.901 → 2.831 | 4.759 → 0.473 | 1.845 → 0.278 | 0.017 → 0.017 | 0.006 → 0.005 | 7.805 → 1.291 | — → — |
+| BCC Fe | 1 × 4 | 1.153 → 0.143 | 21.907 → 2.711 | 8.300 → 0.670 | 6.059 → 0.651 | 0.024 → 0.019 | 0.011 → 0.010 | 1.793 → 0.390 | — → — |
+
+</details>
 
 ### AMD EPYC 7763 64-Core Processor
 
