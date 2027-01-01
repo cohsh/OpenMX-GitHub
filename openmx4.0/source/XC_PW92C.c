@@ -20,6 +20,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "openmx_common.h"
+#include "xc_spin.h"
 
 #define den_min       1.0e-14
 #define den_min_half  0.5*1.0e-14
@@ -67,14 +68,7 @@ void XC_PW92C(int SCF_iter, double dens[2], double Ec[1], double Vc[2])
     rs = coe*pow(dtot,-0.33333333333333333333333);
 
   tmp0 = 1.0/dtot;  
-  zeta = tmp0*(dens[0] - dens[1]);
-
-  if (0.99<zeta) zeta =  0.99;
-  if (zeta<-1.0) zeta = -0.99;
-
-  if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
-    zeta=0.0;
-  }
+  zeta = PW_Polarization(tmp0*(dens[0] - dens[1]), XC_Average_Spin(SCF_iter));
 
   drsdd = -0.3333333333333333333333*rs*tmp0;
   dzdd[0] = tmp0*( 1.0 - zeta);

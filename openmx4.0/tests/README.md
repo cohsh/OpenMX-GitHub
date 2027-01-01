@@ -249,6 +249,23 @@ The API test passes a duplicate communicator and checks that MPI remains
 active on return. It also checks rejection of a null path and a zero
 thread count before starting the calculation.
 
+### Run two DFT+U inputs in one process
+
+From `openmx4.0`, compare the same spin-polarized molecule alone and
+after a cFLL calculation. The second input uses simplified DFT+U, so the
+first input's double-counting scheme must have no effect on its XC grid.
+Four ranks for two atoms also exercise ranks without local atoms.
+
+```sh
+mkdir alone sequence
+(cd alone && mpirun -np 4 ../source/test-api ../work/stress_example/CH_LDA+U.dat > run.std)
+(cd sequence && mpirun -np 4 ../source/test-api ../work/NiO-cFLL.dat ../work/stress_example/CH_LDA+U.dat > both.log)
+test "$(grep -c 'normally finished' sequence/both.log)" -eq 2
+mv sequence/nio0_5.out sequence/nio0_5.log
+awk 'second {print} /normally finished/ {second=1}' sequence/both.log > sequence/run.std
+python3 ../tools/openmx_results.py compare alone sequence --energy-tol 1e-9 --force-tol 1e-9 --spin-tol 1e-8 --stress-tol 1e-8
+```
+
 ## Compare a reference calculation
 
 Use the same input, data, process count and thread count for both builds.

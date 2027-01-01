@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <math.h> 
 #include "openmx_common.h"
+#include "xc_spin.h"
 
 
 /* input argument "SCF_iter" was added by S.Ryee for LDA+U */
@@ -65,7 +66,7 @@ void XC_CA_LSDA(int SCF_iter, double den0, double den1, double XC[2], double X[2
     if (1.0<zeta)  zeta =  1.0 - min_den;
     if (zeta<-1.0) zeta = -1.0 + min_den;
 
-    if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
+    if(XC_Average_Spin(SCF_iter)){  /* for LDA+U with cFLL by S.Ryee */
       zeta = 0.0;
     }
 

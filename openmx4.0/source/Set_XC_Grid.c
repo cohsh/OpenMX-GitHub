@@ -4,6 +4,7 @@
 #include <math.h>
 #include <time.h>
 #include "openmx_common.h"
+#include "xc_spin.h"
 #include "mpi.h"
 #include "lapack_prototypes.h"
 #include "openmx_profile.h"
@@ -107,9 +108,9 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
 
   int MN, Ng1=0, Ng2=0, Ng3=0;
   double den_min=1.0e-14; 
-  double Ec_unif[1],Vc_unif[2],Exc[2],Vxc[2];
+  double Exc[2];
   double Ex[2],Ec[2];  
-  double Ex_unif[1],Vx_unif[2],tot_den;
+  double tot_den;
   double ED[2],GDENS[3][2];
   double DEXDD[2],DECDD[2];
   double DEXDGD[3][2],DECDGD[3][2];
@@ -184,7 +185,7 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
 
   /* Spread high-density regions over the team without splitting points. */
   timer = OpenMX_StartTimer(0);
-#pragma omp parallel for schedule(static,256) private(tot_den,tmp0,tmp1,ED,Exc,Ex,Ec,Ec_unif,Vc_unif,Vxc,Ex_unif,Vx_unif,GDENS,DEXDD,DECDD,DEXDGD,DECDGD)
+#pragma omp parallel for schedule(static,256) private(tot_den,tmp0,tmp1,ED,Exc,Ex,Ec,GDENS,DEXDD,DECDD,DEXDGD,DECDGD)
     for (MN=0; MN<My_NumGridD; MN++){
 
       switch (XC_switch){
@@ -271,96 +272,30 @@ void Set_XC_Grid(int SCF_iter, int XC_P_switch, int XC_switch,
 	  Vxc0[MN] = 0.0;
 	  Vxc1[MN] = 0.0;
 	}
-	else{
+        else if (XC_P_switch>=0 && XC_P_switch<=2){
+          double correlation[1], potential[2], exchange[1], vx[2];
+          XC_PW92C(SCF_iter, ED, correlation, potential);
+          const double total = ED[0]+ED[1];
+          const int average = XC_Average_Spin(SCF_iter);
+          const double up = average ? total : 2.0*ED[0];
+          const double down = average ? total : 2.0*ED[1];
 
-	  if (XC_P_switch==0){
+          /* Spin scaling of exchange. Equal densities need only one evaluation. */
+          XC_EX(1, up, ED, exchange, vx);
+          double weighted = up*exchange[0];
+          potential[0] += vx[0];
+          if (down!=up) XC_EX(1, down, ED, exchange, vx);
+          weighted += down*exchange[0];
+          potential[1] += vx[0];
 
-	    XC_PW92C(SCF_iter,ED,Ec_unif,Vc_unif);
-
-	    Vxc[0] = Vc_unif[0];
-	    Vxc[1] = Vc_unif[1];
-	    Exc[0] = Ec_unif[0];
-
-            if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
-  	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[0] = Vxc[0] + Vx_unif[0];
-	      Exc[1] = 2.0*((ED[0]+ED[1])/2.0)*Ex_unif[0];
-
-	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[1] += Vx_unif[0];
-	      Exc[1] += 2.0*((ED[0]+ED[1])/2.0)*Ex_unif[0];
-            }
-            else{
-  	      XC_EX(1,2.0*ED[0],ED,Ex_unif,Vx_unif);
-	      Vxc[0] = Vxc[0] + Vx_unif[0];
-	      Exc[1] = 2.0*ED[0]*Ex_unif[0];
-
-	      XC_EX(1,2.0*ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[1] += Vx_unif[0];
-	      Exc[1] += 2.0*ED[1]*Ex_unif[0];
-            }
-
-	    Exc[1] = 0.5*Exc[1]/(ED[0]+ED[1]);
-
-	    Vxc0[MN] = Exc[0] + Exc[1];
-	    Vxc1[MN] = Exc[0] + Exc[1];
-	  }
-
-	  else if (XC_P_switch==1){
-	    XC_PW92C(SCF_iter,ED,Ec_unif,Vc_unif);
-	    Vxc0[MN] = Vc_unif[0];
-	    Vxc1[MN] = Vc_unif[1];
-           
-            if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
-	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc0[MN] = Vxc0[MN] + Vx_unif[0];
-
-	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc1[MN] = Vxc1[MN] + Vx_unif[0];
-            }
-            else{
-	      XC_EX(1,2.0*ED[0],ED,Ex_unif,Vx_unif);
-	      Vxc0[MN] = Vxc0[MN] + Vx_unif[0];
-
-	      XC_EX(1,2.0*ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc1[MN] = Vxc1[MN] + Vx_unif[0];
-            }
-
-	  }
-
-	  else if (XC_P_switch==2){
-
-	    XC_PW92C(SCF_iter,ED,Ec_unif,Vc_unif);
-
-	    Vxc[0] = Vc_unif[0];
-	    Vxc[1] = Vc_unif[1];
-	    Exc[0] = Ec_unif[0];
-
-            if((dc_Type==3 || dc_Type==4) && SCF_iter>1){  /* for LDA+U with cFLL by S.Ryee */
-	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[0]  = Vxc[0] + Vx_unif[0];
-	      Exc[1]  = 2.0*((ED[0]+ED[1])/2.0)*Ex_unif[0];
-
-	      XC_EX(1,ED[0]+ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[1] += Vx_unif[0];
-	      Exc[1] += 2.0*((ED[0]+ED[1])/2.0)*Ex_unif[0];
-            }
-            else{
-	      XC_EX(1,2.0*ED[0],ED,Ex_unif,Vx_unif);
-	      Vxc[0]  = Vxc[0] + Vx_unif[0];
-	      Exc[1]  = 2.0*ED[0]*Ex_unif[0];
-
-	      XC_EX(1,2.0*ED[1],ED,Ex_unif,Vx_unif);
-	      Vxc[1] += Vx_unif[0];
-	      Exc[1] += 2.0*ED[1]*Ex_unif[0];
-            }
-
-	    Exc[1] = 0.5*Exc[1]/(ED[0]+ED[1]);
-
-	    Vxc0[MN] = Exc[0] + Exc[1] - Vxc[0];
-	    Vxc1[MN] = Exc[0] + Exc[1] - Vxc[1];
-	  }
-	}
+          const double energy = correlation[0] + 0.5*weighted/total;
+          Vxc0[MN] = XC_P_switch==1 ? potential[0] : energy;
+          Vxc1[MN] = XC_P_switch==1 ? potential[1] : energy;
+          if (XC_P_switch==2){
+            Vxc0[MN] -= potential[0];
+            Vxc1[MN] -= potential[1];
+          }
+        }
 
 	break;
 

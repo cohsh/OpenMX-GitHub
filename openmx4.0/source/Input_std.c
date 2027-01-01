@@ -216,37 +216,18 @@ void Input_std(char *file)
     input_int("scf.DFTU.Type",&Hub_Type,1);	
   }
 
-  /*************************************************************
-     Generating Coulomb interaction matrix from Yukawa potential
-     (only for Hub_Type==2)				
-  *************************************************************/
-
-  if (Hub_Type==2){			/* by S.Ryee */
-    input_logical("scf.Yukawa",&Yukawa_on,0);	
-  }
-
-  /*************************************************************
-     Double-counting scheme for general LDA+U  				
-     For sFLL, dc_Type = 1 (default)
-     For sAMF, dc_Type = 2
-     For cFLL, dc_Type = 3
-     For cAMF, dc_Type = 4
-  *************************************************************/
-  if (Hub_U_switch==1 && Hub_Type==2){	/* by S.Ryee */
-    s_vec[0]="sFLL";	i_vec[0]=1;
-    s_vec[1]="sAMF";	i_vec[1]=2;
-    s_vec[2]="cFLL";    i_vec[2]=3;
-    s_vec[3]="cAMF";	i_vec[3]=4;
+  /* Only general DFT+U selects a double-counting scheme. The XC grid
+     also reads this setting in calculations without a Hubbard term. */
+  dc_Type = 0;
+  if (Hub_Type==2){  /* by S.Ryee */
+    input_logical("scf.Yukawa",&Yukawa_on,0);
+    s_vec[0]="sFLL"; i_vec[0]=1;
+    s_vec[1]="sAMF"; i_vec[1]=2;
+    s_vec[2]="cFLL"; i_vec[2]=3;
+    s_vec[3]="cAMF"; i_vec[3]=4;
     input_string2int("scf.dc.Type",&dc_Type,4,s_vec,i_vec);
-  }
-
-  /*************************************************************
-     Controlling the ratio of two Slater integrals, F4 over F2,
-     for general LDA+U scheme.				
-     F4/F2 = 0.625 (default)
-  *************************************************************/
-  if (Hub_U_switch==1 && Hub_Type==2){	/* by S.Ryee */
-    input_double("scf.Slater.Ratio",&slater_ratio,(double)0.625);
+    /* Ratio of Slater integrals F4/F2. */
+    input_double("scf.Slater.Ratio",&slater_ratio,0.625);
   }
 
   /* default Hub_U_occupation = 2; */

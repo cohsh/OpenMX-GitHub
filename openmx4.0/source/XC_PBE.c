@@ -20,6 +20,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "openmx_common.h"
+#include "xc_spin.h"
 
 #define FOUTHD  (4.0/3.0) 
 #define HALF    0.50
@@ -50,7 +51,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
   double GDS,DSDGD,DSDD,DF1DGD,DFDGD,DFXDGD[3][2];
   double D[2],GD[3][2],GDM[2];
   double gamma,mu;
-  const int average_spin = (dc_Type==3 || dc_Type==4) && SCF_iter>1;
+  const int average_spin = XC_Average_Spin(SCF_iter);
 
   gamma = (1.0 - log(TWO))/(PI*PI);
   mu = beta*PI*PI/3.0; 
@@ -120,14 +121,7 @@ void XC_PBE(int SCF_iter, double dens[2], double GDENS[3][2], double Exc[2],
 
   kF = pow(3.0*PI*PI*dt,THD);
   ks = sqrt(4.0*kF/PI);
-  zeta = (dens[0] - dens[1])/dt;
-
-  if (0.99<zeta) zeta =  0.99;
-  if (zeta<-1.0) zeta = -0.99;
-
-  if (average_spin){
-    zeta=0.0;
-  }
+  zeta = PW_Polarization((dens[0] - dens[1])/dt, average_spin);
 
   /*
   printf("zeta=%50.45f\n",zeta);
