@@ -449,7 +449,7 @@ a local profile provides it. An unknown timer carries no cost estimate.
 ## Profile a saved study
 
 Use the original study directory to attribute elapsed time without
-rerunning the solver. Each command replays the scientific checks.
+rerunning the solver. Each `profile` command replays the scientific checks.
 
 ```sh
 python3 tools/openmx_suite.py profile paired
@@ -485,6 +485,26 @@ top-level `ranked` list orders the proposals by the estimated effect on
 the summed median wall time of the profiled cases. The estimates assume
 that the timed stage lies on the critical path. Use them only to order
 experiments, never as a result.
+
+### Replan without replaying a study
+
+For an instrumented comparison, save both sets of timers for both builds
+in a single pass. Keep the resulting file with its study. Edit the proposal
+list or add completed IDs to `attempted` before each new ranking.
+
+```sh
+python3 tools/openmx_suite.py profile instrumented --all > profiles.json
+python3 tools/openmx_suite.py rank profiles.json --kernels --proposals plan.json
+python3 tools/openmx_suite.py rank profiles.json --all --proposals plan.json
+```
+
+The four views share a checksum of the original study conditions.
+`rank` reads summaries only. A single saved profile already selects its
+side and timer family, so omit `--side`, `--kernels` and `--all` for that input.
+An older single profile may lack the checksum. Check its origin separately.
+Missing timers, unsuccessful cases and differences in SCF work remain visible.
+An incomplete view returns status 1. Use the original study and its pinned
+tools to verify any decision to adopt a change or publish a measurement.
 
 ## Record the builds
 

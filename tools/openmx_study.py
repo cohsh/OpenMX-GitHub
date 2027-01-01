@@ -8,7 +8,7 @@ import openmx_catalog as catalog
 from openmx_cli import require
 from openmx_profile import TOTALS, compact_profile, ranked
 from openmx_report import comparison, model, observations, table_groups
-from openmx_schema import UNKNOWN
+from openmx_schema import SHA, UNKNOWN, check
 
 
 # The fixed standard suite remains the control. Add only affected pathways.
@@ -150,7 +150,7 @@ def summarize(output, plan, directory):
     return summary
 
 
-def stage_profile(runs, *, kernels=False, proposals=(), attempted=()):
+def stage_profile(runs, *, kernels=False):
     """Pair each maximum-rank interval with the wall time of that same run."""
     require(runs and runs[0].get("scf_samples") and
             all(row["scf_samples"] == runs[0]["scf_samples"] for row in runs),
@@ -168,63 +168,91 @@ def stage_profile(runs, *, kernels=False, proposals=(), attempted=()):
             omitted.append(name)
         else:
             stages[name] = samples
-    timed = [row for row in proposals if row["stage"] in stages]
     result = catalog.benchmark_toolkit().api.profile(
-        wall_seconds=[row["wall_seconds"] for row in runs], stages=stages,
-        proposals=timed, attempted=attempted)
-    return dict(result, omitted=omitted, scf_samples=runs[0]["scf_samples"],
-                unmeasured=[row["id"] for row in proposals if row not in timed])
+        wall_seconds=[row["wall_seconds"] for row in runs], stages=stages)
+    return dict(result, omitted=omitted, scf_samples=runs[0]["scf_samples"])
 
 
 def hypotheses(path):
-    """Read planned one-stage changes. The toolkit checks each one it ranks."""
+    """Read the plan once. The toolkit validates even unmeasured proposals."""
     if path is None:
-        return [], []
+        return dict(proposals=[])
     plan = catalog.read_json(path)
-    proposals, attempted = plan.get("proposals"), plan.get("attempted", [])
-    require(isinstance(proposals, list) and isinstance(attempted, list) and all(
-        isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("id", "stage"))
-        for row in proposals), "expected proposals with an ID and a stage, and attempted IDs")
-    return proposals, attempted
+    require(set(plan) in ({"proposals"}, {"proposals", "attempted"}), "expected proposals and optional attempted IDs")
+    return plan
 
 
-def rank_proposals(cases):
-    """Order each change by its estimated effect on the summed median wall time."""
-    total = sum(case["wall_seconds"]["median"] for case in cases.values() if "ranked" in case)
-    rows, saved = {}, {}
-    for key, case in cases.items():
-        for row in case.get("ranked", ()):
-            rows.setdefault(row["id"], dict(row, cases={}))["cases"][key] = row["estimated_speedup"]
-            saved[row["id"]] = (saved.get(row["id"], 0) +
-                                case["wall_seconds"]["median"]*(1-1/row["estimated_speedup"]))
-    for name, row in rows.items():
-        row["estimated_speedup"] = total/(total-saved[name])
-    return sorted(rows.values(), key=lambda row: (-row["estimated_speedup"], row["id"]))
+def rank_profile(report, plan):
+    """Replan one view. Never turn a partial profile into a passing study."""
+    require(report.get("diagnostic_only") is True and report["side"] in archive.SIDES
+            and type(report["kernels"]) is bool and report["status"] in ("passed", "incomplete", "regression"),
+            "expected a saved diagnostic profile")
+    if report.get("conditions_sha256") is not None:
+        check(report["conditions_sha256"], SHA)
+    for item in report["cases"].values():
+        if "reason" not in item:
+            work = item.get("scf_samples")
+            require(isinstance(work, list) and work and all(type(n) is int and n>0 for n in work),
+                    "missing SCF counts in saved profile")
+    result = catalog.benchmark_toolkit().api.rank_profiles(cases=report["cases"], **plan)
+    status = "incomplete" if any("reason" in row for row in result["cases"].values()) else report["status"]
+    return dict(result, status=status, side=report["side"], kernels=report["kernels"],
+                conditions_sha256=report.get("conditions_sha256"))
 
 
-def profile_study(directory, side, kernels=False, reuse_upstream=None, proposals=None):
-    """Replay complete numerical evidence before attributing time to a stage."""
-    from openmx_suite import load, measured_folders
+def profile_view(directory, evidence, side, kernels):
+    """Keep each side and timer family separate, even when they share a replay."""
+    from openmx_suite import measured_folders
 
-    require(side in archive.SIDES, "unknown measurement side")
-    proposals, attempted = hypotheses(proposals)
-    output, records, plan = load(directory, reuse_upstream)
+    output, records, plan = evidence
     cases = {}
-    status = output["status"]
     for key, result in output["cases"].items():
         if not result.get("performance"):
-            cases[key] = dict(reason=result.get("reason", result["status"]))
+            cases[key] = dict(reason=result.get("reason") or result["status"])
             continue
         paths = measured_folders(directory/key, plan["protocol"], side)
         try:
-            cases[key] = stage_profile([records[path] for path in paths], kernels=kernels,
-                                       proposals=proposals, attempted=attempted)
+            cases[key] = stage_profile([records[path] for path in paths], kernels=kernels)
         except ValueError as exc:
-            status = "incomplete"
             cases[key] = dict(reason=str(exc))
-    ranked = rank_proposals(cases)
-    return dict(status=status, side=side, kernels=kernels, diagnostic_only=True, cases=cases,
-                ranked=ranked, next_candidate=ranked[0]["id"] if ranked else None)
+    return dict(status=output["status"], side=side, kernels=kernels, diagnostic_only=True,
+                conditions_sha256=catalog.checksum(output["conditions"]), cases=cases)
+
+
+def profile_study(directory, side=None, kernels=False, reuse_upstream=None, proposals=None, *,
+                  all_views=False, saved=False):
+    """Read a verified study once, or re-rank its saved diagnostic summaries."""
+    from openmx_suite import load, study_status
+
+    require(not all_views or (side is None and not kernels), "use --all without --side or --kernels")
+    plan = hypotheses(proposals)
+    if saved:
+        require(not reuse_upstream, "a saved profile cannot use --reuse-upstream")
+        report = catalog.read_json(directory)
+        if "views" not in report:
+            require(not all_views and side is None and not kernels, "single profile already selects the view")
+            return rank_profile(report, plan)
+        require(report.get("diagnostic_only") is True, "expected a diagnostic profile bundle")
+        check(report["conditions_sha256"], SHA)
+        views = report["views"]
+        require(isinstance(views, dict) and views and all(
+            view.get("conditions_sha256") == report["conditions_sha256"] for view in views.values()),
+            "mixed study conditions")
+    else:
+        evidence = load(directory, reuse_upstream)
+        views = {}
+    selected = {}
+    for arm in archive.SIDES if all_views else (side or "candidate",):
+        for detail in (False, True) if all_views else (kernels,):
+            key = arm + ("-kernels" if detail else "-stages")
+            view = views[key] if saved else profile_view(directory, evidence, arm, detail)
+            require(view["side"] == arm and view["kernels"] is detail, "unexpected profile view")
+            selected[key] = rank_profile(view, plan)
+    if not all_views:
+        return selected[key]
+    statuses = {item["status"] for item in selected.values()}
+    status = study_status("incomplete" in statuses, "regression" in statuses)
+    return dict(diagnostic_only=True, status=status, conditions_sha256=view["conditions_sha256"], views=selected)
 
 
 def analyze(directories, reuse_upstream=None):

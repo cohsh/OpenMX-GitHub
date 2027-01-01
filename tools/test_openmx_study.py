@@ -32,23 +32,50 @@ class StudyTests(unittest.TestCase):
         plans = [dict(id="p", stage="Poisson", method="reuse", stage_speedup=2),
                  dict(id="f", stage="Force", method="pairs", stage_speedup=2),
                  dict(id="x", stage="Mixing", method="work arrays", stage_speedup=3)]
-        small = study.stage_profile(runs(4, 2), proposals=plans)
-        large = study.stage_profile(runs(10, 1), proposals=plans, attempted=["p"])
-        self.assertEqual([row["id"] for row in small["ranked"]], ["f", "p"])
-        self.assertEqual(small["unmeasured"], ["x"])
-        self.assertEqual([row["id"] for row in large["ranked"]], ["f"])
-        ranked = study.rank_proposals(dict(small=small, large=large, failed=dict(reason="scf")))
-        self.assertEqual([(row["id"], list(row["cases"])) for row in ranked],
-                         [("f", ["small", "large"]), ("p", ["small"])])
-        self.assertAlmostEqual(ranked[0]["estimated_speedup"], 14/12.5)
-        self.assertAlmostEqual(ranked[1]["estimated_speedup"], 14/13.5)
+        short = study.stage_profile(runs(4, 2))
+        long = study.stage_profile(runs(10, 1))
+        cases = dict(small=short, large=long, failed=dict(reason="scf"))
+        view = dict(status="incomplete", diagnostic_only=True, side="candidate", kernels=False, cases=cases)
+        ranked = study.rank_profile(view, dict(proposals=plans))
+        self.assertEqual(ranked["next_candidate"], "f")
+        self.assertAlmostEqual(ranked["ranked"][0]["estimated_speedup"], 14/12.5)
+        self.assertAlmostEqual(ranked["ranked"][1]["estimated_speedup"], 14/13)
+        self.assertEqual(ranked["unmeasured"], ["x"])
+        self.assertEqual(ranked["cases"]["failed"], cases["failed"])
+        self.assertEqual(ranked["status"], "incomplete")
+
+    def test_replay_once_and_replan_saved_views(self):
+        import openmx_suite as suite
+
+        protocol = dict(pairs=2, warmup_pairs=1)
+        output = dict(status="passed", conditions=dict(profile=True),
+                      cases={"input": dict(performance={"pairs": 2})})
+        rank = dict(kernels={"loop": dict(calls=1, seconds=1)}, stages={}, rss_kib={}, cache_bytes=0)
+        sample = dict(wall_seconds=4, scf_samples=[7], profile=dict(ranks=[rank]),
+                      stages={"Force": dict(max_seconds=2)})
         with TemporaryDirectory() as folder:
-            path = Path(folder)/"plan.json"
-            path.write_text(json.dumps(dict(proposals=plans, attempted=["p"])), encoding="utf-8")
-            self.assertEqual(study.hypotheses(path), (plans, ["p"]))
-            path.write_text(json.dumps(dict(proposals=[dict(id="p")])), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "expected proposals"):
-                study.hypotheses(path)
+            root = Path(folder)
+            records = {f: sample for side in suite.benchmark.SIDES
+                       for f in suite.measured_folders(root/"input", protocol, side)}
+            evidence = (output, records, dict(protocol=protocol))
+            saved, plan = root/"saved.json", root/"plan.json"
+            proposal = dict(id="p", stage="loop", method="batch", stage_speedup=2)
+            plan.write_text(json.dumps(dict(proposals=[proposal])))
+            with patch.object(suite, "load", return_value=evidence) as read:
+                report = study.profile_study(root, all_views=True)
+                self.assertEqual(len(report["views"]), 4)
+                saved.write_text(json.dumps(report))
+                result = study.profile_study(saved, kernels=True, saved=True, proposals=plan)
+                self.assertEqual(result["next_candidate"], "p")
+                single = root/"single.json"
+                single.write_text(json.dumps(result))
+                plan.write_text(json.dumps(dict(proposals=[proposal], attempted=["p"])))
+                self.assertIsNone(study.profile_study(single, saved=True, proposals=plan)["next_candidate"])
+                report["views"]["baseline-stages"]["conditions_sha256"] = "b"*64
+                saved.write_text(json.dumps(report))
+                with self.assertRaisesRegex(ValueError, "mixed study"):
+                    study.profile_study(saved, saved=True, proposals=plan)
+                read.assert_called_once_with(root, None)
 
     def test_focus(self):
         standard = [dict(version="v1", set="standard", case=None)]

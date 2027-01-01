@@ -93,6 +93,11 @@ species-dependent setup from work that grows with the neighbor list.
 For a memory regression during geometry updates, follow the same guide
 with `methane-ef` and isolate the dependence on thread count.
 
+For repeated planning, [save the four views](../../docs/benchmarks.md#replan-without-replaying-a-study)
+with `profile STUDY --all` once. Use `rank profiles.json --kernels --proposals plan.json`
+after each completed attempt. Keep exclusions and inspect case coverage before
+selecting the next experiment. Revalidate the study for publication.
+
 1. If SCF counts differ, locate the first divergent iteration using
    [the SCF guide](../openmx-scf/SKILL.md). Separate additional work
    from a change in cost per iteration.

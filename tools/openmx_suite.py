@@ -253,11 +253,15 @@ def run_study(args, *, select_upstream=None):
         return load(directory, source)
 
 
+def study_status(invalid, regressions):
+    return "incomplete" if invalid else "regression" if regressions else "passed"
+
+
 def summarize_cases(lock, cases):
     invalid = [key for key, value in cases.items() if not value.get("performance")]
     regressions = [key for key, value in cases.items() if value.get("performance")
                    and value["status"] != "passed"]
-    return dict(status="incomplete" if invalid else "regression" if regressions else "passed",
+    return dict(status=study_status(invalid, regressions),
                 invalid=invalid, regressions=regressions, conditions=lock, cases=cases)
 
 
@@ -430,18 +434,19 @@ def command():
                          help="baseline source revision (default: upstream)")
         sub.add_argument("--reference-id", help="pin a different stable or pre-change revision")
         sub.add_argument("--profile", action="store_true")
-    for action in ("report", "compare", "profile"):
+    for action in ("report", "compare", "profile", "rank"):
         sub = commands.add_parser(action)
         sub.add_argument("directory", type=Path)
         if action == "compare":
             sub.add_argument("other", type=Path)
-        else:
+        elif action != "rank":
             sub.add_argument("--reuse-upstream", type=Path, metavar="DIR",
                              help="supply the original direct study for a saved-baseline comparison")
-        if action == "profile":
-            sub.add_argument("--side", choices=benchmark.SIDES, default="candidate")
+        if action in ("profile", "rank"):
+            sub.add_argument("--all", action="store_true", help="both timer families on both sides")
+            sub.add_argument("--side", choices=benchmark.SIDES, help="default: candidate")
             sub.add_argument("--kernels", action="store_true", help="rank detailed kernel counters")
-            sub.add_argument("--proposals", type=Path, metavar="JSON",
+            sub.add_argument("--proposals", type=Path, metavar="JSON", required=action=="rank",
                              help="rank planned one-stage changes by their estimated effect")
     args = parser.parse_args()
     try:
@@ -464,10 +469,10 @@ def command():
         elif args.action == "analyze":
             from openmx_study import analyze
             report = analyze(args.studies, args.reuse_upstream)
-        elif args.action == "profile":
+        elif args.action in ("profile", "rank"):
             from openmx_study import profile_study
-            report = profile_study(args.directory, args.side, args.kernels, args.reuse_upstream,
-                                   args.proposals)
+            report = profile_study(args.directory, args.side, args.kernels, getattr(args, "reuse_upstream", None),
+                                   args.proposals, all_views=args.all, saved=args.action=="rank")
         elif args.action == "compare":
             report = compare(args.directory, args.other)
         else:
