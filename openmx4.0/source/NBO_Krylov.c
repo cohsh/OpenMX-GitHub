@@ -27,8 +27,6 @@
 
 #define  measure_time   0
 
-static double Krylov_Col_NAO(double *****Hks, double ****OLP0, double *****CDM);
-
 static void Calc_NAO(int FS_atm, int Nc_AN, double **D_full, double **S_full, double **H_full,
                       int FS_atomnum, int SizeMat, double *NP_total, double *NP_partial);
 
@@ -37,43 +35,6 @@ static void Calc_NBO(int spin0, int Num_FSCenter, int Num_FCenter, int LVsize,
                      double **P_full, double **H_full, double **T_full);
 
 void Calc_NAO_Krylov(double *****Hks, double ****OLP0, double *****CDM)
-{
-
-  /****************************************************
-         collinear without spin-orbit coupling
-  ****************************************************/
-
-  if ( (SpinP_switch==0 || SpinP_switch==1) && SO_switch==0 ){
-
-    Krylov_Col_NAO( Hks, OLP0, CDM );
-
-  }
-
-  /****************************************************
-         collinear with spin-orbit coupling
-  ****************************************************/
-
-  else if ( (SpinP_switch==0 || SpinP_switch==1) && SO_switch==1 ){
-    printf("Spin-orbit coupling is not supported for collinear DFT calculations.\n");
-    MPI_Finalize();
-    exit(1);
-  }
-
-  /****************************************************
-   non-collinear with and without spin-orbit coupling
-  ****************************************************/
-
-  else if (SpinP_switch==3){
-    printf("The O(N) Krylov subspace method is not supported for non-collinear DFT calculations.\n");
-    MPI_Finalize();
-    exit(1);
-  }
-
-}
-
-
-
-static double Krylov_Col_NAO(double *****Hks, double ****OLP0, double *****CDM)
 {
 
   int Mc_AN,Gc_AN,i,is,js,Gi,wan,wanA,wanB,Anum;
@@ -3153,7 +3114,6 @@ static double Krylov_Col_NAO(double *****Hks, double ****OLP0, double *****CDM)
 
   } /* if(NAO_only==1) */
 
-  return (0);
 }
 
 

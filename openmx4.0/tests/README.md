@@ -266,6 +266,13 @@ awk 'second {print} /normally finished/ {second=1}' sequence/both.log > sequence
 python3 ../tools/openmx_results.py compare alone sequence --energy-tol 1e-9 --force-tol 1e-9 --spin-tol 1e-8 --stress-tol 1e-8
 ```
 
+## Krylov spin selection
+
+Run `python3 openmx4.0/tests/check_krylov.py spin-check --exe openmx4.0/source/openmx`
+from the repository root. The test compares scalar and spin-balanced
+collinear LSDA-PW calculations on eight carbon atoms. It also requires
+a noncollinear LSDA-CA input to fail with a Krylov diagnostic.
+
 ## Compare a reference calculation
 
 Use the same input, data, process count and thread count for both builds.

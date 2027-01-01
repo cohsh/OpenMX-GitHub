@@ -828,13 +828,9 @@ void Input_std(char *file)
   else if (SpinP_switch==1) List_YOUSO[23] = 2;
   else if (SpinP_switch==3) List_YOUSO[23] = 4;
 
-  if (XC_switch==3 && Solver==8){
-    if (myid==Host_ID){
-      printf("Krylov subspace method is not supported for non-collinear calculations.\n");
-    }
-    MPI_Finalize();
-    exit(0);
-  }
+  /* The SCF, DOS and natural-orbital Krylov routines use real spin blocks. */
+  if (Solver==8 && SpinP_switch==3)
+    input_control_error("The Krylov solver requires a scalar or collinear Hamiltonian.");
 
   if (XC_switch==1 && 1<=SpinP_switch){
     if (myid==Host_ID){
@@ -876,22 +872,8 @@ void Input_std(char *file)
 
   input_logical("scf.SpinOrbit.Coupling",&SO_switch,0);
 
-  if (SpinP_switch!=3 && SO_switch==1){
-    if (myid==Host_ID){
-      printf("Spin-orbit coupling is not supported for collinear DFT calculations.\n");
-      printf("Check your input file.\n\n");
-    }
-    MPI_Finalize();
-    exit(0);
-  }
-
-  if (SpinP_switch==0 && SO_switch==1){
-    if (myid==Host_ID){
-      printf("scf.SpinOrbit.Coupling must be OFF when scf.SpinPolarization=OFF\n");
-    }
-    MPI_Finalize();
-    exit(0);
-  }
+  if (SpinP_switch!=3 && SO_switch==1)
+    input_control_error("scf.SpinOrbit.Coupling requires scf.SpinPolarization NC.");
 
   /* scf.SO.factor */
 

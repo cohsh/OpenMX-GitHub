@@ -14,6 +14,19 @@ from openmx_input import OpenMXInput, prepare_case
 from openmx_results import consistency, max_delta
 
 
+def check_arguments(description, *, baseline=None):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--exe", type=Path, required=True)
+    if baseline is not None:
+        parser.add_argument("--baseline", type=Path, required=baseline)
+    parser.add_argument("--data", type=Path, default=ROOT / "DFT_DATA19")
+    parser.add_argument("--threads", type=int, default=1)
+    args = parser.parse_args()
+    require(args.threads > 0, "expected a positive thread count")
+    return args
+
+
 def invoke(folder, exe, argv, error=None):
     with (folder / "run.std").open("xb") as log:
         run = subprocess.run([str(exe)] + argv, cwd=str(folder), stdout=log, stderr=log)
@@ -38,7 +51,6 @@ def example(folder, kind, data, iterations):
 def check(args):
     exe = args.exe.resolve(strict=True)
     require(not any(ch.isspace() for ch in str(exe)), "use a single-word executable path for the launcher")
-    require(args.threads > 0, "expected a positive thread count")
     root = args.directory
     root.mkdir(mode=0o700)
     for kind in ("force", "stress"):
@@ -80,11 +92,5 @@ def check(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--baseline", type=Path)
-    parser.add_argument("--data", type=Path, default=ROOT / "DFT_DATA19")
-    parser.add_argument("--threads", type=int, default=1)
     os.environ.setdefault("MKL_NUM_THREADS", "1")
-    check(parser.parse_args())
+    check(check_arguments(__doc__, baseline=False))

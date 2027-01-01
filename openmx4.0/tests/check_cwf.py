@@ -1,10 +1,8 @@
 """Compare molecular-orbital guides for spin-balanced diamond."""
 
-import argparse
 import json
-from pathlib import Path
 
-from check_consistency import ROOT, invoke
+from check_consistency import ROOT, check_arguments, invoke
 from openmx_cli import number, require
 from openmx_input import OpenMXInput, prepare_case
 from openmx_results import compare, has_energy, max_delta, read_run
@@ -44,7 +42,6 @@ def run(root, exe, data, threads):
     groups = "\n<CWF.MO.Grouped.Atoms\n1 1\n2 1\nCWF.MO.Grouped.Atoms>\n"
     atomic = "\n<CWF.Guiding.AOs\nC 1s 1 2s 0 1p 1 2p 0 1d 0\nCWF.Guiding.AOs>\n"
     selection = "\n<CWF.MO.Selection\n1 4\nCWF.MO.Selection>\n"
-    require(threads > 0, "expected a positive thread count")
     root.mkdir(mode=0o700)
     for name, spin, atoms, count, error in (
             ("ao-flag", "off", atomic.replace("1s 1", "1s 2"), None, "flags must be zero or one"),
@@ -81,10 +78,5 @@ def run(root, exe, data, threads):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--data", type=Path, default=ROOT / "DFT_DATA19")
-    parser.add_argument("--threads", type=int, default=1)
-    args = parser.parse_args()
+    args = check_arguments(__doc__)
     print(json.dumps(run(args.directory, args.exe, args.data, args.threads), allow_nan=False))

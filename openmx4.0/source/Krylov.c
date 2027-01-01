@@ -382,11 +382,6 @@ static void krylov_embedding(KrylovLayout layout, KrylovWork w, int atom, int *o
 double Krylov(char *mode, int SCF_iter, SpinBlocks Hks, SpinBlocks ImNL, double ****OLP0,
               SpinBlocks CDM, SpinBlocks EDM, double Eele0[2], double Eele1[2])
 {
-  if ((SpinP_switch!=0 && SpinP_switch!=1) || SO_switch){
-    fprintf(stderr,"The Krylov solver requires a scalar or collinear Hamiltonian.\n");
-    MPI_Finalize();
-    exit(EXIT_FAILURE);
-  }
   /* With at most one atom per rank the basis routines distribute their
      own loops. Otherwise the outer team distributes atoms. */
   const int within_atom = atomnum<=NUMPROCS_MPI_COMM_WORLD && openmp_threads_num>1;

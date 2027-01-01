@@ -1,10 +1,8 @@
 """Cross-read the five radial transform tables with a second CPU build."""
 
-import argparse
 import json
-from pathlib import Path
 
-from check_consistency import ROOT, invoke
+from check_consistency import ROOT, check_arguments, invoke
 from openmx_catalog import case_definition, definition
 from openmx_cli import file_digest, require
 from openmx_input import OpenMXInput, prepare_case
@@ -12,7 +10,6 @@ from openmx_results import check_state, compare, read_run
 
 
 def check(args):
-    require(args.threads > 0, "expected a positive thread count")
     current = args.exe.resolve(strict=True)
     previous = args.baseline.resolve(strict=True)
     require(file_digest(current) != file_digest(previous), "use two different builds")
@@ -88,10 +85,4 @@ def check(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--baseline", type=Path, required=True)
-    parser.add_argument("--data", type=Path, default=ROOT / "DFT_DATA19")
-    parser.add_argument("--threads", type=int, default=1)
-    check(parser.parse_args())
+    check(check_arguments(__doc__, baseline=True))
